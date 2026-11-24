@@ -1,0 +1,20 @@
+[project]
+name = "genai-quality-monitor"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "koki-saito-LITALICO", email = "koki.saito@litalico.co.jp" }
+]
+requires-python = ">=3.15"
+dependencies = [
+    "jsonschema>=4.26.0",
+    "pyyaml>=6.0.4",
+]
+
+[project.scripts]
+genai-quality-monitor = "genai_quality_monitor:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"

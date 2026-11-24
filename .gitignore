@@ -1,0 +1,33 @@
+# 仮想環境
+.venv/
+
+# Python のバイトコード
+__pycache__/
+*.py[cod]
+
+# ビルド成果物（uv build）
+dist/
+build/
+*.egg-info/
+
+# テスト・lint・型チェックのキャッシュ
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# 秘密情報（API キーなど）
+.env
+.env.*
+!.env.example
+*.pem
+secrets.*
+
+# OS やエディタが作るファイル
+.DS_Store
+.vscode/
+.idea/
+
+# Claude Code の個人用設定
+.claude/settings.local.json
