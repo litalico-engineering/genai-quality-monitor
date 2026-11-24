@@ -1,0 +1,1 @@
+{"schema_version": "1.0", "event_type": "feedback", "timestamp": "2026-11-22T17:00:00Z", "identity": {"product_id": "product-a", "trace_id": "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6C", "message_id": "msg-002"}, "feedback": {"rating": "thumbs_down", "comment": "案内された手続きが実際と違った", "category": null}, "custom": {}}
