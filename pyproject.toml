@@ -8,8 +8,9 @@ authors = [
 ]
 requires-python = ">=3.15"
 dependencies = [
-    "jsonschema>=4.26.0",
+    "jsonschema[format-nongpl]>=4.26.0",
     "pyyaml>=6.0.4",
+    "referencing>=0.37.0",
 ]
 
 [project.scripts]
