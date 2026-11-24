@@ -1,0 +1,207 @@
+from __future__ import annotations
+
+import csv
+import io
+import json
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+from genai_quality_monitor.adapters.mock import (
+    ConsoleNotifier,
+    FixtureJudgeClient,
+    LocalFileEventSource,
+    MarkdownCsvReportWriter,
+)
+from genai_quality_monitor.core.models import (
+    Alert,
+    AlertKind,
+    JudgeRequest,
+    Report,
+    ReportTable,
+)
+from genai_quality_monitor.ports import JudgeUnavailableError
+
+LLM = {
+    "schema_version": "1.0",
+    "event_type": "llm_invocation",
+    "timestamp": "2026-11-10T16:30:00Z",
+    "identity": {"product_id": "product-a", "trace_id": "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B", "message_id": "msg-1"},
+    "model": {"model_id": "m"},
+    "usage": {"input_tokens": 1, "output_tokens": 1},
+}
+FB = {
+    "schema_version": "1.0",
+    "event_type": "feedback",
+    "timestamp": "2026-11-10T17:00:00Z",
+    "identity": {"product_id": "product-a", "message_id": "msg-1"},
+    "feedback": {"rating": "thumbs_down"},
+}
+JUDGE = {
+    "schema_version": "0.1",
+    "event_type": "judge_result",
+    "trace_id": "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B",
+    "product_id": "product-a",
+    "message_id": "msg-1",
+    "evaluated_at": "2026-11-10T16:31:00Z",
+    "output_format": "ternary",
+    "judge": {"model_id": "judge-x", "prompt_version": "j1"},
+    "qc_results": {"QC-01": {"label": "OK"}, "QC-02": {"label": "critical", "reason": "捏造"}},
+}
+
+
+def _write_lines(path: Path, lines: list[str]) -> None:
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+class LocalFileEventSourceTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        _write_lines(self.dir / "a.jsonl", [json.dumps(LLM), "", "{broken", json.dumps([1])])
+        # キー順だけ違う同一イベント → 同じハッシュ
+        reordered = json.dumps(dict(reversed(list(FB.items()))))
+        _write_lines(self.dir / "b.jsonl", [json.dumps(FB), reordered, json.dumps({"x": 1})])
+        (self.dir / "ignored.txt").write_text("not read", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_reads_valid_events_and_collects_rejected(self) -> None:
+        src = LocalFileEventSource(self.dir)
+        events = list(src.read())
+        self.assertEqual([e.event_type for e in events], ["llm_invocation", "feedback", "feedback"])
+        self.assertEqual(events[0].source, "a.jsonl:1")
+        self.assertEqual(events[1].idempotency_key, events[2].idempotency_key)
+        self.assertEqual(events[0].idempotency_key,
+                         "llm_invocation#product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B#2026-11-10T16:30:00Z")
+        # feedback に trace_id がないときは product_id/message_id で代替
+        self.assertEqual(events[1].idempotency_key, "feedback#product-a/msg-1#2026-11-10T17:00:00Z")
+        self.assertEqual(
+            [r.source for r in src.rejected], ["a.jsonl:3", "a.jsonl:4", "b.jsonl:3"]
+        )
+
+    def test_filter_by_event_type_and_rejected_reset(self) -> None:
+        src = LocalFileEventSource(self.dir / "b.jsonl")
+        self.assertEqual(len(list(src.read("feedback"))), 2)
+        self.assertEqual(len(src.rejected), 1)
+        self.assertEqual(list(src.read("llm_invocation")), [])
+        self.assertEqual(len(src.rejected), 1)  # 読み直しで重複して溜まらない
+
+    def test_missing_path_raises(self) -> None:
+        with self.assertRaises(FileNotFoundError):
+            list(LocalFileEventSource(self.dir / "nope").read())
+        with self.assertRaises(ValueError):
+            LocalFileEventSource()
+
+
+class FixtureJudgeClientTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / "judge.jsonl"
+        _write_lines(self.path, [json.dumps(JUDGE)])
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _request(self, **kw) -> JudgeRequest:
+        base = dict(trace_id=JUDGE["trace_id"], product_id="product-a", input_text="q", output_text="a")
+        base.update(kw)
+        return JudgeRequest(**base)
+
+    def test_returns_fixture_result(self) -> None:
+        client = FixtureJudgeClient.from_jsonl(self.path)
+        result = client.evaluate(self._request())
+        self.assertEqual(result.output_format, "ternary")
+        self.assertEqual(result.qc_results["QC-02"].label, "critical")
+        self.assertEqual(result.qc_results["QC-02"].reason, "捏造")
+        self.assertEqual(result.judge_model_id, "judge-x")
+        self.assertEqual(len(client.requests), 1)
+
+    def test_unknown_trace_or_product_mismatch_raises(self) -> None:
+        client = FixtureJudgeClient.from_jsonl(self.path)
+        with self.assertRaises(JudgeUnavailableError):
+            client.evaluate(self._request(trace_id="unknown"))
+        with self.assertRaises(JudgeUnavailableError):
+            client.evaluate(self._request(product_id="product-b"))
+
+    def test_invalid_fixture_reports_line(self) -> None:
+        bad = dict(JUDGE, output_format="ten_level")
+        _write_lines(self.path, [json.dumps(JUDGE), json.dumps(bad)])
+        with self.assertRaisesRegex(ValueError, "judge.jsonl:2"):
+            FixtureJudgeClient.from_jsonl(self.path)
+        _write_lines(self.path, [json.dumps(JUDGE), json.dumps(JUDGE)])
+        with self.assertRaisesRegex(ValueError, "重複"):
+            FixtureJudgeClient.from_jsonl(self.path)
+
+
+ALERTS = (
+    Alert(AlertKind.BELOW_FLOOR, date(2026, 11, 23), 3.1, 3.2, "product-a"),
+    Alert(AlertKind.HARD_GATE_SPIKE, date(2026, 11, 23), 0.05, 0.03, None, "即0点 5/100"),
+)
+
+
+class ConsoleNotifierTest(unittest.TestCase):
+    def test_text_output(self) -> None:
+        out = io.StringIO()
+        ConsoleNotifier(out).notify(ALERTS)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(
+            lines[0], "[ALERT] [product-a] 2026-11-23 ① 最低許容ライン割れ: 値=3.100 閾値=3.200"
+        )
+        self.assertTrue(lines[1].endswith("④ 突発事故: 値=0.050 閾値=0.030 即0点 5/100"))
+
+    def test_json_output_and_empty(self) -> None:
+        out = io.StringIO()
+        ConsoleNotifier(out, as_json=True).notify(ALERTS[:1])
+        self.assertEqual(json.loads(out.getvalue())["kind"], "below_floor")
+        empty = io.StringIO()
+        ConsoleNotifier(empty).notify([])
+        self.assertEqual(empty.getvalue(), "")
+
+
+class MarkdownCsvReportWriterTest(unittest.TestCase):
+    def test_writes_markdown_and_csv(self) -> None:
+        table = ReportTable(
+            name="qc_scores",
+            title="QCごとのスコア",
+            columns=("date", "QC-01", "comment"),
+            rows=({"date": "2026-11-23", "QC-01": 3.25, "comment": "a|b"}, {"date": "2026-11-22"}),
+        )
+        report = Report(
+            title="品質レポート",
+            target_date=date(2026, 11, 23),
+            summary=("有効件数 100",),
+            alerts=ALERTS,
+            tables=(table, ReportTable("empty", "空", ("x",), ())),
+            product_id="product-a",
+        )
+        with tempfile.TemporaryDirectory() as d:
+            paths = MarkdownCsvReportWriter(Path(d) / "out").write(report)
+            names = [Path(p).name for p in paths]
+            self.assertEqual(
+                names,
+                ["report_product-a_2026-11-23.md", "qc_scores_product-a_2026-11-23.csv",
+                 "empty_product-a_2026-11-23.csv"],
+            )
+            md = Path(paths[0]).read_text(encoding="utf-8")
+            self.assertIn("| ① 最低許容ライン割れ | 3.100 | 3.200 |  |", md)
+            self.assertIn("| 2026-11-23 | 3.250 | a\\|b |", md)
+            self.assertIn("データなし", md)
+            with open(paths[1], encoding="utf-8", newline="") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(rows[0]["comment"], "a|b")
+            self.assertEqual(rows[1]["QC-01"], "")
+
+    def test_no_alerts_and_unsafe_table_name(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            writer = MarkdownCsvReportWriter(d)
+            md = Path(writer.write(Report("r", date(2026, 11, 23)))[0]).read_text(encoding="utf-8")
+            self.assertIn("## 発火したアラート\n\nなし", md)
+            with self.assertRaises(ValueError):
+                writer.write(Report("r", date(2026, 11, 23), tables=(ReportTable("../x", "t", ("a",), ()),)))
+
+
+if __name__ == "__main__":
+    unittest.main()
