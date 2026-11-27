@@ -47,7 +47,7 @@ class EvaluationRecord:
     flat_score: float
     hard_gate_triggered: bool
     qc_raw_labels: Mapping[str, Any]
-    qc_scores: Mapping[str, float]
+    qc_scores: Mapping[str, float | None]  # 生評価に無い QC は None（Config の QC 名は残す）
     qc_reasons: Mapping[str, str | None]
     qc_eligible: Mapping[str, bool]
     config_version: str
@@ -106,7 +106,7 @@ class BenchmarkPoolEntry:
     stored_at_utc: datetime
     base_adjusted_score: float
     base_flat_score: float
-    base_qc_scores: Mapping[str, float]
+    base_qc_scores: Mapping[str, float | None]
     config_version: str
     message_id: str | None = None
     model_id: str | None = None
