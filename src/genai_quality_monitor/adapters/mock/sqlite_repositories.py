@@ -1,7 +1,7 @@
 """DynamoDB / S3 の代わりに SQLite を使うリポジトリ群（モック）。
 
 1つの SQLite ファイルに全テーブルを置くが、Repository は持ち主・層ごとに分けている。
-- 本システムが持つ: IngestLedger / Evaluation / Feedback / Benchmark
+- 本システムが持つ: IngestLedger / Evaluation / Feedback / Benchmark / Alert
 - 既存基盤が持つ（読むだけ）: ContentStore。モック用に seed() だけ用意している
 """
 
@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 from ...core.models import (
+    Alert,
+    AlertKind,
     BenchmarkKind,
     BenchmarkPoolEntry,
     BenchmarkRunResult,
@@ -387,6 +389,56 @@ _CONTENT_COLUMNS = (
     "trace_id, product_id, message_id, model_id, prompt_version, input_text, output_text, "
     "is_truncated, timestamp_utc, target_date_jst"
 )
+
+
+_ALERT_COLUMNS = "product_id, target_date_jst, kind, value, threshold, message"
+
+
+class SQLiteAlertRepository:
+    """発火したアラートの履歴（1年保持）。"""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def replace_for_day(self, target_date: date, product_id: str, alerts: Sequence[Alert]) -> None:
+        for a in alerts:
+            if a.target_date != target_date or a.product_id != product_id:
+                raise ValueError(
+                    f"アラートの基準日・プロダクトが引数と違います: {a.target_date} / {a.product_id}"
+                )
+        with self._conn:
+            self._conn.execute(
+                "DELETE FROM alerts WHERE target_date_jst = ? AND product_id = ?",
+                (target_date.isoformat(), product_id),
+            )
+            self._conn.executemany(
+                f"INSERT INTO alerts ({_ALERT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?)",
+                [
+                    (product_id, target_date.isoformat(), a.kind.value, a.value, a.threshold, a.message)
+                    for a in alerts
+                ],
+            )
+
+    def list_by_date_range(
+        self, start: date, end: date, product_id: str | None = None
+    ) -> Sequence[Alert]:
+        sql, params = _date_range_query(
+            "alerts", _ALERT_COLUMNS, start, end, product_id, "target_date_jst, product_id, kind"
+        )
+        return [
+            Alert(
+                kind=AlertKind(r["kind"]),
+                target_date=_date(r["target_date_jst"]),
+                value=r["value"],
+                threshold=r["threshold"],
+                product_id=r["product_id"],
+                message=r["message"],
+            )
+            for r in self._conn.execute(sql, params)
+        ]
+
+    def purge_before(self, cutoff: date) -> int:
+        return _purge_before(self._conn, "alerts", cutoff)
 
 
 class SQLiteContentStore:

@@ -18,6 +18,7 @@ from ..adapters.mock import (
     FixtureJudgeClient,
     LocalFileEventSource,
     MarkdownCsvReportWriter,
+    SQLiteAlertRepository,
     SQLiteBenchmarkRepository,
     SQLiteContentStore,
     SQLiteEvaluationRepository,
@@ -184,14 +185,23 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[Retention] 1年超の削除: 評価 {evaluations.purge_before(one_year_ago)} 件 / "
           f"フィードバック {feedbacks.purge_before(one_year_ago)} 件")
 
-    # 3. Notifier: 固定のアラートで通知の見た目を確認
+    # 3. AlertRepository + Notifier: プロダクトごとの簡易アラートを保存して通知の見た目を確認
     joined = feedbacks.list_evaluations_with_feedback(args.target_date, args.target_date)
-    zero = sum(j.evaluation.hard_gate_triggered for j in joined)
+    alert_repo = SQLiteAlertRepository(conn)
     alerts = []
-    if joined and zero / len(joined) > 0.03:
-        alerts.append(Alert(AlertKind.HARD_GATE_SPIKE, args.target_date, zero / len(joined), 0.03,
-                            None, f"即0点 {zero}/{len(joined)}（スモーク用の簡易判定）"))
+    for product_id in sorted({j.evaluation.product_id for j in joined}):  # プロダクトはデータから決める
+        rows = [j for j in joined if j.evaluation.product_id == product_id]
+        zero = sum(j.evaluation.hard_gate_triggered for j in rows)
+        day_alerts = []
+        if zero / len(rows) > 0.03:
+            day_alerts.append(Alert(AlertKind.HARD_GATE_SPIKE, args.target_date, zero / len(rows), 0.03,
+                                    product_id, f"即0点 {zero}/{len(rows)}（スモーク用の簡易判定）"))
+        alert_repo.replace_for_day(args.target_date, product_id, day_alerts)
+        alerts.extend(day_alerts)
     ConsoleNotifier().notify(alerts)
+    history = alert_repo.list_by_date_range(args.target_date - timedelta(days=13), args.target_date)
+    print(f"[AlertRepository] 直近14日のアラート履歴 {len(history)} 件 / 1年超の削除 "
+          f"{alert_repo.purge_before(args.target_date - timedelta(days=364))} 件")
 
     # 4. ReportWriter
     report = Report(

@@ -5,6 +5,7 @@ from .fixture_judge_client import FixtureJudgeClient
 from .local_file_event_source import LocalFileEventSource
 from .markdown_csv_report_writer import MarkdownCsvReportWriter
 from .sqlite_repositories import (
+    SQLiteAlertRepository,
     SQLiteBenchmarkRepository,
     SQLiteContentStore,
     SQLiteEvaluationRepository,
@@ -18,6 +19,7 @@ __all__ = [
     "FixtureJudgeClient",
     "LocalFileEventSource",
     "MarkdownCsvReportWriter",
+    "SQLiteAlertRepository",
     "SQLiteBenchmarkRepository",
     "SQLiteContentStore",
     "SQLiteEvaluationRepository",

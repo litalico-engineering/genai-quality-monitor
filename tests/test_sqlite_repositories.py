@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from genai_quality_monitor.adapters.mock import (
+    SQLiteAlertRepository,
     SQLiteBenchmarkRepository,
     SQLiteContentStore,
     SQLiteEvaluationRepository,
@@ -16,6 +17,8 @@ from genai_quality_monitor.adapters.mock import (
     connect,
 )
 from genai_quality_monitor.core.models import (
+    Alert,
+    AlertKind,
     BenchmarkKind,
     BenchmarkRunResult,
     ContentRecord,
@@ -201,6 +204,46 @@ class BenchmarkRepositoryTest(unittest.TestCase):
                 "new_adjusted_score, diff, base_config_version, new_config_version, executed_at_utc) "
                 "VALUES ('r', 't', 'other', 1, 1, 0, 'v1', 'v1', '2026-11-24T01:00:00Z')"
             )
+
+
+class AlertRepositoryTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.conn = connect()
+        self.repo = SQLiteAlertRepository(self.conn)
+        self.day = date(2026, 11, 23)
+
+    def _alert(self, kind: AlertKind, day: date | None = None, product: str = "product-a") -> Alert:
+        return Alert(kind, day or self.day, 0.05, 0.03, product, "test")
+
+    def test_rerun_replaces_alerts_of_the_day(self) -> None:
+        self.repo.replace_for_day(self.day, "product-a", [
+            self._alert(AlertKind.HARD_GATE_SPIKE), self._alert(AlertKind.SUDDEN_DROP),
+        ])
+        self.repo.replace_for_day(self.day, "product-b", [self._alert(AlertKind.BELOW_FLOOR, product="product-b")])
+        # 同じ日・同じプロダクトを再実行したら、前の結果は残らない
+        self.repo.replace_for_day(self.day, "product-a", [self._alert(AlertKind.SUDDEN_DROP)])
+        self.assertEqual(
+            self.repo.list_by_date_range(self.day, self.day, "product-a"),
+            [self._alert(AlertKind.SUDDEN_DROP)],
+        )
+        self.assertEqual(len(self.repo.list_by_date_range(self.day, self.day)), 2)
+        self.repo.replace_for_day(self.day, "product-a", [])
+        self.assertEqual(self.repo.list_by_date_range(self.day, self.day, "product-a"), [])
+
+    def test_alert_for_another_day_or_product_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            self.repo.replace_for_day(self.day, "product-a", [self._alert(AlertKind.SUDDEN_DROP, product="product-b")])
+        with self.assertRaises(ValueError):
+            self.repo.replace_for_day(self.day, "product-a", [self._alert(AlertKind.SUDDEN_DROP, date(2026, 11, 22))])
+
+    def test_history_is_listed_in_date_order_and_purged(self) -> None:
+        old, new = date(2025, 11, 23), date(2025, 11, 24)
+        self.repo.replace_for_day(new, "product-a", [self._alert(AlertKind.SUDDEN_DROP, new)])
+        self.repo.replace_for_day(old, "product-a", [self._alert(AlertKind.BELOW_FLOOR, old)])
+        got = self.repo.list_by_date_range(old, new)
+        self.assertEqual([a.target_date for a in got], [old, new])
+        self.assertEqual(self.repo.purge_before(new), 1)
+        self.assertEqual(len(self.repo.list_by_date_range(old, new)), 1)
 
 
 class RetentionTest(unittest.TestCase):

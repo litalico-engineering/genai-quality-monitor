@@ -125,6 +125,17 @@ CREATE TABLE IF NOT EXISTS benchmark_runs (
     PRIMARY KEY (run_id, trace_id)
 );
 
+-- 発火したアラートの履歴（1年保持）。日次の再実行では (基準日, プロダクト) 単位で置き換える
+CREATE TABLE IF NOT EXISTS alerts (
+    product_id       TEXT NOT NULL,
+    target_date_jst  TEXT NOT NULL,
+    kind             TEXT NOT NULL CHECK (kind IN ('below_floor', 'gradual_decline', 'sudden_drop', 'hard_gate_spike')),
+    value            REAL NOT NULL,
+    threshold        REAL NOT NULL,
+    message          TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (product_id, target_date_jst, kind)
+);
+
 ------------------------------------------------------------
 -- ベンチマーク用DB（直近プール・本システムが持つ・90日保持）
 -- 本文は持たず、基準スコアだけを持つ。本文は contents（既存基盤）から読む。
