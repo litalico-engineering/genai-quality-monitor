@@ -15,7 +15,11 @@ from genai_quality_monitor.adapters.mock import (
     SQLiteIngestLedger,
     connect,
 )
-from genai_quality_monitor.core.models import BenchmarkRunResult, ContentRecord
+from genai_quality_monitor.core.models import (
+    BenchmarkKind,
+    BenchmarkRunResult,
+    ContentRecord,
+)
 
 from .factories import evaluation, feedback, pool_entry
 
@@ -141,7 +145,8 @@ class FeedbackRepositoryTest(unittest.TestCase):
 
 class BenchmarkRepositoryTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.repo = SQLiteBenchmarkRepository(connect())
+        self.conn = connect()
+        self.repo = SQLiteBenchmarkRepository(self.conn)
         self.as_of = date(2026, 11, 23)
         # 0〜99日前のデータを1件ずつ
         for i in range(100):
@@ -172,13 +177,30 @@ class BenchmarkRepositoryTest(unittest.TestCase):
 
     def test_run_results(self) -> None:
         now = datetime(2026, 11, 24, 1, tzinfo=timezone.utc)
-        r = BenchmarkRunResult("run-1", "t000", 3.5, 3.0, now, "v1", "new-model", "p2")
+        r = BenchmarkRunResult(
+            "run-1", "t000", BenchmarkKind.JUDGE_CHANGE, 3.5, 3.0, now, "v1", "v1",
+            new_judge_model_id="new-judge", new_judge_prompt_version="p2",
+        )
         self.repo.save_run_result(r)
         self.repo.save_run_result(replace(r, new_adjusted_score=2.5))  # 再実行で上書き
         got = self.repo.list_run_results("run-1")
-        self.assertEqual(len(got), 1)
+        self.assertEqual(got, [replace(r, new_adjusted_score=2.5)])
         self.assertAlmostEqual(got[0].diff, -1.0)
         self.assertEqual(self.repo.list_run_results("run-x"), [])
+
+    def test_config_change_run_result_round_trips(self) -> None:
+        now = datetime(2026, 11, 24, 1, tzinfo=timezone.utc)
+        r = BenchmarkRunResult("run-2", "t000", BenchmarkKind.CONFIG_CHANGE, 3.5, 3.2, now, "v1", "v2")
+        self.repo.save_run_result(r)
+        self.assertEqual(self.repo.list_run_results("run-2"), [r])
+
+    def test_unknown_kind_is_rejected_by_schema(self) -> None:
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute(
+                "INSERT INTO benchmark_runs (run_id, trace_id, kind, base_adjusted_score, "
+                "new_adjusted_score, diff, base_config_version, new_config_version, executed_at_utc) "
+                "VALUES ('r', 't', 'other', 1, 1, 0, 'v1', 'v1', '2026-11-24T01:00:00Z')"
+            )
 
 
 class RetentionTest(unittest.TestCase):

@@ -29,6 +29,7 @@ from ..core.judge_result import parse_judge_result
 from ..core.models import (
     Alert,
     AlertKind,
+    BenchmarkKind,
     BenchmarkPoolEntry,
     BenchmarkRunResult,
     ContentRecord,
@@ -40,6 +41,7 @@ from ..core.models import (
     ReportTable,
 )
 from ..core.timeutil import parse_utc, target_date_jst
+from ..ports.judge_client import JudgeUnavailableError
 
 # Core 未実装のための仮の正規化（三値のみ）。本実装では変換アダプタ Config を使う
 _PLACEHOLDER_SCORE = {"OK": 4.0, "warning": 2.0, "critical": 0.0}
@@ -134,11 +136,28 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[Repository] 評価 {judged} 件を保存 / 同じイベントを再投入して新規扱いになった件数: "
           f"{reinserted}（0 なら重複排除が効いている）")
 
-    # 2. JudgeClient + BenchmarkRepository: ベンチマーク回帰
+    # 2. BenchmarkRepository: ベンチマーク回帰（テストセットから2通りの比較ができることを確認）
+    test_set = benchmark.sample_pool(10, since=args.target_date - timedelta(days=89))
+
+    # 2-a. Config 変更: 保存済みの Judge 生評価（集計用DB）を新しい Config でスコア化し直す
+    new_config = {"OK": 4.0, "warning": 2.5, "critical": 0.0}  # 仮の「新 Config」
+    config_run = "smoke-config-run"
+    for entry in test_set:
+        record = evaluations.get(entry.trace_id)
+        if record is None:
+            print(f"[EvaluationRepository] 生評価が見つからないためスキップ: {entry.trace_id}")
+            continue
+        new_score = min(new_config[label] for label in record.qc_raw_labels.values())  # 仮の値
+        benchmark.save_run_result(BenchmarkRunResult(
+            config_run, entry.trace_id, BenchmarkKind.CONFIG_CHANGE, entry.base_adjusted_score,
+            new_score, datetime.now(timezone.utc), entry.config_version, "placeholder-v2",
+        ))
+
+    # 2-b. Judge 変更: 本文を（架空の）Judge に送り直し、新しい生評価でスコア化する
     judge = FixtureJudgeClient.from_jsonl(args.input / "benchmark_judge_results.jsonl")
     five = {5: 4.0, 4: 3.0, 3: 2.0, 2: 1.0, 1: 0.0}
-    run_id = "smoke-run"
-    for entry in benchmark.sample_pool(10, since=args.target_date - timedelta(days=89)):
+    judge_run = "smoke-judge-run"
+    for entry in test_set:
         content = contents.get(entry.trace_id)
         if content is None:
             print(f"[ContentStore] 本文が見つからない（TTL 切れ等）ためスキップ: {entry.trace_id}")
@@ -146,16 +165,20 @@ def main(argv: list[str] | None = None) -> int:
         try:
             jr = judge.evaluate(JudgeRequest(entry.trace_id, entry.product_id,
                                              content.input_text, content.output_text, entry.message_id))
-        except Exception as e:  # JudgeUnavailableError
+        except JudgeUnavailableError as e:
             print(f"[JudgeClient] スキップ: {e}")
             continue
         new_score = min(five[j.label] for j in jr.qc_results.values())  # 仮の値
         benchmark.save_run_result(BenchmarkRunResult(
-            run_id, entry.trace_id, entry.base_adjusted_score, new_score,
-            datetime.now(timezone.utc), "placeholder", jr.judge_model_id,
+            judge_run, entry.trace_id, BenchmarkKind.JUDGE_CHANGE, entry.base_adjusted_score,
+            new_score, datetime.now(timezone.utc), entry.config_version, entry.config_version,
+            new_judge_model_id=jr.judge_model_id, new_judge_prompt_version=jr.judge_prompt_version,
         ))
-    runs = benchmark.list_run_results(run_id)
-    print(f"[Benchmark] 回帰結果 {len(runs)} 件 / 90日超の削除 "
+
+    runs = [*benchmark.list_run_results(config_run), *benchmark.list_run_results(judge_run)]
+    print(f"[Benchmark] テストセット {len(test_set)} 件 / 回帰結果 Config 変更 "
+          f"{sum(r.kind == BenchmarkKind.CONFIG_CHANGE for r in runs)} 件・Judge 変更 "
+          f"{sum(r.kind == BenchmarkKind.JUDGE_CHANGE for r in runs)} 件 / 90日超の削除 "
           f"{benchmark.purge_before(args.target_date - timedelta(days=89))} 件")
     one_year_ago = args.target_date - timedelta(days=364)
     print(f"[Retention] 1年超の削除: 評価 {evaluations.purge_before(one_year_ago)} 件 / "
@@ -186,9 +209,10 @@ def main(argv: list[str] | None = None) -> int:
                                "comment": " / ".join(f.comment or "" for f in j.feedbacks)}
                               for j in joined)),
             ReportTable("benchmark", "ベンチマーク比較",
-                        ("trace_id", "base", "new", "diff"),
-                        tuple({"trace_id": r.trace_id, "base": r.base_adjusted_score,
-                               "new": r.new_adjusted_score, "diff": r.diff} for r in runs)),
+                        ("kind", "trace_id", "base", "new", "diff"),
+                        tuple({"kind": r.kind.value, "trace_id": r.trace_id,
+                               "base": r.base_adjusted_score, "new": r.new_adjusted_score,
+                               "diff": r.diff} for r in runs)),
         ),
     )
     for path in MarkdownCsvReportWriter(args.out).write(report):

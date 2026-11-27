@@ -117,18 +117,27 @@ class BenchmarkPoolEntry:
     prompt_version: str | None = None
 
 
+class BenchmarkKind(StrEnum):
+    """ベンチマーク回帰で何を変えて比べたか。"""
+
+    CONFIG_CHANGE = "config_change"  # 保存済みの Judge 生評価を新しい Config でスコア化し直す
+    JUDGE_CHANGE = "judge_change"  # 本文を Judge に送り直し、新しい生評価でスコア化する
+
+
 @dataclass(frozen=True)
 class BenchmarkRunResult:
     """ベースライン突合の結果（基準スコア vs 新スコア）。"""
 
     run_id: str
     trace_id: str
+    kind: BenchmarkKind
     base_adjusted_score: float
     new_adjusted_score: float
     executed_at_utc: datetime
-    config_version: str
-    new_model_id: str | None = None
-    new_prompt_version: str | None = None
+    base_config_version: str
+    new_config_version: str
+    new_judge_model_id: str | None = None  # JUDGE_CHANGE のときだけ
+    new_judge_prompt_version: str | None = None  # JUDGE_CHANGE のときだけ
 
     @property
     def diff(self) -> float:
