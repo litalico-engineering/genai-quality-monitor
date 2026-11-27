@@ -55,6 +55,10 @@ class EvaluationRecord:
     judge_prompt_version: str | None = None
     model_id: str | None = None
     prompt_version: str | None = None
+    # 減点合算の計算値そのもの（0.0 の下限で止める前。負の値もあり得る）。レポートで本来の値を見せるため。
+    # 即0点（ハードゲート）のときは減点合算をしないので None
+    adjusted_score_unclamped: float | None = None
+    flat_score_unclamped: float | None = None
 
 
 @dataclass(frozen=True)

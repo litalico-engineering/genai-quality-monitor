@@ -57,6 +57,15 @@ class EvaluationRepositoryTest(unittest.TestCase):
         self.assertTrue(self.repo.save(rec))
         self.assertEqual(self.repo.get(rec.trace_id), rec)
 
+    def test_pre_floor_scores_keep_negative_values(self) -> None:
+        # 2軸が 1.0 → 減点合算は 4.0 - 0.5 × (9 + 9) = -5.0。保存するスコアは 0.0 で止める
+        rec = evaluation(
+            adjusted_score=0.0, flat_score=0.0,
+            adjusted_score_unclamped=-5.0, flat_score_unclamped=-5.0,
+        )
+        self.assertTrue(self.repo.save(rec))
+        self.assertEqual(self.repo.get(rec.trace_id), rec)
+
     def test_duplicate_trace_id_or_hash_is_not_saved(self) -> None:
         rec = evaluation()
         self.assertTrue(self.repo.save(rec))
