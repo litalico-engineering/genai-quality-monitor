@@ -101,7 +101,7 @@ src/genai_quality_monitor/
 ├── core/
 │   ├── models.py          # RawEvaluation, ScoredEvaluation, DailyMetrics, Alert 等のデータクラス
 │   ├── config_validation.py  # 変換ステップ Config・異常検知 Config の中身の検証（YAML を読むのは cli）
-│   ├── adapter.py         # 変換アダプタ Step1 正規化 / Step2 算出対象制御 / Step3 重み付け
+│   ├── conversion.py      # 変換ステップ（モデル図の変換アダプタ）Step1 正規化 / Step2 算出対象制御 / Step3 重み付け。ヘキサゴナルの「アダプタ」と区別するため adapter と呼ばない
 │   ├── scoring.py         # 総合品質スコア化（ハードゲート判定・減点合算計算。調整後・フラット同時算出）
 │   ├── aggregation.py     # 日次集計 [A] 昨日 / [B] 昨日を含む7日 / [C] 一昨日までの7日 / 前週7日
 │   ├── detection.py       # 4つの異常検知基準（独立判定・0件スキップ）
@@ -373,4 +373,5 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 追加（実装時） | `EventSource.read()` は詰め替え済みの値（`FeedbackRecord` / `RawJudgeResult`）と冪等性キーを返す。評価の基準日は回答日時（`ContentStore`）。`ScoringError` の件は台帳に記録しない。`benchmark_runs` に `product_id`、`evaluations` に `judge_output_format` を足し、回帰結果を期間・プロダクトで読むメソッドを足す。現在時刻・`run_id` は cli が決める | 呼び出しフローを決めたため（docs/design/design-notes.md 6-6 D-21、docs/design/03-core-functions.md 3-13-8） |
 | 追加 | 正規化マッピングの値と重みは小数第1位まで（Config 検証）。総合品質スコア化の単体テスト要件を `docs/test/` に置く | ハードゲートの境界（0.0 と 0.1）を決めるため（docs/design/design-notes.md 6-6 D-22） |
 | 追加 | エラーの種類・値・文言を固定してテストする（`CoreInputError` を新設）。Config 検証の細部（必須キー・整数・bool・閾値の桁数・`timezone`） | 単体テスト要件を作る中で見つかった未確認を決めたため（docs/design/design-notes.md 6-6 D-24） |
+| 修正 | `core/adapter.py` → `core/conversion.py` | 変換ステップはコアの業務ルールで、ヘキサゴナルの「アダプタ」とは別物のため |
 | 追加 | `usecases/`（ingest・daily・benchmark・purge の main）を cli から分ける | 本番では Lambda の入口から同じ main を呼ぶため（ADR 0001 R2・R3）。cli は組み立て役だけにする（docs/design/design-notes.md 6-6 D-19） |
