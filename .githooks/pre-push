@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# push の前に、PR のルールを確かめる。
+# ルール: docs/contributing/commit-and-pr-rules.md（2-1）
+#   - main への直接の push は止める
+#   - main との差分が目安（400行）を超えたら警告だけ出す
+set -u
+
+protected_branches="main master"
+max_diff_lines=400
+# 行数に数えないファイル（自動生成されるもの）
+exclude_paths=(":(exclude)uv.lock")
+rules_doc="docs/contributing/commit-and-pr-rules.md"
+zero_sha="0000000000000000000000000000000000000000"
+
+remote_name="${1:-origin}"
+status=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "${remote_ref:-}" ] && continue
+  branch="${remote_ref#refs/heads/}"
+
+  for protected in $protected_branches; do
+    if [ "$branch" = "$protected" ]; then
+      {
+        echo "✖ pre-push: ${protected} には直接 push できません。"
+        echo "  ブランチを切って PR を出してください。"
+        echo "  ルール: $rules_doc"
+      } >&2
+      status=1
+      continue 2
+    fi
+  done
+
+  # ブランチの削除は対象外
+  [ "$local_sha" = "$zero_sha" ] && continue
+
+  base_ref=""
+  for candidate in "refs/remotes/${remote_name}/main" "refs/remotes/${remote_name}/master"; do
+    if git rev-parse --verify --quiet "$candidate" >/dev/null; then
+      base_ref="$candidate"
+      break
+    fi
+  done
+  [ -z "$base_ref" ] && continue
+
+  base_sha=$(git merge-base "$base_ref" "$local_sha" 2>/dev/null) || continue
+
+  diff_lines=$(git diff --numstat "$base_sha" "$local_sha" -- . "${exclude_paths[@]}" |
+    awk '$1 != "-" { total += $1 + $2 } END { print total + 0 }')
+
+  if [ "$diff_lines" -gt $max_diff_lines ]; then
+    {
+      echo "⚠ pre-push: ${branch} は ${base_ref#refs/remotes/} との差分が ${diff_lines} 行です（目安は ${max_diff_lines} 行以内）。"
+      echo "  PR を分けられないか考えてください（Stacked PR など）。分けない場合は、理由を PR に書いてください。"
+      echo "  ルール: $rules_doc"
+    } >&2
+  fi
+done
+
+exit $status
