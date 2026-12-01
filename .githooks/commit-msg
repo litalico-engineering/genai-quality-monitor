@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# コミットメッセージが Conventional Commits の形かを確かめる。
+# ルール: docs/contributing/commit-and-pr-rules.md（1-2）
+#   - 形式の違反と、要約と本文の間に空行が無いものは止める
+#   - 要約が72文字を超えるものは警告だけ出す
+set -u
+
+msg_file="$1"
+max_header_chars=72
+rules_doc="docs/contributing/commit-and-pr-rules.md"
+types="feat|fix|docs|refactor|test|perf|style|build|ci|chore|revert"
+
+# コメント行（#）と、`git commit -v` のはさみ線より後を除いた行だけを見る
+lines=()
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in
+    "# ------------------------ >8 ------------------------"*) break ;;
+    "#"*) continue ;;
+  esac
+  lines+=("$line")
+done < "$msg_file"
+
+# 先頭の空行を飛ばして要約の行を探す
+i=0
+while [ $i -lt ${#lines[@]} ] && [ -z "${lines[$i]//[[:space:]]/}" ]; do
+  i=$((i + 1))
+done
+if [ $i -ge ${#lines[@]} ]; then
+  exit 0 # 空のメッセージは git 自身が止める
+fi
+header="${lines[$i]}"
+
+# git が自動で作るメッセージは対象外
+case "$header" in
+  "Merge "* | "Revert \""* | "fixup! "* | "squash! "* | "amend! "*) exit 0 ;;
+esac
+
+fail() {
+  {
+    echo "✖ commit-msg: $1"
+    echo
+    echo "  要約: $header"
+    echo
+    echo "  形式: <type>(<scope>): <要約>"
+    echo "  type: ${types//|/, }"
+    echo "  例  : docs(design): 本文の注入を取り込みの前にする (P1)"
+    echo
+    echo "  ルール: $rules_doc"
+  } >&2
+  exit 1
+}
+
+pattern="^(${types})(\([a-z0-9][a-z0-9._/-]*\))?!?: [^[:space:]].*$"
+if ! [[ "$header" =~ $pattern ]]; then
+  fail "メッセージが Conventional Commits の形ではありません。"
+fi
+
+next=$((i + 1))
+if [ $next -lt ${#lines[@]} ] && [ -n "${lines[$next]//[[:space:]]/}" ]; then
+  fail "要約と本文の間に空行を1行入れてください。"
+fi
+
+# 文字数は日本語を1文字と数えるため、UTF-8 のロケールで数える
+header_chars=$(printf '%s' "$header" | LC_ALL=en_US.UTF-8 wc -m 2>/dev/null | tr -d '[:space:]')
+if [ -z "$header_chars" ]; then
+  header_chars=$(printf '%s' "$header" | LC_ALL=C.UTF-8 wc -m 2>/dev/null | tr -d '[:space:]')
+fi
+if [ -n "$header_chars" ] && [ "$header_chars" -gt $max_header_chars ]; then
+  echo "⚠ commit-msg: 要約が ${header_chars} 文字です（目安は ${max_header_chars} 文字以内）。詳しくは本文に書けないか考えてください。" >&2
+fi
+
+exit 0
