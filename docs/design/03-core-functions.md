@@ -705,6 +705,17 @@ flowchart TD
 
 ### 3-13-3. ingest: 取り込み・スコア化
 
+**前提: 本文（`llm_invocation`）は、取り込みの前に `ContentStore` に入っている**（D-27）。入れるのは既存基盤で、モックではスモーク・テストの準備処理が代わりに行う。ingest は本文を書かず、`ContentStore` を読むだけ（R4）。
+
+```mermaid
+flowchart LR
+    p["本文を入れる<br/>（本番: 既存基盤 ／ モック: 準備処理）"] --> i["🟢 ingest<br/>生評価・人間評価を取り込み、<br/>スコアと基準日を確定"] --> d["🟢 daily"]
+```
+
+* 順番が逆になると、劣化の日を取り違える。基準日は回答日時で決まり（F2）、本文が無ければ Judge の評価日時で代える。スコアと基準日は取り込みのときに確定するので、後から本文を入れても直らない。
+  * 例: 11/30 に回答し 12/1 に Judge が採点した件を、本文より先に取り込むと 12/1 の件として集計される。
+* 本文が無く評価日時で代えた件は `missing_content` として数え、取り込みのまとめに出す。順番の間違いは仕組みでは防げないので、この件数で気づく。
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -738,6 +749,9 @@ sequenceDiagram
             else ScoredJudgement
                 M->>CS: get(trace_id)（回答日時・回答側モデル。F2）
                 CS-->>M: ContentRecord または None
+                opt None（本文が無い）
+                    M->>M: 評価日時で代え、missing_content を数える（D-27）
+                end
                 rect rgb(255, 237, 213)
                     M->>TU: target_date_jst(回答日時)
                     TU-->>M: 評価の基準日
@@ -768,6 +782,8 @@ def ingest(source, ledger, contents, evaluations, feedbacks, pool, scoring: Scor
                 summary.errors[outcome.kind] += 1                      # 台帳に記録しない（F3）
                 continue
             content = contents.get(raw.trace_id)                       # [P]（F2）
+            if content is None:
+                summary.missing_content += 1                           # 評価日時で代えた件（D-27）
             answered_at = content.timestamp_utc if content else raw.evaluated_at_utc
             record = EvaluationRecord(..., target_date_jst=target_date_jst(answered_at))  # [F] で日付
             evaluations.save(record)                                   # [P]
@@ -989,7 +1005,7 @@ flowchart TB
 | # | 内容 | いまのコード | 理由 |
 |---|---|---|---|
 | F1 | 生イベントの詰め替え（正本スキーマ → `FeedbackRecord`、Judge の出力 → `RawJudgeResult`）と冪等性キーの作成は、`EventSource` の実装（アダプタ）が行う。`EventSource.read()` は詰め替え済みの値とキーを返す | `read()` は `RawEvent`（payload のまま）を返し、詰め替えは `mock_smoke` が行っている。キーはアダプタが作っている | 外部の形式を知るのはアダプタの責務（R7）。キーの計算自体はコアの純粋関数 `compute_idempotency_key` で、アダプタがそれを呼ぶ |
-| F2 | 評価の基準日は **回答の日時**（`ContentStore` の `timestamp_utc`）で決める。回答の記録が無ければ Judge の評価日時を使う。回答側モデル・プロンプト版も `ContentStore` から取る。`llm_invocation` を `ContentStore` に入れるのは既存基盤の仕事で、モックではスモーク・テストの準備処理が代わりに行う | `mock_smoke` が `llm_invocation` を読んで本文を入れ、評価に回答日時を付けている | 劣化は「いつの回答が悪かったか」で見るため。本文と回答の記録は既存基盤が持つ（R4） |
+| F2 | 評価の基準日は **回答の日時**（`ContentStore` の `timestamp_utc`）で決める。回答の記録が無ければ Judge の評価日時を使う。回答側モデル・プロンプト版も `ContentStore` から取る。`llm_invocation` を `ContentStore` に入れるのは既存基盤の仕事で、モックではスモーク・テストの準備処理が代わりに行う。**入れるのは取り込みの前**で、ingest は本文を書かない。本文が無く評価日時で代えた件は `missing_content` として数える（D-27） | `mock_smoke` が `llm_invocation` を読んで本文を入れ、評価に回答日時を付けている | 劣化は「いつの回答が悪かったか」で見るため。本文と回答の記録は既存基盤が持つ（R4） |
 | F3 | `ScoringError` の件は台帳に記録しない。保存が全部終わってから台帳に記録する | `mark_ingested` を最初に呼んでいる | Config を直して ingest をやり直せば取り込めるようにするため。保存の途中で落ちてもやり直せる（保存は `trace_id` で重複しない） |
 | F4 | `resolve_product_config` は main がプロダクトごとに1回だけ呼び、結果を使い回す | — | 純粋関数なので何度呼んでも同じ結果。毎件呼ぶ必要がない |
 | F5 | daily が読む期間は `2 × window_days` 日（14日）。[2章](02-hexagonal-architecture.md) の「15日分」は14日分に直した | `mock_smoke` は基準日1日分だけ | 判定に使うのは14日分（D-2） |

@@ -17,7 +17,7 @@
 
 | # | ブロック（モデル図） | モックでの範囲 |
 |---|---|---|
-| 1 | 入力・AI評価 | 対話ログ（`llm_invocation`）・Judge生評価結果・人間フィードバック（`feedback`）の取り込み。スキーマ検証・重複排除。Judge推論そのものは行わず、生評価結果をダミーデータとして注入する |
+| 1 | 入力・AI評価 | Judge生評価結果・人間フィードバック（`feedback`）の取り込み。スキーマ検証・重複排除。Judge推論そのものは行わず、生評価結果をダミーデータとして注入する。対話ログ（`llm_invocation`）の本文は既存基盤の持ち物で、取り込みの**前に**準備処理が `contents` に注入する（取り込みは本文を書かない） |
 | 2 | 一件に対する評価をスコア化する（決定論的パイプライン） | 変換アダプタ Step1〜3 → ハードゲート判定 → 減点合算計算（調整後スコア＋フラットスコアを同時算出） |
 | 3 | データ蓄積・ベンチマーク検証（2層DB分離） | ベンチマーク用DB（直近プール・90日保持）と集計用DB（長期保存）への格納、人間評価の結合、ベンチマーク回帰の差分検証（後述の2種類）、Judge評価と人間評価のズレ確認（キャリブレーション） |
 
@@ -87,6 +87,7 @@
 * `trace_id` がない `feedback` の冪等性キーの扱い
 * Ingest が保存している S3 / DynamoDB のキー設計とデータ形式（`EventSource` / `ContentStore` の本番実装に必要）
 * 本システムが新しく持つテーブル（評価・ベンチマーク用プール）の置き場所と命名
+* 本文（`llm_invocation`）が Judge 生評価より先に保存されるか（評価の基準日が回答日時で決まるため。docs/design/design-notes.md U14）
 
 ---
 
@@ -140,7 +141,7 @@ src/genai_quality_monitor/
 
 | Port | 役割 | モック実装 | 本番実装（差し替え先） |
 |---|---|---|---|
-| `EventSource` | 生イベント（`llm_invocation` / `feedback` / Judge生評価）の読み込み | `LocalFileEventSource` | Ingest（既存基盤）が保存したデータの読み出し |
+| `EventSource` | 生イベント（`feedback` / Judge生評価）の読み込み。`llm_invocation` は読まない（本文は取り込みの前に `contents` に入り、`ContentStore` で読む） | `LocalFileEventSource` | Ingest（既存基盤）が保存したデータの読み出し |
 | `IngestLedger` | `trace_id` + `timestamp` の冪等性キーによる重複排除 | `SQLiteIngestLedger` | DynamoDB Conditional Write |
 | `EvaluationRepository` | 集計用DB：スコア・QC別スコア・判定理由の保存、期間・基準日指定での取得、1年超の削除 | `SQLiteEvaluationRepository` | DynamoDB |
 | `FeedbackRepository` | 人間評価の保存と、`product_id + message_id` による評価との結合取得、1年超の削除 | `SQLiteFeedbackRepository` | DynamoDB |
@@ -182,7 +183,7 @@ src/genai_quality_monitor/
 
 | ファイル | 内容 |
 |---|---|
-| `llm_invocations.jsonl` | 対話ログ（`event_type: llm_invocation`）。`content.input_text` / `output_text` を含める（モックでは既存基盤の S3 相当の `contents` に格納し、ベンチマーク回帰で読み出すため） |
+| `llm_invocations.jsonl` | 対話ログ（`event_type: llm_invocation`）。`content.input_text` / `output_text` を含める。取り込み（ingest）の**前に**、スモーク・テストの準備処理が既存基盤の S3 相当の `contents` に格納する（評価の基準日を回答日時で決めるため、ベンチマーク回帰で読み出すため）。取り込みでは読まない |
 | `judge_results.jsonl` | Judge生評価結果（暫定スキーマ準拠） |
 | `feedbacks.jsonl` | 人間評価フィードバック（`thumbs_up` / `thumbs_down`, コメント） |
 | `benchmark_judge_results.jsonl` | ベンチマーク回帰（`judge_change`）用の「新しい Judge モデル/プロンプト」想定の生評価（`FixtureJudgeClient` が返す値） |
@@ -375,3 +376,4 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 追加 | エラーの種類・値・文言を固定してテストする（`CoreInputError` を新設）。Config 検証の細部（必須キー・整数・bool・閾値の桁数・`timezone`） | 単体テスト要件を作る中で見つかった未確認を決めたため（docs/design/design-notes.md 6-6 D-24） |
 | 修正 | `core/adapter.py` → `core/conversion.py` | 変換ステップはコアの業務ルールで、ヘキサゴナルの「アダプタ」とは別物のため |
 | 追加 | `usecases/`（ingest・daily・benchmark・purge の main）を cli から分ける | 本番では Lambda の入口から同じ main を呼ぶため（ADR 0001 R2・R3）。cli は組み立て役だけにする（docs/design/design-notes.md 6-6 D-19） |
+| 修正 | 本文（`llm_invocation`）は取り込みの前に準備処理が `contents` に注入する。取り込み・`EventSource` は本文を扱わない。本文が無く評価日時で基準日を代えた件は取り込みのまとめに件数を出す | 本文が生評価より後に入ると評価の基準日を取り違え、取り込み後には直らないため。`ContentStore` は読み取り専用（R4・D5）（docs/design/design-notes.md 6-7 D-27、レビュー P1） |
