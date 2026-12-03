@@ -614,7 +614,7 @@ def build_daily_report(inp: DailyReportInput) -> Report
 |---|---|---|---|
 | `criteria` | 基準①〜④ | 基準・判定（発火 / 発火しない / スキップ）・値・閾値 | — |
 | `daily_trend` | 直近14日（古い順） | 日付・日次スコア・有効件数・即0点率・人間bad率・人間評価の件数・QCごとの平均スコア・その日に発火したアラート（`alert_history` から。`AlertKind` の値で書き、複数あれば①〜④の順に「、」でつなぐ。例: `below_floor、sudden_drop`: D-24・D-25 R3） | 「スコアと人間評価が一緒に動いているか」「アラート多発 × 人間評価は変化なし」 |
-| `thumbs_down` | `build_thumbs_down_rows` の結果 | 日付・trace_id・調整後スコア・止める前の値・即0点・QCごとのスコアと判定理由・コメント | 「スコア高い × 人間評価は低い」 |
+| `thumbs_down` | `build_thumbs_down_rows` の結果 | 日付・trace_id・調整後スコア・止める前の値・即0点・QCごとのスコアと判定理由・コメント・**同じ人間評価が付いた行数**（1つの `message_id` に評価が複数あるとき、同じ 👎 が何行に並んでいるか。D-37） | 「スコア高い × 人間評価は低い」 |
 | `benchmark_runs` | `summarize_runs`（直近90日） | 実行日時・run_id・種類（kind）・基準の版 → 新しい版・件数・平均差分・デグレ件数・デグレか・注記 | `judge_change` の行の「注記」列に「架空の Judge による経路確認で、値に意味はない」と書く（D-17・D-24）。`config_change` の行の注記は空 |
 
 ---
@@ -790,6 +790,10 @@ def ingest(source, ledger, contents, evaluations, feedbacks, pool, scoring: Scor
             if content is None:
                 summary.missing_content += 1                           # 評価日時で代えた件（D-27）
             answered_at = content.timestamp_utc if content else raw.evaluated_at_utc
+            if evaluations.exists(raw.trace_id):                       # [P] 1つの trace_id に評価は1件（D-37）
+                summary.errors["DUPLICATE_EVALUATION"] += 1            # 再評価は数えて台帳に記録する
+                ledger.mark_ingested(ev.idempotency_key, ev.event_type)
+                continue
             record = EvaluationRecord(..., target_date_jst=target_date_jst(answered_at))  # [F] で日付
             evaluations.save(record)                                   # [P]
             pool.save_pool_entry(BenchmarkPoolEntry(...))              # [P]
