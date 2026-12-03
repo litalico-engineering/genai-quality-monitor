@@ -20,6 +20,7 @@
 | 1 | 入力・AI評価 | Judge生評価結果・人間フィードバック（`feedback`）の取り込み。スキーマ検証・重複排除。Judge推論そのものは行わず、生評価結果をダミーデータとして注入する。対話ログ（`llm_invocation`）の本文は既存基盤の持ち物で、取り込みの**前に**準備処理が `contents` に注入する（取り込みは本文を書かない） |
 | 2 | 一件に対する評価をスコア化する（決定論的パイプライン） | 変換アダプタ Step1〜3 → ハードゲート判定 → 減点合算計算（調整後スコア＋フラットスコアを同時算出） |
 | 3 | データ蓄積・ベンチマーク検証（2層DB分離） | ベンチマーク用DB（直近プール・90日保持）と集計用DB（長期保存）への格納、人間評価の結合、ベンチマーク回帰の差分検証（後述の2種類）、Judge評価と人間評価のズレ確認（キャリブレーション） |
+| 4 | 日次集計・異常検知・レポート | 昨日起点の日次バッチで [A][B][C] を算出 → 4つの異常検知基準を独立判定 → アラート通知・レポート出力 |
 
 #### ベンチマーク回帰の2種類
 
@@ -31,7 +32,6 @@
 | `judge_change` | Judge のモデル・プロンプト | 基準スコア＋`ContentStore` の本文 | 本文を `JudgeClient` に送り、返ってきた生評価をスコア化する。モックの `FixtureJudgeClient` は合成の生評価を返す | 経路の確認だけ。テストセットが Judge に送り直せる形で保持されていることと、T1 決定後に Judge のアダプタを差し替えるだけで済むことを示す。合成の生評価の値には意味がないので、比較結果の中身は作り込まない |
 
 * 回帰で出た新スコアは `benchmark_runs` にだけ保存し、集計用DB・ベンチマーク用DBには書かない（劣化検知に混ぜないため）。
-| 4 | 日次集計・異常検知・レポート | 昨日起点の日次バッチで [A][B][C] を算出 → 4つの異常検知基準を独立判定 → アラート通知・レポート出力 |
 
 ### 本番構成との対応
 
@@ -48,13 +48,15 @@
 
 ### 設計指針：軽量なポート＆アダプター（I/Oインターフェース分離）
 
-本番AWS環境への移行時に「中心の計算・判定ロジック」を書き換えずに済むよう、役割を以下の3層に分離して実装する。
+本番AWS環境への移行時に「中心の計算・判定ロジック」を書き換えずに済むよう、役割を以下の5段に分離して実装する（詳細は [docs/design/02-hexagonal-architecture.md](../design/02-hexagonal-architecture.md)）。
 
 * **Core（Domain/計算ロジック）**: 入出力手段を知らない純粋な関数・クラス。現在時刻も内部で取得せず、基準日（JSTの「昨日」）を引数で受け取る。
 * **Ports（Interfaces/窓口）**: Coreが外部と通信するための抽象クラス（`typing.Protocol` を基本とする）。
 * **Adapters（モック実装）**: Portsをローカル技術（SQLite、ファイルI/O、標準出力）で実装したもの。
+* **main（`usecases/`）**: ポートとコアをつなぐユースケース。ポートだけを知り、アダプタは引数で受け取る。
+* **cli**: 組み立て役。アダプタを作り Config を読んで main を呼ぶ。
 
-依存の向きは `adapters → ports ← core` とし、`core` から `adapters` や `sqlite3` 等を import しないこと。
+依存の向きは `cli → usecases → ports`・`usecases → core`・`adapters → ports` とし（2章 R1）、`core` は何にも依存しない。`core` から `ports`・`adapters` や `sqlite3` 等を import しないこと。
 
 ### アーキテクチャ決定事項（ADR 0001 を優先）
 
@@ -100,7 +102,7 @@
 ```
 src/genai_quality_monitor/
 ├── core/
-│   ├── models.py          # RawEvaluation, ScoredEvaluation, DailyMetrics, Alert 等のデータクラス
+│   ├── models.py          # RawJudgeResult, ScoredJudgement, DailyAggregate, Alert 等のデータクラス
 │   ├── config_validation.py  # 変換ステップ Config・異常検知 Config の中身の検証（YAML を読むのは cli）
 │   ├── conversion.py      # 変換ステップ（モデル図の変換アダプタ）Step1 正規化 / Step2 算出対象制御 / Step3 重み付け。ヘキサゴナルの「アダプタ」と区別するため adapter と呼ばない
 │   ├── scoring.py         # 総合品質スコア化（ハードゲート判定・減点合算計算。調整後・フラット同時算出）
@@ -191,7 +193,7 @@ src/genai_quality_monitor/
 **データ条件**
 
 * 識別子は正本の形式に従うこと（`trace_id` は `{product_id}_{use_case}_{ULID}`、`timestamp` は UTC の `Z` 付き ISO 8601）。日次の基準日判定は JST に変換して行うため、**UTC と JST で日付がまたがるイベント**（例: `2026-11-10T16:30:00Z` = JST 11/11 01:30）を含めること。
-* 移動平均の算出に必要な期間として、基準日（昨日）から遡って **最低15日分**（基準日〜14日前）のデータを用意すること。
+* 移動平均の算出に必要な期間として、基準日（昨日）から遡って **14日分**（基準日〜13日前。docs/design/03-core-functions.md F5・D-2）のデータを用意すること（15日分あっても問題はない）。
 * 正規化・ハードゲート・異常検知の各分岐を網羅するよう、以下のシナリオを意図的に含めること。
 
 | 区分 | 含めるデータ |
@@ -240,7 +242,7 @@ src/genai_quality_monitor/
 | `ingested_events` | `idempotency_key`(PK, `event_type#trace_id#timestamp`), `event_type`, `ingested_at` — 重複排除用 |
 | `evaluations` | 下表 |
 | `feedbacks` | `idempotency_key`(UNIQUE), `product_id`, `message_id`, `trace_id`（NULL可）, `rating`, `comment`, `category`, `timestamp_utc`, `target_date_jst` |
-| `benchmark_runs` | `run_id`, `trace_id`, `kind`（`config_change` / `judge_change`）, 基準スコア（調整後・フラット）, 新スコア（調整後・フラット）, 差分（調整後。デグレ判定に使う）, フラットの差分（切り分け用）, `base_config_version`, `new_config_version`, `new_judge_model_id` / `new_judge_prompt_version`（`judge_change` のときだけ）, `executed_at_utc` |
+| `benchmark_runs` | `run_id`, `trace_id`, `product_id`, `kind`（`config_change` / `judge_change`）, 基準スコア（調整後・フラット）, 新スコア（調整後・フラット）, 差分（調整後。デグレ判定に使う）, フラットの差分（切り分け用）, `base_config_version`, `new_config_version`, `new_judge_model_id` / `new_judge_prompt_version`（`judge_change` のときだけ）, `executed_at_utc` |
 | `alerts` | `run_id`, `executed_at_utc`, `product_id`, `target_date_jst`, `kind`（4基準）, `value`, `threshold`, `message`, そのときの閾値（`DetectionConfig` の値） — 日次の実行ごとに**追記**する（置き換えない）。PK は (`run_id`, `product_id`, `target_date_jst`, `kind`)。レポートには（基準日, プロダクト）ごとに最新の実行の分を出す（D-36） |
 
 * 評価・フィードバック・アラート履歴は **1年超のデータを削除** する（D6）。
@@ -251,7 +253,7 @@ src/genai_quality_monitor/
 * **時刻**: `evaluated_at_utc`（元のタイムスタンプ）, `target_date_jst`（基準日判定用のJST日付 `YYYY-MM-DD`、インデックス付与）
 * **スコア**: `adjusted_score`（Config適用後・監視/アラート用）, `flat_score`（全軸重み1.0・過去比較用）, `hard_gate_triggered`（即0点フラグ）, `adjusted_score_unclamped` / `flat_score_unclamped`（減点合算の計算値を 0.0 の下限で止める前の値。負もあり。即0点のときは NULL。レポートで本来の値を見せるため）
 * **QC別データ（JSONカラム）**: `qc_raw_labels`（Judge生ラベル）, `qc_scores`（正規化後 0.0〜4.0。Config の全 QC を持ち、生評価に無い QC は null）, `qc_reasons`（判定理由）, `qc_eligible`（算出対象フラグのスナップショット）
-* **バージョン**: `config_version`（適用Config）, `judge_model_id`, `judge_prompt_version`, 評価対象の `model_id`, `prompt_version`
+* **バージョン**: `config_version`（適用Config）, `judge_output_format`（Judge の出力形式。`config_change` で生評価を組み直すため: F8）, `judge_model_id`, `judge_prompt_version`, 評価対象の `model_id`, `prompt_version`
 
 **拡張性担保**: 将来の評価軸追加（QC-06以降）にスキーマ変更なしで対応するため、QC別の値はすべて JSON カラムで保持し、QCごとのカラムは作らない。
 
@@ -275,7 +277,7 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 
 * **キー構造**: `config_version` / `judge_output_format` / `normalization` / `defaults.eligible`・`defaults.weights` / `products.<product_id>.eligible`・`weights`（例は [docs/design/03-core-functions.md](../design/03-core-functions.md) 3-4）。QC の一覧は `defaults.eligible` のキーで決まる。
 * **プロダクトごとの上書き**: Step2（算出対象フラグ）と Step3（重み）は、全プロダクト共通の既定値（`defaults`）と、プロダクトごとの上書き（`products.<product_id>`）を持てる。上書きの無いプロダクトは既定値を使う（プロダクトの一覧を設定に持たないため、新しいプロダクトは設定なしで動く）。Step1（正規化マッピング）は全プロダクト共通。`config_version` はファイル全体で1つ。
-* 読み込み時の検証ルール: マッピング値が 0.0〜4.0 の範囲内で小数第1位までであること（第2位以降はエラー）、全QCに対象フラグと重みが定義されていること、重みが正の数で小数第1位までであること（第2位以降はエラー。プロダクトの上書きも同じ）。
+* 読み込み時の検証ルール: [docs/design/03-core-functions.md](../design/03-core-functions.md) 3-4 の規則に従う（規則の正本は3章）。主なもの: マッピング値が 0.0〜4.0 の範囲内で小数第1位までであること（第2位以降はエラー）、全QCに対象フラグと重みが定義されていること、重みが正の数で小数第1位までであること（第2位以降はエラー。プロダクトの上書きも同じ）。
 * **評価軸は「追加のみ」**: QC IDの削除・改名は禁止し、使わなくなった軸は `false` で無効化する（過去データとの比較分断を防ぐため）。
 * フラットスコアは Config の重みに関係なく全軸 `1.0` で算出する（Step2の算出対象フラグは適用する）。
 * 減点合算の結果は **0.0 を下限として止める**（例: 2軸が 1.0 だと計算値は −5.0 → 0.0）。止める前の値も保存する。
@@ -328,7 +330,7 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 * [ ] `core` が `ports` 以外の外部I/Oに依存しておらず、Portごとにモック実装が1つ以上存在する
 * [ ] 正本スキーマ5種が配置され、ダミーデータの正常系が全件検証を通過し、`invalid/` が全件弾かれる
 * [ ] ダミーデータが前準備②の網羅シナリオ表をすべて満たしている
-* [ ] `db/schema.sql` で2層のテーブルが作成でき、QC別データがJSONカラムで保持される
+* [ ] `src/genai_quality_monitor/adapters/mock/schema.sql` で2層のテーブルが作成でき、QC別データがJSONカラムで保持される
 * [ ] Config YAML 3つ（変換アダプタ v1・v2、異常検知）が検証ルールを満たして読み込める
 * [ ] テストセットから `config_change` と `judge_change` の両方の回帰が実行できる
 * [ ] 期待値表がシナリオごとに用意されている
@@ -373,8 +375,8 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 追加（実装時） | `EventSource.read()` は詰め替え済みの値（`FeedbackRecord` / `RawJudgeResult`）と冪等性キーを返す。評価の基準日は回答日時（`ContentStore`）。`ScoringError` の件は台帳に記録しない。`benchmark_runs` に `product_id`、`evaluations` に `judge_output_format` を足し、回帰結果を期間・プロダクトで読むメソッドを足す。現在時刻・`run_id` は cli が決める | 呼び出しフローを決めたため（docs/design/design-notes.md 6-6 D-21、docs/design/03-core-functions.md 3-13-8） |
 | 追加 | 正規化マッピングの値と重みは小数第1位まで（Config 検証）。総合品質スコア化の単体テスト要件を `docs/test/` に置く | ハードゲートの境界（0.0 と 0.1）を決めるため（docs/design/design-notes.md 6-6 D-22） |
 | 追加 | エラーの種類・値・文言を固定してテストする（`CoreInputError` を新設）。Config 検証の細部（必須キー・整数・bool・閾値の桁数・`timezone`） | 単体テスト要件を作る中で見つかった未確認を決めたため（docs/design/design-notes.md 6-6 D-24） |
-| 修正 | `core/adapter.py` → `core/conversion.py` | 変換ステップはコアの業務ルールで、ヘキサゴナルの「アダプタ」とは別物のため |
 | 追加 | `usecases/`（ingest・daily・benchmark・purge の main）を cli から分ける | 本番では Lambda の入口から同じ main を呼ぶため（ADR 0001 R2・R3）。cli は組み立て役だけにする（docs/design/design-notes.md 6-6 D-19） |
+| 修正 | `core/adapter.py` → `core/conversion.py` | 変換ステップはコアの業務ルールで、ヘキサゴナルの「アダプタ」とは別物のため |
 | 修正 | 本文（`llm_invocation`）は取り込みの前に準備処理が `contents` に注入する。取り込み・`EventSource` は本文を扱わない。本文が無く評価日時で基準日を代えた件は取り込みのまとめに件数を出す | 本文が生評価より後に入ると評価の基準日を取り違え、取り込み後には直らないため。`ContentStore` は読み取り専用（R4・D5）（docs/design/design-notes.md 6-7 D-27、レビュー P1） |
 | 修正 | `ingest/` フォルダを削り、スキーマ検証と冪等性キーを作れないイベントの除外は `EventSource` の実装が行う（`rejected()` で返す）。main は件数を取り込みのまとめに出す | 層（core・ports・adapters・usecases・cli）に `ingest/` の置き場所が無く、弾いた件が数えられないと検知の物差しが黙ってずれるため（docs/design/design-notes.md 6-7 D-28、レビュー P2） |
 | 修正 | `trace_id` の無い `feedback` のキーを `feedback#{product_id}/{message_id}#{timestamp}` と明記し、3章でも捨てずに拾う | 3章だけが ADR 0001 と食い違い、`trace_id` の無い 👎 が黙って消えていたため（docs/design/design-notes.md 6-7 D-29、レビュー P3） |
@@ -386,3 +388,4 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 修正 | アラート履歴を（基準日, プロダクト）単位の置き換えから、実行ごとの追記（実行 ID・そのときの閾値付き）に変える。表示は最新の実行の分 | 閾値を変えた後に過去日を再実行すると当時のアラートが消え、閾値の調整が改善になったかを追えなかったため（docs/design/design-notes.md 6-7 D-36、レビュー P10） |
 | 修正 | 1つの `trace_id` に評価は1件と明記し、2件目は再評価のエラーとして数えて台帳に記録する。thumbs_down の一覧に、同じ人間評価が付いた行数の列を足す | 再評価が黙って捨てられ、1つの `message_id` に評価が複数あると同じ 👎 が何行も並んで件数を見誤るため（docs/design/design-notes.md 6-7 D-37、レビュー P11） |
 | 追加 | 前提・運用ルール9件を明記（上書きのプロダクト名の打ち間違いは main が警告、④の閾値は整数パーセント、float のラベルはエラーのまま、Config の版の上げ忘れは運用ルール、比較は同じ `config_version` の範囲、版の境目をレポートに出す、判定理由の保持は本番前に決める、スコア化エラーは件数で見る、版はファイル全体で1つ） | 前提が書かれていないと、後から読んだ人がスコアや判定の意味を取り違えるため（docs/design/design-notes.md 6-7 D-38、レビュー P12） |
+| 修正 | 3章を正として書き残しを直す（型名を `RawJudgeResult` / `ScoredJudgement` / `DailyAggregate` に、依存の向きと層を2章の5段に、`benchmark_runs.product_id`・`evaluations.judge_output_format` をテーブル定義に、ブロック表の崩れ、`schema.sql` の場所、データは14日分、検証ルールは3章 3-4 を参照）。付録の行の順を直す | 規則の正本を3章1か所にし、要件と食い違う記述を根拠に誤った設計判断をしないため（レビュー P13） |
