@@ -128,7 +128,6 @@ src/genai_quality_monitor/
 │       ├── fixture_judge_client.py
 │       ├── console_notifier.py
 │       └── markdown_csv_report_writer.py
-├── ingest/                # スキーマ検証（正本Validator準拠）・trace_id + timestamp による重複排除
 ├── usecases/              # main（ユースケース）。ポートとコアをつなぐ。ポートだけを知り、アダプタは引数で受け取る
 │   ├── ingest.py          # 取り込み＋スコア化（1件ずつ）
 │   ├── daily.py           # 日次集計・劣化検知・アラート保存・通知・レポート（プロダクトごと）
@@ -187,7 +186,7 @@ src/genai_quality_monitor/
 | `judge_results.jsonl` | Judge生評価結果（暫定スキーマ準拠） |
 | `feedbacks.jsonl` | 人間評価フィードバック（`thumbs_up` / `thumbs_down`, コメント） |
 | `benchmark_judge_results.jsonl` | ベンチマーク回帰（`judge_change`）用の「新しい Judge モデル/プロンプト」想定の生評価（`FixtureJudgeClient` が返す値） |
-| `invalid/` | スキーマ違反・重複イベント（取り込みで弾かれることの確認用） |
+| `invalid/` | スキーマ違反・重複イベント（`EventSource` が弾いて `rejected()` で返し、取り込みのまとめに件数が出ることの確認用） |
 
 **データ条件**
 
@@ -206,7 +205,7 @@ src/genai_quality_monitor/
 | ④突発事故 | 昨日の即0点率が 3% を超える日 |
 | エッジケース | **有効件数0件の日**（③④スキップ、①②は7日間合計で算出）／複数アラートの同時発火 |
 | 人間フィードバック | 原因切り分けの3パターン（スコア低下×人間評価低下、スコア高×人間評価低、アラート多発×人間評価変化なし）／対応する評価が存在しないフィードバック |
-| 取り込み | 同一イベントの重複、スキーマ違反イベント |
+| 取り込み | 同一イベントの重複（台帳で除かれ、重複件数が出る）、スキーマ違反イベント（`EventSource` が弾き、理由ごとの件数が出る） |
 | スコア算出エラー | Config と形式が違う生評価、Config に無い QC、算出対象 QC の欠け、算出対象外 QC の欠け（エラーにならず None で保存されること）、未定義のラベル、算出対象 QC が1つも無いプロダクト（各1件以上） |
 | ベンチマーク（テストセット） | 10件: 正常系7件・劣化系3件。v1 → v2 の差分で陽性・陰性・偽陽性・偽陰性の4パターンがすべて出るようにする（正常系なのに差分がちょうど −0.3 の件、劣化系なのに −0.29 にとどまる件を含める） |
 | プロダクト | 2プロダクト以上（プロダクトごとに集計・レポートが分かれることの確認用） |
@@ -377,3 +376,4 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 修正 | `core/adapter.py` → `core/conversion.py` | 変換ステップはコアの業務ルールで、ヘキサゴナルの「アダプタ」とは別物のため |
 | 追加 | `usecases/`（ingest・daily・benchmark・purge の main）を cli から分ける | 本番では Lambda の入口から同じ main を呼ぶため（ADR 0001 R2・R3）。cli は組み立て役だけにする（docs/design/design-notes.md 6-6 D-19） |
 | 修正 | 本文（`llm_invocation`）は取り込みの前に準備処理が `contents` に注入する。取り込み・`EventSource` は本文を扱わない。本文が無く評価日時で基準日を代えた件は取り込みのまとめに件数を出す | 本文が生評価より後に入ると評価の基準日を取り違え、取り込み後には直らないため。`ContentStore` は読み取り専用（R4・D5）（docs/design/design-notes.md 6-7 D-27、レビュー P1） |
+| 修正 | `ingest/` フォルダを削り、スキーマ検証と冪等性キーを作れないイベントの除外は `EventSource` の実装が行う（`rejected()` で返す）。main は件数を取り込みのまとめに出す | 層（core・ports・adapters・usecases・cli）に `ingest/` の置き場所が無く、弾いた件が数えられないと検知の物差しが黙ってずれるため（docs/design/design-notes.md 6-7 D-28、レビュー P2） |

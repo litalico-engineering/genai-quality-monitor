@@ -623,7 +623,7 @@ def build_daily_report(inp: DailyReportInput) -> Report
 
 | 関数 | シグネチャ | 規則 | 状態 |
 |---|---|---|---|
-| `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。必要な項目が無ければ `IdempotencyKeyError`。取り込みで読めないイベントとして main が `RejectedEvent` にする | 🟧 実装済み |
+| `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み |
 | `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。タイムゾーンの無い日時は `ValueError`（文言は 3-15、D-25 R1） | 🟧 実装済み（文言は実装のときに 3-15 の形へ直す） |
 | `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **カレンダーで `retention_years` 年前の同じ日付**（閏年を考える。2/29 の1年前は 2/28 にする。標準ライブラリの `date.replace(year=...)` で求め、外部パッケージは使わない）。テストセットは `today − pool_retention_days`（90日。日数で数える）。各リポジトリの `purge_before` は「この日より前」を消す | これから |
 | `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30） | これから |
@@ -729,7 +729,9 @@ sequenceDiagram
     participant R as 🔵 Evaluation・Benchmark・Feedback Repository
 
     M->>ES: read()
-    ES-->>M: 詰め替え済みのイベント（冪等性キー付き。F1）
+    ES-->>M: 詰め替え済みのイベント（スキーマに合い、冪等性キーを作れたものだけ。F1）
+    M->>ES: rejected()
+    ES-->>M: 読めなかったイベント → 理由ごとに数える（D-28）
     loop 1件ずつ
         M->>L: is_ingested(key)
         alt 取り込み済み
@@ -767,6 +769,8 @@ sequenceDiagram
 ```python
 def ingest(source, ledger, contents, evaluations, feedbacks, pool, scoring: ScoringConfig) -> IngestSummary:
     configs: dict[str, ProductScoringConfig] = {}
+    for r in source.rejected():                                       # [P] 読めなかった件（D-28）
+        summary.rejected[r.reason] += 1                                # 数えるだけで検証はしない
     for ev in source.read():                                          # [P] 詰め替え済み（F1）
         if ledger.is_ingested(ev.idempotency_key):                    # [P]
             summary.duplicates += 1
@@ -1004,7 +1008,7 @@ flowchart TB
 
 | # | 内容 | いまのコード | 理由 |
 |---|---|---|---|
-| F1 | 生イベントの詰め替え（正本スキーマ → `FeedbackRecord`、Judge の出力 → `RawJudgeResult`）と冪等性キーの作成は、`EventSource` の実装（アダプタ）が行う。`EventSource.read()` は詰め替え済みの値とキーを返す | `read()` は `RawEvent`（payload のまま）を返し、詰め替えは `mock_smoke` が行っている。キーはアダプタが作っている | 外部の形式を知るのはアダプタの責務（R7）。キーの計算自体はコアの純粋関数 `compute_idempotency_key` で、アダプタがそれを呼ぶ |
+| F1 | 生イベントの詰め替え（正本スキーマ → `FeedbackRecord`、Judge の出力 → `RawJudgeResult`）と冪等性キーの作成は、`EventSource` の実装（アダプタ）が行う。`EventSource.read()` は詰め替え済みの値とキーを返す。スキーマ違反やキーを作れないイベントは `read()` に含めず、`rejected()` で返す。main は件数を取り込みのまとめに出すだけで、検証はしない（D-28） | `read()` は `RawEvent`（payload のまま）を返し、詰め替えは `mock_smoke` が行っている。キーはアダプタが作っている | 外部の形式を知るのはアダプタの責務（R7）。キーの計算自体はコアの純粋関数 `compute_idempotency_key` で、アダプタがそれを呼ぶ |
 | F2 | 評価の基準日は **回答の日時**（`ContentStore` の `timestamp_utc`）で決める。回答の記録が無ければ Judge の評価日時を使う。回答側モデル・プロンプト版も `ContentStore` から取る。`llm_invocation` を `ContentStore` に入れるのは既存基盤の仕事で、モックではスモーク・テストの準備処理が代わりに行う。**入れるのは取り込みの前**で、ingest は本文を書かない。本文が無く評価日時で代えた件は `missing_content` として数える（D-27） | `mock_smoke` が `llm_invocation` を読んで本文を入れ、評価に回答日時を付けている | 劣化は「いつの回答が悪かったか」で見るため。本文と回答の記録は既存基盤が持つ（R4） |
 | F3 | `ScoringError` の件は台帳に記録しない。保存が全部終わってから台帳に記録する | `mark_ingested` を最初に呼んでいる | Config を直して ingest をやり直せば取り込めるようにするため。保存の途中で落ちてもやり直せる（保存は `trace_id` で重複しない） |
 | F4 | `resolve_product_config` は main がプロダクトごとに1回だけ呼び、結果を使い回す | — | 純粋関数なので何度呼んでも同じ結果。毎件呼ぶ必要がない |
