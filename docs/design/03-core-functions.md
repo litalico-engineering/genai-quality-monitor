@@ -548,7 +548,7 @@ def compare_with_baseline(
 
 | | |
 |---|---|
-| 役割 | テストセットの1件の基準スコアと、新しいスコアを並べる（差分は `BenchmarkRunResult.diff`） |
+| 役割 | テストセットの1件の基準スコアと、新しいスコアを並べる。差分は2つ持つ: **`diff` = 調整後スコアの差**（新 − 基準。デグレ判定に使う）、**`flat_diff` = フラットスコアの差**（重みの影響かマッピングの影響かを切り分けるために記録する）（D-30） |
 | 規則 | ・`entry.trace_id` と `scored.trace_id` が違えば `CoreInputError(TRACE_ID_MISMATCH)`<br/>・`ctx.kind` が `config_change` なのに Judge のモデル・プロンプト版が入っていれば `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-24）<br/>・`base_config_version` は `entry.config_version`、`new_config_version` は `scored.config_version`<br/>・Judge のモデル・プロンプト版は `judge_change` のときだけ入れる |
 
 ### `is_degraded`
@@ -560,7 +560,7 @@ def is_degraded(diff: float, threshold: float) -> bool
 | | |
 |---|---|
 | 役割 | 1件・1回分の差分がデグレか |
-| 規則 | `round_for_compare(diff) <= threshold`（−0.3）。テストセットの「ちょうど −0.3」の件は **デグレ**、「−0.29」の件は **デグレでない**（D-12 の偽陽性・偽陰性の境界ケース） |
+| 規則 | 判定は **調整後スコアの差 `diff`** で行う（`flat_diff` は判定に使わない。D-30）。`round_for_compare(diff) <= threshold`（−0.3）。テストセットの「ちょうど −0.3」の件は **デグレ**、「−0.29」の件は **デグレでない**（D-12 の偽陽性・偽陰性の境界ケース） |
 
 ### `summarize_runs`
 

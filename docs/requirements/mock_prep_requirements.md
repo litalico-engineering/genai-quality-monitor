@@ -240,7 +240,7 @@ src/genai_quality_monitor/
 | `ingested_events` | `idempotency_key`(PK, `event_type#trace_id#timestamp`), `event_type`, `ingested_at` — 重複排除用 |
 | `evaluations` | 下表 |
 | `feedbacks` | `idempotency_key`(UNIQUE), `product_id`, `message_id`, `trace_id`（NULL可）, `rating`, `comment`, `category`, `timestamp_utc`, `target_date_jst` |
-| `benchmark_runs` | `run_id`, `trace_id`, `kind`（`config_change` / `judge_change`）, 基準スコア, 新スコア, 差分, `base_config_version`, `new_config_version`, `new_judge_model_id` / `new_judge_prompt_version`（`judge_change` のときだけ）, `executed_at_utc` |
+| `benchmark_runs` | `run_id`, `trace_id`, `kind`（`config_change` / `judge_change`）, 基準スコア（調整後・フラット）, 新スコア（調整後・フラット）, 差分（調整後。デグレ判定に使う）, フラットの差分（切り分け用）, `base_config_version`, `new_config_version`, `new_judge_model_id` / `new_judge_prompt_version`（`judge_change` のときだけ）, `executed_at_utc` |
 | `alerts` | `product_id`, `target_date_jst`, `kind`（4基準）, `value`, `threshold`, `message` — PK は (`product_id`, `target_date_jst`, `kind`)。日次の再実行では（基準日, プロダクト）単位で置き換える |
 
 * 評価・フィードバック・アラート履歴は **1年超のデータを削除** する（D6）。
@@ -378,3 +378,4 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 修正 | 本文（`llm_invocation`）は取り込みの前に準備処理が `contents` に注入する。取り込み・`EventSource` は本文を扱わない。本文が無く評価日時で基準日を代えた件は取り込みのまとめに件数を出す | 本文が生評価より後に入ると評価の基準日を取り違え、取り込み後には直らないため。`ContentStore` は読み取り専用（R4・D5）（docs/design/design-notes.md 6-7 D-27、レビュー P1） |
 | 修正 | `ingest/` フォルダを削り、スキーマ検証と冪等性キーを作れないイベントの除外は `EventSource` の実装が行う（`rejected()` で返す）。main は件数を取り込みのまとめに出す | 層（core・ports・adapters・usecases・cli）に `ingest/` の置き場所が無く、弾いた件が数えられないと検知の物差しが黙ってずれるため（docs/design/design-notes.md 6-7 D-28、レビュー P2） |
 | 修正 | `trace_id` の無い `feedback` のキーを `feedback#{product_id}/{message_id}#{timestamp}` と明記し、3章でも捨てずに拾う | 3章だけが ADR 0001 と食い違い、`trace_id` の無い 👎 が黙って消えていたため（docs/design/design-notes.md 6-7 D-29、レビュー P3） |
+| 修正 | 回帰結果に調整後スコアの差とフラットスコアの差を両方持たせ、デグレ判定は調整後スコアの差で行う | 差分がどのスコアの差か決まっておらず、どちらを取るかで判定が変わるため。2つ並べれば重みとマッピングの影響を1回で切り分けられる（docs/design/design-notes.md 6-7 D-30、レビュー P4） |
