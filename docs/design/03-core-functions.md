@@ -1031,6 +1031,17 @@ flowchart TB
 | F6 | 回帰結果に `product_id` を持たせ、`BenchmarkRepository` に「期間とプロダクトで回帰結果を読む」メソッドを足す | `list_run_results(run_id)` だけで、`benchmark_runs` に `product_id` が無い | プロダクトごとのレポートに直近90日の回帰結果を載せるため（D-11） |
 | F7 | 現在時刻・基準日・`run_id`・実行日時は cli が決めて main に渡す | `mock_smoke` の中で `datetime.now()` を呼んでいる | 純粋でない値を main とコアから追い出し、テストで固定できるようにするため |
 | F8 | `EvaluationRecord`（`evaluations` テーブル）に Judge の出力形式（`judge_output_format`）を保存する。`config_change` は保存済みの生ラベル・判定理由・出力形式から `RawJudgeResult` を組み直して `score_one` に渡す | 出力形式を保存していない | 組み直すのに出力形式が要る。新 Config で形式を変えたときは `FORMAT_MISMATCH` として正しく見つかる |
+| F9 | `AlertRepository` ポートと `alerts` テーブルを作る（D-18・D-36 の追記と主キー）。F6 と合わせて行う | ポート・テーブルが無い | daily とレポートの「アラート多発」で使う（DoD-5）。2章・3章の流れにあるのに TODO から漏れていた（D-39） |
+| F10 | `IngestLedger` に `purge_before` を足し、purge の対象に入れる（保持1年） | `purge_before` が無い | 保持1年としているのに削除されない（D-39） |
+
+**単体テストで固定する挙動**（仕様どおりだが直感と違うもの。後から「バグでは」と直されないようにする: D-39）
+
+| # | 挙動 | DoD |
+|---|---|---|
+| K8 | 運用開始から13日間は [D] が空なので②はスキップ、③は [C] の少ない日数との比較になる（D-5 で受け入れた） | DoD-4 |
+| K15 | ①は丸めてから `< 3.2` と比べるので、平均 3.1951 は 3.20 になり発火しない（実質の閾値は 3.195） | DoD-4 |
+| K16 | QC の確認の順は文字列の昇順なので、`QC-10` が `QC-2` より先に来る。QC ID は2桁（`QC-01`）にそろえる | DoD-2・3 |
+| E22 | 回帰の新スコアは集計用DB・テストセットに書かれない | DoD-6-b |
 
 ---
 
