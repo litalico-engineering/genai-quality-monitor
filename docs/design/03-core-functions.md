@@ -222,7 +222,7 @@ classDiagram
 | `CriterionResult` | `kind: AlertKind`, `status`, `value: float \| None`, `threshold: float`, `detail: str` | 基準1つ分 |
 | `DetectionResult` | `product_id`, `base_date`, `criteria: tuple[CriterionResult, ...]`（①〜④の順で必ず4つ）, `alerts: tuple[Alert, ...]` | 劣化検知の結果 |
 | `RunContext` | `run_id`, `kind: BenchmarkKind`, `executed_at_utc`, `new_config_version`, `new_judge_model_id`, `new_judge_prompt_version` | 回帰の実行1回分の情報（main が決める） |
-| `BenchmarkSummary` | `run_id`, `kind`, `executed_at_utc`, `base_config_versions: tuple[str, ...]`, `new_config_version`, `count`, `mean_diff: float \| None`, `degraded_count`, `run_degraded: bool` | 実行1回分のまとめ |
+| `BenchmarkSummary` | `run_id`, `product_id`, `kind`, `executed_at_utc`, `base_config_versions: tuple[str, ...]`, `new_config_version`, `count`, `mean_diff: float \| None`, `degraded_count`, `run_degraded: bool` | 実行1回分のまとめ |
 | `ThumbsDownRow` | `target_date`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]` | thumbs_down の付いた評価1件 |
 | `DailyReportInput` | `product_id`, `base_date`, `aggregate`, `detection`, `alert_history: tuple[Alert, ...]`, `benchmark_results: tuple[BenchmarkRunResult, ...]`, `thumbs_down_rows`, `detection_config` | レポート生成に渡すもの一式 |
 
@@ -572,9 +572,9 @@ def summarize_runs(
 
 | | |
 |---|---|
-| 役割 | 回帰結果を `run_id` ごとにまとめる（main が実行直後に1回分を渡しても、レポート用に90日分を渡しても使える） |
+| 役割 | 回帰結果を **`run_id` × `product_id`** ごとにまとめる（main が実行直後に1回分を渡しても、レポート用に90日分を渡しても、同じ実行・同じプロダクトなら同じ判定になる。プロダクトを混ぜない: D-14・D-33） |
 | 規則 | ・`mean_diff` = 差分の平均（件数0なら `None`）<br/>・`degraded_count` = `is_degraded` が true の件数<br/>・`run_degraded` = `mean_diff` があり、`is_degraded(mean_diff)` が true（D-7）<br/>・`base_config_versions` は出てきた版を重複なく昇順で<br/>・1つの `run_id` の中で `kind`・`new_config_version`・Judge の版のどれかが混ざっていたら `CoreInputError(MIXED_RUN)`（D-24） |
-| 並び順 | 実行日時の新しい順、同じなら `run_id` の昇順 |
+| 並び順 | 実行日時の新しい順、同じなら `run_id` の昇順、その中で `product_id` の昇順 |
 | 注意 | スコア化エラーの件数・本文切れでスキップした件数は回帰結果に保存されないので、ここでは数えない（実行直後に main がコンソールに出す） |
 
 ---
@@ -924,6 +924,8 @@ def benchmark(kind, pool, evaluations, contents, judge, new_scoring: ScoringConf
                                  {qc: QcJudgement(lbl, rec.qc_reasons.get(qc)) for qc, lbl in rec.qc_raw_labels.items()},
                                  rec.evaluated_at_utc, rec.message_id)
         else:
+            if e.config_version != new_scoring.config_version:         # 版の違う基準スコアとは比べない（D-33）
+                version_skipped += 1; continue
             content = contents.get(e.trace_id)                         # [P]
             if content is None:
                 skipped += 1; continue
@@ -943,7 +945,8 @@ def benchmark(kind, pool, evaluations, contents, judge, new_scoring: ScoringConf
     return BenchmarkReport(summaries, errors, skipped)
 ```
 
-* `judge_change` のときは `new_scoring` に今の Config を渡す（変えるのは Judge だけ）。
+* `judge_change` のときは `new_scoring` に今の Config を渡す（変えるのは Judge だけ）。基準スコアの `config_version` が今の Config と違う件は、差分に Config の変更分が混ざるので比べず、スキップとして数える（D-33）。
+* まとめはプロダクトごとの行になり、コンソールにもプロダクトごとに並べる。「全体としてデグレか」の1行は出さない（D-33）。
 * `trace_ids` を渡すと、テストセットからその件だけを取り出す（期待値表の10件を確実に流すため。D-12・D-31）。渡さなければ新しい日付順に `sample_size` 件。指定した件がテストセットに無ければスキップとして数える。
 * 新スコアは集計用DB・テストセットには書かない（回帰結果にだけ保存する）。
 
