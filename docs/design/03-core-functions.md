@@ -834,11 +834,12 @@ sequenceDiagram
             M->>RP: build_daily_report(DailyReportInput)
             RP-->>M: Report
         end
-        opt アラートがある
-            M->>OUT: Notifier.notify
-        end
         M->>OUT: ReportWriter.write
+        opt アラートがある
+            M->>OUT: Notifier.notify（書き出しの後。D-35）
+        end
     end
+    Note over M: 止まったプロダクトが1つでもあれば、cli は失敗の終了コードで終える（D-35）
 ```
 
 ```python
@@ -857,13 +858,16 @@ def daily(base_date, feedbacks, pool, alert_repo, notifier, writer, det: Detecti
             rows = build_thumbs_down_rows(mine, start, base_date)        # [F]
             report = build_daily_report(DailyReportInput(                # [F]
                 pid, base_date, agg, result, tuple(history), tuple(runs), rows, det))
+            writer.write(report)                                         # [P] 先に書き出す（D-35）
             if result.alerts:
-                notifier.notify(result.alerts)                           # [P]
-            writer.write(report)                                         # [P]
+                notifier.notify(result.alerts)                           # [P] 書き出しの後。再実行で二重に届かない
         except Exception as e:
-            summary.failed[pid] = str(e)                                 # 他のプロダクトは続ける（D-14）
-    return summary
+            summary.failed[pid] = (type(e).__name__, str(e))             # 他のプロダクトは続ける（D-14）。種類と文言を残す（D-35）
+    return summary                                                       # failed が1つでもあれば cli は失敗の終了コード
 ```
+
+* 順番は「アラートの保存 → レポートの書き出し → 通知」（D-35）。通知の後で書き出しに失敗して再実行すると、同じアラートが2回届くため。書き出しに失敗した日は通知されないが、直して再実行すれば1回だけ届く。
+* バグ由来の例外（`CoreInputError` など）でも他のプロダクトは続ける（D-14）。止まったプロダクトと例外の種類・文言を `DailySummary.failed` に残し、1つでもあれば cli は失敗の終了コードで終える。テストでは `failed` が空であることを確かめる。
 
 ### 3-13-5. benchmark: ベンチマーク回帰
 
