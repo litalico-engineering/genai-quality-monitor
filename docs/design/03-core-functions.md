@@ -110,7 +110,7 @@ flowchart LR
 | P3 | 同じ入力なら同じ出力 | 並び順も決める（下の「並び順」の列）。辞書の順番に頼らない |
 | P4 | 1件の失敗は値で返す | 1件ずつ処理するもの（スコア化）は `ScoringError` を返す。例外にしない（[2章 2-7](02-hexagonal-architecture.md#2-7-エラーの扱い)） |
 | P5 | 前提が壊れていたら例外 | Config の不正（起動時に1回だけ検証）は `ConfigError`。呼び出し側の誤り（違うプロダクトのデータを混ぜた等）は `CoreInputError`（`ValueError` を継承）。どちらも「直すまで動かさない」種類の誤り。**エラーの種類・値・文言はすべて固定し、テストする**（3-15） |
-| P6 | 閾値の比較は丸めてから | スコアの有効桁は小数第2位までなので、閾値と比べる値は **小数第3位を四捨五入して小数第2位にしてから** 比べる（`round_for_compare`: 3-12）。例: `3.5 - 3.8` は `-0.2999999999999998` になるが、丸めると `-0.30` でデグレと判定される。率（④ 即0点率）は **百分率にしてから** 同じく丸める（1/29 = 3.448…% → 3.45% で、3% を超えるので発火。0.03448… をそのまま小数第2位にすると 0.03 になり、発火しなくなるため）。保存する値は丸めない |
+| P6 | 閾値の比較は丸めてから | スコアの有効桁は小数第2位までなので、閾値と比べる値は **小数第3位を四捨五入して小数第2位にしてから** 比べる（`round_for_compare`: 3-12）。例: `3.5 - 3.8` は `-0.2999999999999998` になるが、丸めると `-0.30` でデグレと判定される。率（④ 即0点率）は **百分率にしてから** 同じく丸める（1/29 = 3.448…% → 3.45% で、3% を超えるので発火。0.03448… をそのまま小数第2位にすると 0.03 になり、発火しなくなるため）。保存する値は丸めない **差と閾値を比べるもの（②③・デグレ判定）は、差を取る前に2つの値をそれぞれ `Decimal(str(値))` にしてから引き、その差を丸める**（float で引いてから丸めると、10進でちょうど −0.295 の差が値の組み合わせしだいで −0.30 にも −0.29 にもなるため。例: 3.01 − 3.305 は float で −0.29500…04、3.205 − 3.5 は −0.29499…93。D-32）。 |
 | P7 | 割る数が0なら値なし | 平均・率は件数0なら `None`。0 で割らない |
 | P8 | 1プロダクト分だけ受け取る | 集計・検知・レポートの関数は1プロダクトのデータだけを受け取る。混ざっていたら `ValueError`（D-14） |
 
@@ -531,7 +531,7 @@ flowchart LR
 
 | | |
 |---|---|
-| `detect` の規則 | ・①〜④を必ず全部呼び、`criteria` に①〜④の順で4つ入れる（スキップも結果として残す）<br/>・`FIRED` のものだけ `Alert(kind, target_date=base_date, value, threshold, product_id, message)` にする<br/>・比較は P6 の丸めをしてから（④は **件数から `Decimal` で** 百分率を出して丸め、`3.00` と比べる。`Decimal(即0点件数) × 100 ÷ Decimal(有効件数)`。小数の率に 100 を掛けない: D-24）。`value` は丸めずに持つ<br/>・最小件数による判定スキップは設けない（D-5） |
+| `detect` の規則 | ・①〜④を必ず全部呼び、`criteria` に①〜④の順で4つ入れる（スキップも結果として残す）<br/>・`FIRED` のものだけ `Alert(kind, target_date=base_date, value, threshold, product_id, message)` にする<br/>・比較は P6 の丸めをしてから。②③の差は `diff_for_compare` で取る（D-32）（④は **件数から `Decimal` で** 百分率を出して丸め、`3.00` と比べる。`Decimal(即0点件数) × 100 ÷ Decimal(有効件数)`。小数の率に 100 を掛けない: D-24）。`value` は丸めずに持つ<br/>・最小件数による判定スキップは設けない（D-5） |
 | 例 | [B] 平均 3.15・[D] 平均 3.50・[A] 0件 → ① FIRED、② FIRED（−0.35）、③④ SKIPPED |
 
 ---
@@ -549,7 +549,7 @@ def compare_with_baseline(
 | | |
 |---|---|
 | 役割 | テストセットの1件の基準スコアと、新しいスコアを並べる。差分は2つ持つ: **`diff` = 調整後スコアの差**（新 − 基準。デグレ判定に使う）、**`flat_diff` = フラットスコアの差**（重みの影響かマッピングの影響かを切り分けるために記録する）（D-30） |
-| 規則 | ・`entry.trace_id` と `scored.trace_id` が違えば `CoreInputError(TRACE_ID_MISMATCH)`<br/>・`ctx.kind` が `config_change` なのに Judge のモデル・プロンプト版が入っていれば `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-24）<br/>・`base_config_version` は `entry.config_version`、`new_config_version` は `scored.config_version`<br/>・Judge のモデル・プロンプト版は `judge_change` のときだけ入れる |
+| 規則 | ・`entry.trace_id` と `scored.trace_id` が違えば `CoreInputError(TRACE_ID_MISMATCH)`<br/>・`ctx.kind` が `config_change` なのに Judge のモデル・プロンプト版が入っていれば `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-24）<br/>・`diff` / `flat_diff` は `diff_for_compare(新, 基準)` で取る（float で引かない。D-32）<br/>・`base_config_version` は `entry.config_version`、`new_config_version` は `scored.config_version`<br/>・Judge のモデル・プロンプト版は `judge_change` のときだけ入れる |
 
 ### `is_degraded`
 
@@ -626,9 +626,10 @@ def build_daily_report(inp: DailyReportInput) -> Report
 | `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。`feedback` で `trace_id` が無い（null）ときは、捨てずに **`feedback#{product_id}/{message_id}#{UTC に正規化した timestamp}`** を使う（ADR 0001 6章・8章の暫定。本番の形は U11 で確認する。D-29）。それでも必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み |
 | `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。タイムゾーンの無い日時は `ValueError`（文言は 3-15、D-25 R1） | 🟧 実装済み（文言は実装のときに 3-15 の形へ直す） |
 | `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **カレンダーで `retention_years` 年前の同じ日付**（閏年を考える。2/29 の1年前は 2/28 にする。標準ライブラリの `date.replace(year=...)` で求め、外部パッケージは使わない）。テストセットは `today − pool_retention_days`（90日。日数で数える）。各リポジトリの `purge_before` は「この日より前」を消す | これから |
+| `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（②③・回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32） | これから |
 | `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30） | これから |
 
-`round_for_compare` は `core/rounding.py` に置く。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ。
+`diff_for_compare`・`round_for_compare` は `core/rounding.py` に置く。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ。
 
 ---
 
