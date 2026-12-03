@@ -878,7 +878,7 @@ sequenceDiagram
     participant SC as 🟠 scoring
     participant BM as 🟠 benchmark
 
-    M->>BR: sample_pool(件数, since=基準日−89日)
+    M->>BR: sample_pool(件数, since=基準日−89日, trace_ids=指定があれば)（D-31）
     BR-->>M: テストセット（基準スコア）
     loop 1件ずつ
         alt config_change
@@ -909,8 +909,10 @@ sequenceDiagram
 
 ```python
 def benchmark(kind, pool, evaluations, contents, judge, new_scoring: ScoringConfig,
-              ctx: RunContext, det: DetectionConfig, sample_size: int, base_date) -> BenchmarkReport:
-    entries = pool.sample_pool(sample_size, since=base_date - timedelta(days=det.pool_retention_days - 1))  # [P]
+              ctx: RunContext, det: DetectionConfig, sample_size: int, base_date,
+              trace_ids: Sequence[str] | None = None) -> BenchmarkReport:
+    entries = pool.sample_pool(sample_size, since=base_date - timedelta(days=det.pool_retention_days - 1),
+                               trace_ids=trace_ids)                # [P] 指定があればその件だけ（D-31）
     configs, results = {}, []
     for e in entries:
         if kind is BenchmarkKind.CONFIG_CHANGE:
@@ -941,6 +943,7 @@ def benchmark(kind, pool, evaluations, contents, judge, new_scoring: ScoringConf
 ```
 
 * `judge_change` のときは `new_scoring` に今の Config を渡す（変えるのは Judge だけ）。
+* `trace_ids` を渡すと、テストセットからその件だけを取り出す（期待値表の10件を確実に流すため。D-12・D-31）。渡さなければ新しい日付順に `sample_size` 件。指定した件がテストセットに無ければスキップとして数える。
 * 新スコアは集計用DB・テストセットには書かない（回帰結果にだけ保存する）。
 
 ### 3-13-6. purge: 保持期間の削除

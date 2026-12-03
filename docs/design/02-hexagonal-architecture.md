@@ -287,7 +287,7 @@ sequenceDiagram
     participant C as 🟠 core
 
     CLI->>M: 種類（kind）・新 Config または新 Judge
-    M->>BR: sample_pool()
+    M->>BR: sample_pool(件数, since, trace_ids)
     BR-->>M: テストセット（基準スコア）
     loop テストセットの1件ずつ
         alt config_change（回帰の本体）

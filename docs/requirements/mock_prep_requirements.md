@@ -144,7 +144,7 @@ src/genai_quality_monitor/
 | `IngestLedger` | `trace_id` + `timestamp` の冪等性キーによる重複排除 | `SQLiteIngestLedger` | DynamoDB Conditional Write |
 | `EvaluationRepository` | 集計用DB：スコア・QC別スコア・判定理由の保存、期間・基準日指定での取得、1年超の削除 | `SQLiteEvaluationRepository` | DynamoDB |
 | `FeedbackRepository` | 人間評価の保存と、`product_id + message_id` による評価との結合取得、1年超の削除 | `SQLiteFeedbackRepository` | DynamoDB |
-| `BenchmarkRepository` | ベンチマーク用DB：基準スコアの保存、回帰テスト用の抽出、90日超データの削除、回帰結果の保存 | `SQLiteBenchmarkRepository` | DynamoDB |
+| `BenchmarkRepository` | ベンチマーク用DB：基準スコアの保存、回帰テスト用の抽出（`trace_id` の一覧を任意で指定できる。D-31）、90日超データの削除、回帰結果の保存 | `SQLiteBenchmarkRepository` | DynamoDB |
 | `ContentStore` | 仮名化済み入出力テキストの読み出し（**読み取り専用**） | `SQLiteContentStore` | S3（既存基盤・90日TTL） |
 | `JudgeClient` | ベンチマーク対象コンテンツをJudgeに送り生評価を得る | `FixtureJudgeClient`（事前用意した生評価を返す） | Judge LLM 呼び出し |
 | `Notifier` | アラート通知の出力 | `ConsoleNotifier` | Slack |
@@ -379,3 +379,4 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 修正 | `ingest/` フォルダを削り、スキーマ検証と冪等性キーを作れないイベントの除外は `EventSource` の実装が行う（`rejected()` で返す）。main は件数を取り込みのまとめに出す | 層（core・ports・adapters・usecases・cli）に `ingest/` の置き場所が無く、弾いた件が数えられないと検知の物差しが黙ってずれるため（docs/design/design-notes.md 6-7 D-28、レビュー P2） |
 | 修正 | `trace_id` の無い `feedback` のキーを `feedback#{product_id}/{message_id}#{timestamp}` と明記し、3章でも捨てずに拾う | 3章だけが ADR 0001 と食い違い、`trace_id` の無い 👎 が黙って消えていたため（docs/design/design-notes.md 6-7 D-29、レビュー P3） |
 | 修正 | 回帰結果に調整後スコアの差とフラットスコアの差を両方持たせ、デグレ判定は調整後スコアの差で行う | 差分がどのスコアの差か決まっておらず、どちらを取るかで判定が変わるため。2つ並べれば重みとマッピングの影響を1回で切り分けられる（docs/design/design-notes.md 6-7 D-30、レビュー P4） |
+| 修正 | `sample_pool` に `trace_id` の一覧を任意で渡せる引数を足し、期待値表の10件を指定して回帰に流す | 新しい日付順の抽出だけでは、用意した10件ではない件が選ばれ、4パターンを確かめられないため（docs/design/design-notes.md 6-7 D-31、レビュー P5） |

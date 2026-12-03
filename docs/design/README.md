@@ -63,7 +63,7 @@ flowchart TB
     src2["モデル図<br/>model-diagram.drawio.html"]
     memo["手書きメモ<br/>notes/hexagonal-boundary/"]
     adr["ADR 0001<br/>構成の選定理由"]
-    notes["設計検討メモ<br/>design-notes.md<br/>（書き起こし・決定ログ D-1〜D-30）"]
+    notes["設計検討メモ<br/>design-notes.md<br/>（書き起こし・決定ログ D-1〜D-31）"]
     design["設計ドキュメント<br/>1〜9章（この目次）"]
     req["要件定義<br/>requirements/mock_prep_requirements.md"]
     code["コード<br/>src/genai_quality_monitor/"]
@@ -81,7 +81,7 @@ flowchart TB
 |---|---|
 | [design-overview.md](design-overview.md) | 設計概要（元資料）。QC の定義・スコアの式・4つの検知基準 |
 | [model-diagram.drawio.html](model-diagram.drawio.html) | モデル図（元資料。ブラウザで開く） |
-| [design-notes.md](design-notes.md) | 設計検討メモ。モデル図の書き起こし、コアと外部の切り分けの検討、決定ログ（D-1〜D-30）、未決事項（U11・U12・U14〜） |
+| [design-notes.md](design-notes.md) | 設計検討メモ。モデル図の書き起こし、コアと外部の切り分けの検討、決定ログ（D-1〜D-31）、未決事項（U11・U12・U14〜） |
 | [手書きメモ](../notes/hexagonal-boundary/README.md) | コア／ポート・アダプタ境界の最初の案 |
 | [ADR 0001](../adr/0001-quality-monitor-architecture.md) | 構成（関数型コア＋ポート＆アダプタ）を選んだ理由 |
 | [要件定義](../requirements/mock_prep_requirements.md) | プロトタイプの前準備の要件・DoD |
