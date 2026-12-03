@@ -79,7 +79,7 @@
 
 * 形式: `{event_type}#{trace_id}#{timestamp（UTC ISO 8601 に正規化）}`
 * 既存基盤では種別ごとに別の Ingest で重複排除されるため、キーの先頭に `event_type` を付けて種別間の衝突を防ぐ
-* `feedback` は正本スキーマ上 `trace_id` が null になり得る。その場合は `product_id/message_id` で代替する（**ADR に記載がないため要確認**）
+* `feedback` は正本スキーマ上 `trace_id` が null になり得る。その場合は捨てずに `feedback#{product_id}/{message_id}#{timestamp}` をキーにする（**ADR に記載がないため要確認**。docs/design/design-notes.md U11・D-29）
 * `judge_result`（暫定）は `evaluated_at` を timestamp とみなす
 
 **未確認事項（基盤の担当者に確認する）**
@@ -377,3 +377,4 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 追加 | `usecases/`（ingest・daily・benchmark・purge の main）を cli から分ける | 本番では Lambda の入口から同じ main を呼ぶため（ADR 0001 R2・R3）。cli は組み立て役だけにする（docs/design/design-notes.md 6-6 D-19） |
 | 修正 | 本文（`llm_invocation`）は取り込みの前に準備処理が `contents` に注入する。取り込み・`EventSource` は本文を扱わない。本文が無く評価日時で基準日を代えた件は取り込みのまとめに件数を出す | 本文が生評価より後に入ると評価の基準日を取り違え、取り込み後には直らないため。`ContentStore` は読み取り専用（R4・D5）（docs/design/design-notes.md 6-7 D-27、レビュー P1） |
 | 修正 | `ingest/` フォルダを削り、スキーマ検証と冪等性キーを作れないイベントの除外は `EventSource` の実装が行う（`rejected()` で返す）。main は件数を取り込みのまとめに出す | 層（core・ports・adapters・usecases・cli）に `ingest/` の置き場所が無く、弾いた件が数えられないと検知の物差しが黙ってずれるため（docs/design/design-notes.md 6-7 D-28、レビュー P2） |
+| 修正 | `trace_id` の無い `feedback` のキーを `feedback#{product_id}/{message_id}#{timestamp}` と明記し、3章でも捨てずに拾う | 3章だけが ADR 0001 と食い違い、`trace_id` の無い 👎 が黙って消えていたため（docs/design/design-notes.md 6-7 D-29、レビュー P3） |
