@@ -4,7 +4,7 @@
 
 > **この章で分かること**
 >
-> * コード全体が4つの層（アダプタ・ポート・main・コア）にどう分かれているか（2-1〜2-3）
+> * コード全体が4つの層（アダプタ・ポート・main・コア）と、その外の組み立て役 cli にどう分かれているか（2-1〜2-3）
 > * どの外部とどのポート・アダプタでつながっているか（2-4）
 > * 4つの main（`ingest` / `daily` / `benchmark` / `purge`）が、ポートとコアをどの順で呼ぶか（2-5）
 > * 新しい処理をどの層に置くかの決め方（2-6）、エラーの扱い（2-7）、本番への差し替え方（2-8）
@@ -15,13 +15,13 @@
 
 ## 2-1. 1枚で見る
 
-真上から見ると、4つの層が入れ子になっている。外部（DB・LLM・通知先）とのやりとりはいちばん外のアダプタだけが行い、中心のコアには値だけが届く。
+真上から見ると、4つの層が入れ子になっている。入れ子は **外部からの距離** を表す。外部（DB・LLM・通知先）とのやりとりはいちばん外のアダプタだけが行い、中心のコアには値だけが届く。入れ子は依存の向きではない（main は内側にいるがポートを使う）。依存の向きは 2-3 の図で見る。
 
 ![ヘキサゴナル構成を真上から見た図](images/hexagon-top-view.svg)
 
 ---
 
-## 2-2. 4つの層と役割
+## 2-2. 4つの層と cli の役割
 
 | 層 | 置き場所 | 役割 | 知っているもの | 知らないもの | テストのしかた |
 |---|---|---|---|---|---|
@@ -46,7 +46,7 @@ cli は六角形の外にいる「スイッチを押す人」。本番では Lam
 | # | ルール | 破ると何が困るか |
 |---|---|---|
 | R1 | コアは `ports/` も `adapters/` も import しない。現在時刻も引数で受け取る | コアのテストに偽物の DB や時計が要るようになる |
-| R2 | main はポートだけを知る。アダプタは cli が作って引数で渡す | 本番へ移すとき main を書き直すことになる |
+| R2 | main はポートとコアを知り、アダプタは知らない。アダプタは cli が作って引数で渡す | 本番へ移すとき main を書き直すことになる |
 | R3 | main 1つ ＝ 本番の Lambda 1つ（Step Functions のステート1つ） | 本番の処理単位と合わず、分割し直しになる |
 | R4 | 既存基盤のデータ（入出力テキスト）のポートは読み取り専用（`ContentStore`） | 既存基盤のデータを壊す・保持期間の責任が二重になる |
 | R5 | Judge が変わったときの対応は、コードの分岐ではなく Config（YAML）で行う | Judge が決まるたびにコアを直すことになる |
@@ -63,11 +63,12 @@ flowchart TB
 
     cli -->|作って渡す| ad
     cli -->|呼ぶ| ma
+    cli -->|Config 検証・基準日の計算| co
     ad -->|実装する| po
     ma -->|使う| po
     ma -->|呼ぶ| co
     po -->|データ型だけ使う| co
-    ad -.->|データ型と一部の純粋関数を使う<br/>（冪等性キー）| co
+    ad -.->|データ型と一部の純粋関数を使う<br/>（詰め替え先の型・冪等性キーなど）| co
 
     co -. "✖ import しない" .-> po
     co -. "✖ import しない" .-> ad
@@ -78,14 +79,14 @@ flowchart TB
     classDef ma fill:#dcfce7,stroke:#16a34a,color:#1f2937
     classDef po fill:#dbeafe,stroke:#2563eb,color:#1f2937
     classDef co fill:#ffedd5,stroke:#ea580c,color:#1f2937
-    linkStyle 7,8,9 stroke:#dc2626,stroke-dasharray:4 4,color:#dc2626
+    linkStyle 8,9,10 stroke:#dc2626,stroke-dasharray:4 4,color:#dc2626
 ```
 
 ---
 
 ## 2-4. ポートとアダプタの対応
 
-ポートとアダプタは必ず組になる。左が入力側（読む）、右が出力側（書く・送る）。DB 系は書いた後に読み返すので両向き。
+ポートとアダプタは必ず組になる。左は外部から **読むだけ** のポート、右は **書く・送る** ポート。DB 系は書いた後に読み返すので両向きで、右側に置く（daily が評価と人間評価を `FeedbackRepository` から読むのも右側）。main ごとの読み書きは下の表で見る。
 
 ```mermaid
 flowchart LR
@@ -155,6 +156,8 @@ flowchart LR
 | `JudgeClient` | 送って受け取る | | | ● `judge_change` | | 合成の生評価を返す | Judge LLM（Step Functions 経由） | — |
 | `Notifier` | 送る | | ● | | | 標準出力 | Slack | — |
 | `ReportWriter` | 書く | | ● | | | Markdown・CSV | Managed Grafana のデータソース | — |
+
+評価と人間評価の結合は `FeedbackRepository` の中で行い（`list_evaluations_with_feedback`。3章 F5）、daily は結合済みの評価を読む。本番で評価と人間評価の保存先が分かれる場合の形は U25 で決める。
 
 プロトタイプでは Judge を推論しない（Judge 生評価は合成データとして `EventSource` から入る）。`JudgeClient` を使うのは `judge_change` の経路確認だけ。
 
@@ -313,13 +316,17 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    now["🟣 cli: 今日の日付"] --> f["🟠 削除の基準日を計算"]
-    f -->|1年前| e{{"EvaluationRepository"}} & fb{{"FeedbackRepository"}} & a{{"AlertRepository"}}
-    f -->|90日前| b{{"BenchmarkRepository"}}
+    now["🟣 cli: 今日の日付"] --> m["🟢 main purge"]
+    m --> f["🟠 削除の基準日を計算"]
+    f -.->|基準日| m
+    m -->|1年前| e{{"EvaluationRepository"}} & fb{{"FeedbackRepository"}} & a{{"AlertRepository"}} & l{{"IngestLedger"}}
+    m -->|90日前| b{{"BenchmarkRepository"}}
     classDef po fill:#dbeafe,stroke:#2563eb,color:#1f2937
     classDef co fill:#ffedd5,stroke:#ea580c,color:#1f2937
-    class e,fb,a,b po
+    classDef ma fill:#dcfce7,stroke:#16a34a,color:#1f2937
+    class e,fb,a,b,l po
     class f co
+    class m ma
 ```
 
 ---
@@ -392,14 +399,14 @@ flowchart LR
 ```
 
 * 取り込みも回帰も「何百件かをまとめて処理し、ダメな1件は記録して残りは続ける」。値で返せば main に try / except が散らばらず、テストでも「この入力ならこのエラー」を値で比べられる。
-* 取り込みで読めなかったイベントも、同じ考え方で `RejectedEvent` として値で返している。
+* 取り込みで読めなかったイベントも、同じ考え方で `EventSource` が `RejectedEvent` として値で返す（`rejected()`。3章 D-28）。
 * エラーの種類と起きる段階は [設計検討メモ D-10](design-notes.md#d-10-スコア算出のエラーを-result-型で返す)。
 
 ---
 
 ## 2-8. モックから本番への差し替え
 
-main とポートはそのまま。変わるのは「誰が main を呼ぶか」と「どのアダプタを渡すか」だけ。
+プロトタイプの範囲では、main とポートはそのまま。変わるのは「誰が main を呼ぶか」と「どのアダプタを渡すか」だけ。ただし本番の ingest は本文を読んで Judge を呼ぶ必要があるので、main とポートの形は本番設計で扱う。
 
 ```mermaid
 flowchart TB

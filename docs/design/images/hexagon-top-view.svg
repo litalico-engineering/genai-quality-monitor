@@ -8,7 +8,7 @@
   <rect width="1000" height="650" fill="#ffffff"/>
 
   <text x="500" y="38" text-anchor="middle" font-size="20" font-weight="bold" fill="#111827">ヘキサゴナル構成を真上から見た図</text>
-  <text x="500" y="62" text-anchor="middle" font-size="13" fill="#4b5563">内側ほど外部を知らない。外側の層が内側の層を知っている（依存は常に内向き）</text>
+  <text x="500" y="62" text-anchor="middle" font-size="13" fill="#4b5563">入れ子は外部からの距離。外部とやりとりするのはいちばん外のアダプタだけ（依存の向きは 2-3 の図）</text>
 
   <!-- 層の影（立体感） -->
   <polygon points="221,338 363.5,91.2 648.5,91.2 791,338 648.5,584.8 363.5,584.8" fill="#c5ccd6"/>
@@ -29,7 +29,7 @@
     <text x="500" y="107" font-size="15" font-weight="bold">アダプタ adapters/</text>
     <text x="500" y="127" font-size="12">外部との実際のやりとり（差し替える部分）</text>
     <text x="500" y="543" font-size="12">モック: SQLite・ファイル・標準出力</text>
-    <text x="500" y="562" font-size="12">本番: DynamoDB・S3・Slack・Grafana</text>
+    <text x="500" y="562" font-size="12">本番: DynamoDB・S3・Slack・Grafana・Judge LLM</text>
 
     <text x="500" y="168" font-size="15" font-weight="bold" fill="#1e40af">ポート ports/</text>
     <text x="500" y="188" font-size="12">約束ごと（typing.Protocol）だけ</text>
@@ -83,7 +83,7 @@
   <!-- データの流れ -->
   <g stroke="#374151" stroke-width="2" fill="none">
     <line x1="195" y1="125" x2="331" y2="125" marker-end="url(#arrow)"/>
-    <line x1="182" y1="330" x2="213" y2="330" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+    <line x1="182" y1="330" x2="283" y2="330" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
     <line x1="195" y1="535" x2="331" y2="535" marker-end="url(#arrow)"/>
     <line x1="669" y1="125" x2="813" y2="125" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
     <line x1="787" y1="330" x2="813" y2="330" marker-end="url(#arrow)"/>
