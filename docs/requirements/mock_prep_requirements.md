@@ -148,7 +148,7 @@ src/genai_quality_monitor/
 | `ContentStore` | 仮名化済み入出力テキストの読み出し（**読み取り専用**） | `SQLiteContentStore` | S3（既存基盤・90日TTL） |
 | `JudgeClient` | ベンチマーク対象コンテンツをJudgeに送り生評価を得る | `FixtureJudgeClient`（事前用意した生評価を返す） | Judge LLM 呼び出し |
 | `Notifier` | アラート通知の出力 | `ConsoleNotifier` | Slack |
-| `AlertRepository` | 発火したアラートの履歴：（基準日, プロダクト）単位の置き換え保存、期間指定での取得、1年超の削除 | `SQLiteAlertRepository` | DynamoDB |
+| `AlertRepository` | 発火したアラートの履歴：実行ごとの追記保存（実行 ID・そのときの閾値付き）、期間指定での取得（日ごとに最新の実行の分）、1年超の削除 | `SQLiteAlertRepository` | DynamoDB |
 | `ReportWriter` | レポート・ダッシュボード用データの出力 | `MarkdownCsvReportWriter` | Managed Grafana のデータソース |
 
 * 重複排除は専用の `IngestLedger` Port で行い、冪等性キーの組み立て（純粋関数）だけを Core に置く（D4）。
@@ -241,7 +241,7 @@ src/genai_quality_monitor/
 | `evaluations` | 下表 |
 | `feedbacks` | `idempotency_key`(UNIQUE), `product_id`, `message_id`, `trace_id`（NULL可）, `rating`, `comment`, `category`, `timestamp_utc`, `target_date_jst` |
 | `benchmark_runs` | `run_id`, `trace_id`, `kind`（`config_change` / `judge_change`）, 基準スコア（調整後・フラット）, 新スコア（調整後・フラット）, 差分（調整後。デグレ判定に使う）, フラットの差分（切り分け用）, `base_config_version`, `new_config_version`, `new_judge_model_id` / `new_judge_prompt_version`（`judge_change` のときだけ）, `executed_at_utc` |
-| `alerts` | `product_id`, `target_date_jst`, `kind`（4基準）, `value`, `threshold`, `message` — PK は (`product_id`, `target_date_jst`, `kind`)。日次の再実行では（基準日, プロダクト）単位で置き換える |
+| `alerts` | `run_id`, `executed_at_utc`, `product_id`, `target_date_jst`, `kind`（4基準）, `value`, `threshold`, `message`, そのときの閾値（`DetectionConfig` の値） — 日次の実行ごとに**追記**する（置き換えない）。PK は (`run_id`, `product_id`, `target_date_jst`, `kind`)。レポートには（基準日, プロダクト）ごとに最新の実行の分を出す（D-36） |
 
 * 評価・フィードバック・アラート履歴は **1年超のデータを削除** する（D6）。
 
@@ -383,3 +383,4 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 修正 | 閾値と比べる差は、2つの値を `Decimal` にしてから引いて丸める（`diff_for_compare`） | float で引いてから丸めると、10進で同じ差でも値の組み合わせで境界の判定が変わるため（docs/design/design-notes.md 6-7 D-32、レビュー P6） |
 | 修正 | 回帰のまとめを `run_id` × `product_id` で出す。`judge_change` は基準スコアの `config_version` が今の Config と同じ件だけ比べる | 実行直後のまとめとプロダクト別レポートで判定が食い違い、`judge_change` の差分に Config の変更分が混ざっていたため（docs/design/design-notes.md 6-7 D-33、レビュー P7） |
 | 修正 | 網羅シナリオから五段階と「算出対象 QC が1つも無いプロダクト」を外して単体テストに回し、対応する評価が無い 👎 は「出ないのが正しい」と期待値表に明記する | 3章の仕様では通しのテストデータで作れない・期待値が書けないシナリオがあり、テストが通っても DoD を満たしたと言えなかったため（docs/design/design-notes.md 6-7 D-34、レビュー P8） |
+| 修正 | アラート履歴を（基準日, プロダクト）単位の置き換えから、実行ごとの追記（実行 ID・そのときの閾値付き）に変える。表示は最新の実行の分 | 閾値を変えた後に過去日を再実行すると当時のアラートが消え、閾値の調整が改善になったかを追えなかったため（docs/design/design-notes.md 6-7 D-36、レビュー P10） |

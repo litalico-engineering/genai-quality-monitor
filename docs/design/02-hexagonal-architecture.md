@@ -257,7 +257,7 @@ sequenceDiagram
             M->>C: 劣化検知（基準①〜④）
             C-->>M: 基準ごとの 発火 / 発火しない / スキップ ＋ アラート
         end
-        M->>AR: replace_for_day(基準日, product, アラート)
+        M->>AR: append_run(run_id, 基準日, product, アラート, 閾値)
         M->>AR: list_by_date_range(直近14日)
         M->>BR: list_run_results(直近90日)
         rect rgb(255, 237, 213)

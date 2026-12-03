@@ -826,8 +826,8 @@ sequenceDiagram
             M->>DT: detect(DailyAggregate, DetectionConfig)
             DT-->>M: DetectionResult（基準①〜④＋アラート）
         end
-        M->>AR: replace_for_day(基準日, product, アラート)
-        M->>AR: list_by_date_range(直近14日, product)
+        M->>AR: append_run(run_id, 基準日, product, アラート, 閾値)（追記。D-36）
+        M->>AR: list_by_date_range(直近14日, product)（日ごとに最新の実行の分だけ）
         M->>BR: 回帰結果を期間・プロダクトで読む（直近90日。F6）
         rect rgb(255, 237, 213)
             M->>RP: build_thumbs_down_rows(直近14日)
@@ -851,8 +851,8 @@ def daily(base_date, feedbacks, pool, alert_repo, notifier, writer, det: Detecti
             mine = [r for r in records if r.evaluation.product_id == pid]
             agg = aggregate_daily(mine, base_date, det.window_days)      # [F]
             result = detect(agg, det)                                    # [F]
-            alert_repo.replace_for_day(base_date, pid, result.alerts)    # [P] 先に保存（D-18）
-            history = alert_repo.list_by_date_range(start, base_date, pid)  # [P]
+            alert_repo.append_run(run_id, base_date, pid, result.alerts, det)  # [P] 追記で先に保存（D-36）
+            history = alert_repo.list_by_date_range(start, base_date, pid)  # [P] （基準日, プロダクト）ごとに最新の実行の分
             runs = pool.list_run_results_between(                        # [P] 新しいメソッド（F6）
                 base_date - timedelta(days=det.benchmark_report_days - 1), base_date, pid)
             rows = build_thumbs_down_rows(mine, start, base_date)        # [F]
