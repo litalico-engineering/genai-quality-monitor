@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-4 Config の検証](../design/03-core-functions.md#3-4-config-の検証coreconfig_validationpy)、[3-5 変換ステップ](../design/03-core-functions.md#3-5-変換ステップcoreconversionpy)、[3-6 `score_one`](../design/03-core-functions.md#3-6-総合品質スコア化corescoringpy)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md)、[設計検討メモ D-10・D-14・D-20・D-22・D-23・D-24](../design/design-notes.md)
 **関連**: [単体テスト要件: 総合品質スコア化（正常系・ハードゲート）](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)、[要件定義 前準備④ 設定ファイル](../requirements/mock_prep_requirements.md)
 
-この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全129件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
+この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全132件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
 
 ---
 
@@ -53,7 +53,7 @@ flowchart TD
 | Config の不正は例外 | 起動時に1回だけ検証し、不正なら `ConfigError`。問題を全部 `problems` に入れてから投げる（P5） |
 | 1件の失敗は値 | `normalize`・`score_one` の失敗は `ScoringError` を返す（例外にしない: P4）。ただし `product_id` の不一致は呼び出し側の誤りなので `CoreInputError` |
 | 欠けた QC | `normalize` は止めずに `None` にする。算出対象なのに `None` なら `score_one` が `MISSING_QC`（D-20 N2） |
-| 誤りは1つだけ返す | 決まった順番（形式 → 未定義の QC → ラベル、各段階の中は QC ID の昇順）で、最初に見つかった1つを返す |
+| 誤りは1つだけ返す | 決まった順番（形式 → 未定義の QC → ラベル、各段階の中は QC ID の **文字列の** 昇順。`QC-10` が `QC-2` より先に来るので、QC ID は2桁にそろえる: D-39 K16）で、最初に見つかった1つを返す |
 | ラベルの引き方 | `None` かどうかを先に見てから `str(label)` にしてマッピングを引く（`5` と `"5"` は同じ。`5.0` → `"5.0"`、`True` → `"True"` は別物: D-20 N4） |
 | 未定義の QC | 値が null でもキーがあれば `UNKNOWN_QC`（D-24） |
 | 桁数 | マッピングの値と重みは小数第1位まで（D-22）。異常検知の閾値は小数第2位まで（D-24） |
@@ -84,6 +84,7 @@ flowchart TD
 | Config-A | YAML-S を検証して `resolve_product_config(…, "product_a")` したもの（QC-04 算出対象外、QC-03 の重み 2.0） |
 | Config-B5 | YAML-S5 を検証して `product_b` 用にしたもの |
 | Config-N | `ProductScoringConfig` を **直接作ったもの**（`product_id: "product_c"`、YAML-S と同じマッピング、全 QC 算出対象外）。算出対象が無い上書きは Config 検証で弾かれる（VS-39）ため、検証を通さずに作る |
+| Config-K | `ProductScoringConfig` を **直接作ったもの**（`product_id: "product_b"`、`config_version: "v1"`、YAML-S と同じ三値のマッピング、`qc_ids` = (`QC-10`, `QC-2`)、両方とも算出対象・重み 1.0）。桁のそろっていない QC ID は運用ルール（2桁にそろえる: D-39 K16）に反するので、検証を通さずに作る |
 | Raw-B | `trace_id: "t-001"`、`product_id: "product_b"`、`output_format: "ternary"`、QC-01〜QC-05 すべて `"OK"`（ケースで変えた所だけ書く） |
 | MISSING 文言 | `{qc_id} は算出対象ですが、生評価にありません（Judge の出力が欠けていないか、プロダクトの上書きで算出対象外にし忘れていないかを確認してください）` |
 
@@ -225,6 +226,8 @@ flowchart TD
 | NM-21 | 異常系 | NM-06 | 未定義の QC は、値が null でもキーがあれば `UNKNOWN_QC`（D-24） | Config-B、QC-06 = `None` を足す | `ScoringError(UNKNOWN_QC, qc_id="QC-06")`、`detail` = `QC-06 は Config に定義がありません` |
 | NM-22 | 正常系 | NM-23 | 五段階の `1`〜`5` のすべてがマッピングどおりのスコアになる（D-34） | Config-B5、`output_format: "five_level"`、QC-01 = `1`、QC-02 = `2`、QC-03 = `3`、QC-04 = `4`、QC-05 = `5` | QC-01 = 0.0、QC-02 = 1.0、QC-03 = 2.0、QC-04 = 3.0、QC-05 = 4.0 |
 | NM-23 | 境界値 | NM-22 | 五段階の下側の範囲外（`0`）も `UNKNOWN_LABEL`（上側は NM-17） | Config-B5、`output_format: "five_level"`、QC-01 = `0` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-01")`、`detail` = `QC-01 のラベル「0」は正規化マッピングにありません（形式: five_level）` |
+| NM-24 | 異常系 | NM-12 | 未定義の QC の確認順は文字列の昇順で、`QC-10` が `QC-2` より先になる（D-39 K16） | Config-B、Raw-B に `QC-2` = `"OK"`、`QC-10` = `"OK"` を足す | `ScoringError(UNKNOWN_QC, qc_id="QC-10")`、`detail` = `QC-10 は Config に定義がありません` |
+| NM-25 | 異常系 | NM-15 | ラベルの確認順も文字列の昇順（D-39 K16） | Config-K、`QC-2` = `"good"`、`QC-10` = `"bad"` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-10")`、`detail` = `QC-10 のラベル「bad」は正規化マッピングにありません（形式: ternary）` |
 
 ### 5-5. `decide_eligibility`（②）／ `decide_weights`（③）
 
@@ -248,6 +251,7 @@ flowchart TD
 | SE-09 | 異常系 | — | 正規化のエラーがそのまま返り、`trace_id` が入る | Config-B、`output_format: "five_level"` | `ScoringError(FORMAT_MISMATCH, trace_id="t-001")`、`detail` = `出力形式が Config と一致しません（生評価: five_level, Config: ternary）` |
 | SE-10 | 異常系 | — | 生評価と Config の `product_id` が違えば例外（値で返さない） | Config-A、Raw-B（`product_id: "product_b"`） | `CoreInputError`（`ValueError` を継承）、`code` = `PRODUCT_MISMATCH`、`expected` = "product_a"、`actual` = "product_b"、`str(e)` = `product_id が Config と一致しません（生評価: product_b, Config: product_a）` |
 | SE-11 | 異常系 | — | `product_id` の不一致は、正規化のエラーより先に見つかる | Config-A、Raw-B のうち `output_format: "five_level"` | `CoreInputError`、`code` = `PRODUCT_MISMATCH`、`str(e)` = `product_id が Config と一致しません（生評価: product_b, Config: product_a）` |
+| SE-12 | 異常系 | SE-06 | 欠けた算出対象の QC の確認順も文字列の昇順（D-39 K16） | Config-K、生評価に QC が1つも無い（`trace_id: "t-001"`、`product_id: "product_b"`、`ternary`） | `ScoringError(MISSING_QC, qc_id="QC-10", trace_id="t-001")`、`detail` = MISSING 文言（`{qc_id}` = QC-10） |
 
 ### 5-7. 評価軸（QC）の追加: DoD-1-b
 
@@ -298,3 +302,4 @@ flowchart TD
 | D-38 K12 | float のラベル（`5.0`）は `"5.0"` で引くので `UNKNOWN_LABEL`。今のままエラーにし、T1 で見直す（U24） | NM-18 |
 | D-38 K13 | 上書きのプロダクト名を打ち間違えてもエラーにせず、そのプロダクトは既定値で動く（警告は main） | VS-47・RP-07 |
 | D-38 K14 | ④の閾値は小数第2位までなので、2.5% は書けない。プロトタイプでは整数パーセントにする | VD-23・VD-30 |
+| D-39 K16 | QC の確認順は文字列の昇順なので `QC-10` が `QC-2` より先に来る。QC ID は2桁にそろえる | NM-24・NM-25・SE-12（Config-K） |
