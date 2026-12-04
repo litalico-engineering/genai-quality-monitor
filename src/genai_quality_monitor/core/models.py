@@ -499,3 +499,13 @@ class DailyReportInput:
     benchmark_results: tuple[BenchmarkRunResult, ...]
     thumbs_down_rows: tuple[ThumbsDownRow, ...]
     detection_config: DetectionConfig
+
+
+@dataclass(frozen=True)
+class PurgeCutoffs:
+    """保持期間の削除の基準日。各リポジトリはこの日より前を消す。"""
+
+    evaluations: date
+    feedbacks: date
+    alerts: date
+    benchmark_pool: date
