@@ -70,22 +70,24 @@ DoD は [設計概要 7章](../design/design-overview.md) のもの。DoD-1-b・
 
 3章 3-1 の関数地図の全関数。
 
-| ファイル | 関数 | 文書・節 | 異常系が無い場合の理由 |
+「異常系の決め方」の列は、異常系のケースが無い関数について **どの誤りを関数の中で確かめないと決めたか** と、その前提を **どこが保証しているか（そのケース）** を書く（2026-12-04 決定）。前提が守られない入力は呼び出し側の誤りで、関数の挙動は決めない（テストもしない）。
+
+| ファイル | 関数 | 文書・節 | 異常系の決め方 |
 |---|---|---|---|
 | `config_validation.py` | `validate_scoring_config` / `validate_detection_config` | conversion 5-1・5-2 | — |
-| `conversion.py` | `resolve_product_config` | conversion 5-3 | 検証済みの Config だけを受け取るので、誤りを決めていない（3-5） |
+| `conversion.py` | `resolve_product_config` | conversion 5-3 | 誤りにしない（3-5）。受け取るのは検証済みの Config だけ。上書きの無いプロダクト（打ち間違いを含む）は誤りではなく既定値で動く（RP-01・RP-07） |
 | `conversion.py` | `normalize` | conversion 5-4 | — |
-| `conversion.py` | `decide_eligibility` / `decide_weights` | conversion 5-5 | Config から取り出すだけで、誤りを決めていない（3-5） |
-| `scoring.py` | `is_hard_gate` / `penalty_score` / `compute_total_score` | scoring 5-1〜5-4、penalty_flat 5-1〜5-5 | 入力は Config の検証と正規化を通った値だけなので、誤りを決めていない。誤りは `score_one` で値として返す |
+| `conversion.py` | `decide_eligibility` / `decide_weights` | conversion 5-5 | 誤りにしない（3-5）。プロダクト用 Config が全 QC のフラグと重みを持つことは Config 検証が保証する（VS-15・VS-36） |
+| `scoring.py` | `is_hard_gate` / `penalty_score` / `compute_total_score` | scoring 5-1〜5-4、penalty_flat 5-1〜5-5 | 確かめない。前提「算出対象の QC が1つ以上あり、そのスコアがすべてある」は呼び出し元の `score_one` が保証する（`NO_ELIGIBLE_QC`: SE-07、`MISSING_QC`: SE-04・SE-05）。「スコア・重みが有限の数」は Config 検証が保証する（VS-10・VS-12・VS-48・VS-49） |
 | `scoring.py` | `score_one` | scoring 5-5・5-6、conversion 5-6・5-7 | — |
-| `aggregation.py` | `discover_products` / `window_stats` | aggregation 5-1・5-3 | 誤りを決めていない。件数0は境界値（P7）で見る |
+| `aggregation.py` | `discover_products` / `window_stats` | aggregation 5-1・5-3 | 誤りにしない。`discover_products` は受け付けない入力が無い（0件は DP-02）。`window_stats` の前提「`start` ≤ `end`」は呼び出し元の `aggregate_daily` が `window_days` ≥ 1（VD-14・VD-15）から窓を作るので保証される。件数0は境界値（P7）で見る |
 | `aggregation.py` | `daily_stats` / `aggregate_daily` | aggregation 5-2・5-4 | — |
-| `detection.py` | `check_*` ×4 / `detect` | aggregation 5-5〜5-10 | 誤りを決めていない。窓が空のときは `SKIPPED` を境界値で見る |
-| `benchmark.py` | `compare_with_baseline` / `is_degraded` / `summarize_runs` | benchmark 5-2〜5-4 | `is_degraded` は誤りを決めていない |
+| `detection.py` | `check_*` ×4 / `detect` | aggregation 5-5〜5-10 | 誤りにしない。入力は `aggregate_daily` の出力と検証済みの異常検知 Config だけ（閾値が有限の数であることは VD-27・VD-31）。窓が空のときは `SKIPPED` を境界値で見る |
+| `benchmark.py` | `compare_with_baseline` / `is_degraded` / `summarize_runs` | benchmark 5-2〜5-4 | `is_degraded` は誤りにしない。`diff` は `diff_for_compare` の出力、`threshold` は検証済み（正なら弾く: VD-09） |
 | `calibration.py` | `build_thumbs_down_rows` | benchmark 5-5 | — |
 | `report.py` | `build_daily_report` | benchmark 5-6 | — |
-| `rounding.py` | `round_for_compare` / `diff_for_compare` | benchmark 5-1・5-1b | 誤りを決めていない |
-| その他（3-12） | `purge_cutoffs` | benchmark 5-7 | 誤りを決めていない |
+| `rounding.py` | `round_for_compare` / `diff_for_compare` | benchmark 5-1・5-1b | 確かめない。前提「有限の数」は、スコアがマッピングの値からしか作られず、マッピング・閾値の `nan`・`inf` を Config 検証で弾くので保証される（VS-48・VS-49・VD-31） |
+| その他（3-12） | `purge_cutoffs` | benchmark 5-7 | 誤りにしない。`today` は cli が決める日付、日数・年数は検証済み（VD-18・VD-19） |
 | `idempotency.py` / `timeutil.py` | `compute_idempotency_key` / `target_date_jst`（実装済み） | benchmark 5-8 | — |
 
 ### コアの単体テスト要件に入れないもの
