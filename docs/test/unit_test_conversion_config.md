@@ -259,8 +259,8 @@ flowchart TD
 
 | 名前 | 中身 |
 |---|---|
-| YAML-S6 | YAML-S に QC-06 を足したもの。`config_version: "v2"`、`defaults.eligible.QC-06: false`、`defaults.weights.QC-06: 1.0`（`products.product_a` の上書きは YAML-S のまま） |
-| YAML-S6e | YAML-S6 のうち `config_version: "v3"`、`defaults.eligible.QC-06: true`（新しい QC を算出対象にした版） |
+| YAML-S6 | YAML-S に QC-06 を足したもの。`config_version: "v1.1"`、`defaults.eligible.QC-06: false`、`defaults.weights.QC-06: 1.0`（`products.product_a` の上書きは YAML-S のまま） |
+| YAML-S6e | YAML-S6 のうち `config_version: "v1.2"`、`defaults.eligible.QC-06: true`（新しい QC を算出対象にした版） |
 | Config-B6 / Config-B6e | YAML-S6 / YAML-S6e を検証して `product_b` 用にしたもの |
 
 | ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
@@ -268,11 +268,11 @@ flowchart TD
 | AX-01 | 正常系 | — | QC を足した Config も検証を通り、QC の一覧に新しい QC が入る | YAML-S6 を `validate_scoring_config` | `ConfigError` にならない。QC の一覧 = QC-01〜QC-06 |
 | AX-02 | 正常系 | — | 足した QC は全プロダクトにそろい、既存の上書きはそのまま残る | YAML-S6 を検証して `resolve_product_config(…, "product_a")` | QC-06 は算出対象外・重み 1.0。QC-04 は算出対象外、QC-03 の重みは 2.0（YAML-S と同じ） |
 | AX-03 | 正常系 | — | QC を足す前の生評価（新しい QC が無い）も正規化でき、新しい QC は `None` になる | Config-B6、Raw-B（QC-01〜QC-05 が `"OK"`、QC-06 なし） | `{QC-01〜QC-05: 4.0, QC-06: None}`。エラーにならない |
-| AX-04 | 正常系 | AX-05 | 新しい QC が算出対象外なら、QC を足す前の生評価も1件スコア化できる | Config-B6、Raw-B | `result` = 4.0 / 4.0 / false / 4.0 / 4.0、`config_version` = "v2"、`qc_scores.QC-06` = `None`、`qc_eligible.QC-06` = `false` |
+| AX-04 | 正常系 | AX-05 | 新しい QC が算出対象外なら、QC を足す前の生評価も1件スコア化できる | Config-B6、Raw-B | `result` = 4.0 / 4.0 / false / 4.0 / 4.0、`config_version` = "v1.1"、`qc_scores.QC-06` = `None`、`qc_eligible.QC-06` = `false` |
 | AX-05 | 異常系 | AX-04 | 新しい QC を算出対象にした版では、QC の無い生評価は `MISSING_QC` になる（だから算出対象にするときに版を上げる） | Config-B6e、Raw-B | `ScoringError(MISSING_QC, qc_id="QC-06", trace_id="t-001")`、`detail` = MISSING 文言（`{qc_id}` = QC-06） |
 | AX-06 | 正常系 | — | 算出対象外の新しい QC は、0.0 でも即0点にも減点にも効かず、スコアだけは残る（様子見のデータがたまる） | Config-B6、Raw-B に QC-06 = `"critical"` を足す | `result` = 4.0 / 4.0 / false / 4.0 / 4.0、`qc_scores.QC-06` = 0.0 |
 | AX-07 | 正常系 | — | 新しい QC を算出対象にすると、調整後スコアとフラットスコアの両方に効く | Config-B6e、Raw-B に QC-06 = `"warning"` を足す | `result` = 2.0 / 2.0 / false / 2.0 / 2.0（`4.0 − 0.5 × 1.0 × (4.0 − 2.0)²`） |
-| AX-08 | 正常系 | SE-01 | 算出対象外の QC を足しても、既存の QC だけで出したスコアは変わらない（足す前後で比べられる） | Config-B6、Raw-B のうち QC-02 = `"warning"` | `result` = 2.0 / 2.0 / false / 2.0 / 2.0（SE-01 と同じ）。`config_version` だけが "v2" になる |
+| AX-08 | 正常系 | SE-01 | 算出対象外の QC を足しても、既存の QC だけで出したスコアは変わらない（足す前後で比べられる） | Config-B6、Raw-B のうち QC-02 = `"warning"` | `result` = 2.0 / 2.0 / false / 2.0 / 2.0（SE-01 と同じ）。`config_version` だけが "v1.1" になる |
 
 ---
 
