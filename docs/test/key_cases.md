@@ -155,7 +155,7 @@ flowchart LR
 | ケースID | 区分 | 検証目的 | 前提 | 入力 | 期待値 |
 |---|---|---|---|---|---|
 | NM-01 | 正常系 | 三値のラベルがマッピングどおりのスコアになる | Config-B（三値・上書きなし）、Raw-B（全 QC `"OK"`） | Config-B、Raw-B のうち QC-02 = `"warning"`、QC-03 = `"critical"` | QC-01 = 4.0、QC-02 = 2.0、QC-03 = 0.0、QC-04 = 4.0、QC-05 = 4.0 |
-| NM-05 | 正常系 | 生評価にキーが無い QC は `None` になる（エラーにしない） | Config-B（三値・上書きなし）、Raw-B（全 QC `"OK"`） | Config-B、Raw-B から QC-05 を消す | QC-05 = `None`、他は 4.0 |
+| NM-05 | 正常系 | 生評価にキーが無い QC は `None` になる（エラーにしない）。欠けて困るかどうかは「算出対象か」で決まり、`normalize` は算出対象を見ない（3-5）。算出対象の QC が欠けていれば `score_one` が `MISSING_QC` を返し（SE-04）、算出対象外なら欠けていても通る（SE-03）。ここで止めると、上書きで算出対象外にした QC や、算出対象外で足した QC（AX-03）が無い正当な生評価まで止まる | Config-B（三値・上書きなし）、Raw-B（全 QC `"OK"`） | Config-B、Raw-B から QC-05 を消す | QC-05 = `None`、他は 4.0 |
 | NM-09 | 異常系 | 出力形式が Config と違えば `FORMAT_MISMATCH` | Config-B（三値・上書きなし）、Raw-B（全 QC `"OK"`） | Config-B、`output_format: "five_level"` | `ScoringError(FORMAT_MISMATCH, qc_id=None)`、`detail` = `出力形式が Config と一致しません（生評価: five_level, Config: ternary）` |
 | NM-11 | 異常系 | Config に無い QC があれば `UNKNOWN_QC` | Config-B（三値・上書きなし）、Raw-B（全 QC `"OK"`） | Config-B、QC-06 = `"OK"` を足す | `ScoringError(UNKNOWN_QC, qc_id="QC-06")`、`detail` = `QC-06 は Config に定義がありません` |
 

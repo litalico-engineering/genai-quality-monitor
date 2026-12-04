@@ -210,8 +210,8 @@ flowchart TD
 | NM-02 | 正常系 | — | 五段階のラベルがマッピングどおりのスコアになる | Config-B5、`output_format: "five_level"`、QC-01 = `4`、QC-02 = `1`、他は `5` | QC-01 = 3.0、QC-02 = 0.0、他は 4.0 |
 | NM-03 | 正常系 | NM-04 | 五段階のラベルが整数でもスコアになる | Config-B5、QC-01 = `5`（整数）、他は `5` | QC-01 = 4.0 |
 | NM-04 | 正常系 | NM-03 | 五段階のラベルが文字列でも同じスコアになる | Config-B5、QC-01 = `"5"`（文字列）、他は `5` | QC-01 = 4.0 |
-| NM-05 | 正常系 | NM-06 | 生評価にキーが無い QC は `None` になる（エラーにしない） | Config-B、Raw-B から QC-05 を消す | QC-05 = `None`、他は 4.0 |
-| NM-06 | 正常系 | NM-05 | 値が null の QC も `None` になる | Config-B、Raw-B の QC-05 = `None` | QC-05 = `None`、他は 4.0 |
+| NM-05 | 正常系 | NM-06 | 生評価にキーが無い QC は `None` になる（エラーにしない）。欠けて困るかどうかは「算出対象か」で決まり、`normalize` は算出対象を見ない（3-5）。算出対象の QC が欠けていれば `score_one` が `MISSING_QC` を返し（SE-04）、算出対象外なら欠けていても通る（SE-03）。ここで止めると、上書きで算出対象外にした QC や、算出対象外で足した QC（AX-03）が無い正当な生評価まで止まる | Config-B、Raw-B から QC-05 を消す | QC-05 = `None`、他は 4.0 |
+| NM-06 | 正常系 | NM-05 | 値が null の QC も `None` になる（理由は NM-05 と同じ） | Config-B、Raw-B の QC-05 = `None` | QC-05 = `None`、他は 4.0 |
 | NM-07 | 正常系 | — | 返す値には、生評価の QC 数に関係なく Config の全 QC が入る | Config-B、生評価は QC-01・QC-02 だけ（`"OK"`） | キーが QC-01〜QC-05 の5つ（QC-03〜QC-05 は `None`） |
 | NM-08 | 正常系 | — | 算出対象外の QC もスコアにする（算出対象かどうかは見ない） | Config-A、`product_id: "product_a"`、QC-04 = `"warning"` | QC-04 = 2.0 |
 | NM-09 | 異常系 | — | 出力形式が Config と違えば `FORMAT_MISMATCH` | Config-B、`output_format: "five_level"` | `ScoringError(FORMAT_MISMATCH, qc_id=None)`、`detail` = `出力形式が Config と一致しません（生評価: five_level, Config: ternary）` |
