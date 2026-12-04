@@ -273,7 +273,7 @@ def validate_scoring_config(raw: Mapping[str, Any]) -> ScoringConfig
 |---|---|
 | 役割 | 変換ステップ Config の中身を検証し、`ScoringConfig` にする |
 | 規則 | ・`config_version` が空でない<br/>・`judge_output_format` が `ternary` / `five_level` のどちらか<br/>・正規化マッピングのキーが形式と合う（三値: `OK` `warning` `critical`、五段階: `1`〜`5`）。キーは文字列にそろえる<br/>・マッピングの値が 0.0〜4.0 で、**小数第1位まで**（第2位以降があればエラー。D-22）<br/>・`defaults` で全 QC に算出対象フラグと重みがある。重みは正の数で **小数第1位まで**（D-22）<br/>・`products.<id>` の上書きに出てくる QC は `qc_ids` にあるものだけ。重みは正の数で小数第1位まで |
-| 追加の規則（D-24） | ・必須のキーが無ければエラー（`products` は無くてよい）<br/>・QC の一覧は `defaults.eligible` のキー。`defaults.weights`・上書きにそれ以外の QC があればエラー<br/>・数値は整数も受け付けて float にする（`4` → 4.0）。`true` / `false` は数として受け付けない<br/>・算出対象フラグは `true` / `false` だけ<br/>・`judge_output_format` が不明なら、正規化マッピングのキーは確かめない（照らし合わせる形式が決まらないため。D-25 U1）<br/>・1つの値が複数の規則に反しても `problems` には1件だけ入れる。数か → 範囲 → 小数の桁数 の順に確かめ、最初に反した規則を記録する（D-25 U2）<br/>・既定値、または上書きを重ねた結果、算出対象の QC が1つも無いプロダクトがあればエラー（`score_one` の `NO_ELIGIBLE_QC` も念のため残す） |
+| 追加の規則（D-24） | ・必須のキーが無ければエラー（`products` は無くてよい）<br/>・QC の一覧は `defaults.eligible` のキー。`defaults.weights`・上書きにそれ以外の QC があればエラー<br/>・数値は整数も受け付けて float にする（`4` → 4.0）。`true` / `false` と、YAML で float になる有限でない数（`.nan`・`.inf`・`-.inf`）は数として受け付けない（D-47）<br/>・算出対象フラグは `true` / `false` だけ<br/>・`judge_output_format` が不明なら、正規化マッピングのキーは確かめない（照らし合わせる形式が決まらないため。D-25 U1）<br/>・1つの値が複数の規則に反しても `problems` には1件だけ入れる。数か → 範囲 → 小数の桁数 の順に確かめ、最初に反した規則を記録する（D-25 U2）<br/>・既定値、または上書きを重ねた結果、算出対象の QC が1つも無いプロダクトがあればエラー（`score_one` の `NO_ELIGIBLE_QC` も念のため残す） |
 | エラー | 規則に1つでも反したら `ConfigError`。反したものを全部 `problems` に入れてから投げる（文言は 3-15） |
 
 ### `validate_detection_config`
@@ -285,7 +285,7 @@ def validate_detection_config(raw: Mapping[str, Any]) -> DetectionConfig
 | | |
 |---|---|
 | 役割 | 異常検知 Config を検証し、`DetectionConfig` にする |
-| 規則 | ・`floor` が 0.0〜4.0<br/>・`gradual_threshold` / `sudden_threshold` / `degrade_threshold` が 0 以下<br/>・`hard_gate_rate_threshold` が 0〜1<br/>・閾値はすべて **小数第2位まで**（D-24）<br/>・日数・年数はすべて 1 以上の整数<br/>・`timezone` は `Asia/Tokyo` だけ（基準日の計算が JST 固定のため）<br/>・必須のキーが無ければエラー<br/>・数値の受け付け方は変換ステップ Config と同じ: 閾値は整数も受け付けて float にし（`3` → 3.0）、`true` / `false` は数として受け付けない（日数・年数でも）。1つの値には1件だけ、数か → 範囲 → 小数の桁数（日数・年数は整数か） の順で確かめる（D-25 U2・U3） |
+| 規則 | ・`floor` が 0.0〜4.0<br/>・`gradual_threshold` / `sudden_threshold` / `degrade_threshold` が 0 以下<br/>・`hard_gate_rate_threshold` が 0〜1<br/>・閾値はすべて **小数第2位まで**（D-24）<br/>・日数・年数はすべて 1 以上の整数<br/>・`timezone` は `Asia/Tokyo` だけ（基準日の計算が JST 固定のため）<br/>・必須のキーが無ければエラー<br/>・数値の受け付け方は変換ステップ Config と同じ: 閾値は整数も受け付けて float にし（`3` → 3.0）、`true` / `false` と、YAML で float になる有限でない数（`.nan`・`.inf`・`-.inf`）は数として受け付けない（日数・年数でも。D-47）。1つの値には1件だけ、数か → 範囲 → 小数の桁数（日数・年数は整数か） の順で確かめる（D-25 U2・U3） |
 | エラー | `ConfigError` |
 
 ---
@@ -1136,7 +1136,7 @@ class ConfigError(Exception):
 | `config_version` が空 | `空にはできません` |
 | 形式が不明 | `ternary か five_level を指定してください（値: {値}）`。このときマッピングのキーは確かめない（U1） |
 | マッピングのキーが形式と合わない | `{形式} のラベルと一致しません（足りない: {ラベル}, 余分: {ラベル}）`（無い側は `なし`） |
-| 数でない（`true` / `false` を含む） | `数を指定してください（値: {値}）` |
+| 数でない（`true` / `false`、`.nan`・`.inf`・`-.inf` を含む: D-47） | `数を指定してください（値: {値}）` |
 | マッピング値が範囲外 | `0.0〜4.0 で指定してください（値: {値}）` |
 | 小数第1位を超える（マッピング値・重み） | `小数第1位までで指定してください（値: {値}）` |
 | 重みが 0 以下 | `正の数を指定してください（値: {値}）` |
@@ -1148,7 +1148,7 @@ class ConfigError(Exception):
 
 | 規則（異常検知 Config） | `reason` の文言 |
 |---|---|
-| 数でない（`true` / `false` を含む。日数・年数でも） | `数を指定してください（値: {値}）` |
+| 数でない（`true` / `false`、`.nan`・`.inf`・`-.inf` を含む。日数・年数でも: D-47） | `数を指定してください（値: {値}）` |
 | `floor` が範囲外 | `0.0〜4.0 で指定してください（値: {値}）` |
 | 差の閾値が正 | `0 以下で指定してください（値: {値}）` |
 | 率の閾値が範囲外 | `0〜1 で指定してください（値: {値}）` |
