@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS evaluations (
     adjusted_score        REAL NOT NULL CHECK (adjusted_score BETWEEN 0.0 AND 4.0),
     flat_score            REAL NOT NULL CHECK (flat_score BETWEEN 0.0 AND 4.0),
     hard_gate_triggered   INTEGER NOT NULL CHECK (hard_gate_triggered IN (0, 1)),
+    adjusted_score_unclamped  REAL,              -- 0.0 の下限で止める前の値（負もある）。即0点なら NULL
+    flat_score_unclamped      REAL,              -- 同上（重みを全部 1.0 にしたもの）
     qc_raw_labels         TEXT NOT NULL CHECK (json_valid(qc_raw_labels)),
     qc_scores             TEXT NOT NULL CHECK (json_valid(qc_scores)),
     qc_reasons            TEXT NOT NULL CHECK (json_valid(qc_reasons)),

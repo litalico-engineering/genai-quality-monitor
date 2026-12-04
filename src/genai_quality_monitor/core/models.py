@@ -46,6 +46,10 @@ class EvaluationRecord:
     adjusted_score: float
     flat_score: float
     hard_gate_triggered: bool
+    # 0.0 の下限で止める前の値（ScoreResult から写す。負もある）。即0点なら None。
+    # 渡し忘れに気づけるよう既定値は付けない。
+    adjusted_score_unclamped: float | None
+    flat_score_unclamped: float | None
     qc_raw_labels: Mapping[str, Any]
     qc_scores: Mapping[str, float]
     qc_reasons: Mapping[str, str | None]

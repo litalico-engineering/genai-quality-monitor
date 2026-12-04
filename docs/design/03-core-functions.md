@@ -119,7 +119,7 @@ flowchart LR
 
 ## 3-3. 新しく足すデータ型
 
-既存の型（`RawJudgeResult`・`EvaluationRecord`・`EvaluationWithFeedback`・`BenchmarkPoolEntry`・`BenchmarkRunResult`・`Alert`・`Report` など）は `core/models.py` にある。ここでは、純粋関数のために新しく足す型だけを並べる。既存の型には次のフィールドを足す: `BenchmarkRunResult` に `product_id`（F6）・`base_flat_score`・`new_flat_score`（フラットスコアの基準と新しい値。名前は `base_adjusted_score` / `new_adjusted_score`・`BenchmarkPoolEntry.base_flat_score` にそろえる。D-30・D-51）。
+既存の型（`RawJudgeResult`・`EvaluationRecord`・`EvaluationWithFeedback`・`BenchmarkPoolEntry`・`BenchmarkRunResult`・`Alert`・`Report` など）は `core/models.py` にある。ここでは、純粋関数のために新しく足す型だけを並べる。既存の型には次のフィールドを足す: `BenchmarkRunResult` に `product_id`（F6）・`base_flat_score`・`new_flat_score`（フラットスコアの基準と新しい値。名前は `base_adjusted_score` / `new_adjusted_score`・`BenchmarkPoolEntry.base_flat_score` にそろえる。D-30・D-51）、`EvaluationRecord` に `adjusted_score_unclamped`・`flat_score_unclamped`（0.0 の下限で止める前の値。`ScoreResult` から写し、即0点なら `None`。キャリブレーションの「止める前の値」の出どころ。既定値は付けない）。
 
 ```mermaid
 classDiagram
