@@ -986,7 +986,7 @@ def benchmark(kind, pool, evaluations, contents, judge, new_scoring: ScoringConf
 ```mermaid
 flowchart LR
     m["🟢 main purge"] --> c["🟠 purge_cutoffs(今日, DetectionConfig)"]
-    c --> d1["1年前の同じ日付<br/>（閏年を考える）"] --> r1{{"Evaluation・Feedback・Alert<br/>Repository.purge_before"}}
+    c --> d1["1年前の同じ日付<br/>（閏年を考える）"] --> r1{{"Evaluation・Feedback・Alert<br/>Repository・IngestLedger<br/>.purge_before"}}
     c --> d2["90日前"] --> r2{{"BenchmarkRepository.purge_before"}}
     classDef co fill:#ffedd5,stroke:#ea580c,color:#1f2937
     classDef po fill:#dbeafe,stroke:#2563eb,color:#1f2937
