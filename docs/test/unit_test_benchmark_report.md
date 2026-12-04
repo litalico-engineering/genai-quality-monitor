@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
 **関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
-この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全110件）。
+この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全112件）。
 
 ---
 
@@ -49,7 +49,7 @@ flowchart LR
 ```mermaid
 flowchart TB
     inp["DailyReportInput"] --> c["① criteria<br/>基準①〜④"]
-    inp --> t["② daily_trend<br/>直近14日・古い順<br/>その日のアラートを並べる"]
+    inp --> t["② daily_trend<br/>直近14日・古い順<br/>その日のアラートを並べる<br/>Config の版・版の境目"]
     inp --> d["③ thumbs_down<br/>build_thumbs_down_rows の結果<br/>同じ人間評価が付いた行数"]
     inp --> b["④ benchmark_runs<br/>summarize_runs（直近90日）<br/>judge_change の行の「注記」列に注記"]
     c & t & d & b --> rep["Report.tables（この順）"]
@@ -258,6 +258,8 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | RE-15 | 異常系 | RE-14 | 入力の `product_id` と検知結果の `product_id` が違っても同じ誤り（文言は「集計」のまま） | `inp.product_id="product_a"`、`aggregate.product_id="product_a"`、`detection.product_id="product_c"` | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_c"`、文言 `product_id が一致しません（レポート: product_a, 集計: product_c）` |
 | RE-16 | 異常系 | RE-14 | 集計と検知結果の両方が違えば、集計の値を報告する（集計を先に確かめる: D-25 R2） | `inp.product_id="product_a"`、`aggregate.product_id="product_b"`、`detection.product_id="product_c"` | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_b"`、文言 `product_id が一致しません（レポート: product_a, 集計: product_b）` |
 | RE-17 | 正常系 | RE-08 | `thumbs_down` の各行に、同じ人間評価が付いた行数が入る（D-37） | thumbs_down 2行（どちらも `shared_feedback_rows=2`） | 2行とも、同じ人間評価が付いた行数 = 2 |
+| RE-18 | 正常系 | RE-19 | `daily_trend` の Config の版は `DayStats.config_versions` を「、」でつなぐ（D-38 R8） | 集計の `days` のうち 11/24 の `config_versions=("v1", "v2")` | 11/24 の行の Config の版 = `v1、v2` |
+| RE-19 | 正常系 | RE-18 | 前の日と版が変わった日に「版の境目」と書く（D-38 R8） | 11/13〜11/23 が `("v1",)`、11/24〜11/26 が `("v2",)` | 11/24 の行にだけ「版の境目」。先頭の 11/13 と他の行には無い |
 
 ### 5-7. `purge_cutoffs`
 
@@ -318,3 +320,11 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | # | 旧・未決 | 決めた形 | 理由 | ケース |
 |---|---|---|---|---|
 | DoD-6-a-2 | 90日を過ぎたテストセットを、どの日付の列で数えるか | `target_date_jst`（評価の基準日）で数える。`target_date_jst < benchmark_pool` を消す | 回帰の件を選ぶ `sample_pool(since=基準日 − 89日)` も基準日で絞っているので、同じ列で数えれば「消える件」と「回帰に使えない件」が一致する。`stored_at_utc` で数えると、取り込みが遅れた件ほど長く残り、回帰の対象期間とずれる | PC-07（基準日の値）。消す・残すの境界はアダプタのテスト |
+
+### 設計で決まっていない点（#2 のレビュー後の決定を反映するときに見つかったもの）
+
+| # | 決まっていないこと | いまの扱い |
+|---|---|---|
+| O1 | 「版の境目」を先頭の行（表の中に前の日が無い）に書くか。0件の日（`config_versions=()`）を挟んだとき、前後で版が違えば「変わった」とみなすか | RE-19 は「先頭には書かない」として作った。0件の日を挟むケースは決まるまで置かない |
+| O2 | 「版の境目」の文言や、D-40 の「平均差分（調整後・判定に使う）」「フラットの平均差分（参考）」のような列見出しを確かめるか（Q2 では列見出しを確かめないとした） | 「版の境目」は 3-11 で決まった文言なので、注記と同じく確かめる。列見出しは Q2 のまま確かめない |
+| O3 | `BenchmarkRunResult` に足すフラットの基準・新スコアの名前と、`product_id`（F6）を entry と scored のどちらから取るか、食い違ったら誤りにするか | CB-11 は `flat_diff` だけを確かめる。`product_id` の取り方のケースは決まるまで置かない |

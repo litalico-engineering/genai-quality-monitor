@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-7 日次集計](../design/03-core-functions.md#3-7-日次集計coreaggregationpy)、[3-8 劣化検知](../design/03-core-functions.md#3-8-劣化検知coredetectionpy)、[3-2 共通の約束（P6・P7・P8）](../design/03-core-functions.md#3-2-全関数に共通する約束)
 **関連**: [設計検討メモ D-1・D-2・D-3・D-5・D-8・D-14・D-20・D-24・D-32・D-38・D-39](../design/design-notes.md)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)
 
-この文書は、日次集計（`core/aggregation.py`）と劣化検知（`core/detection.py`）の単体テストケースを並べたもの（全56件: `discover_products` 2・`daily_stats` 12・`window_stats` 4・`aggregate_daily` 12・検知 24）。
+この文書は、日次集計（`core/aggregation.py`）と劣化検知（`core/detection.py`）の単体テストケースを並べたもの（全58件: `discover_products` 2・`daily_stats` 12・`window_stats` 4・`aggregate_daily` 12・検知 24）。
 
 ---
 
@@ -12,7 +12,7 @@
 | 関数 | 処理の目的 | 入力 | 出力 |
 |---|---|---|---|
 | `discover_products` | データに含まれるプロダクトを重複なく返す | `records: Sequence[EvaluationWithFeedback]` | `tuple[str, ...]`（昇順） |
-| `daily_stats` | 1日分を数える | `records`、`day: date` | `DayStats`（件数・合計・即0点件数・QCごとの合計と件数・人間評価の件数。日次スコア・即0点率・人間bad率・QC平均は件数0なら `None`） |
+| `daily_stats` | 1日分を数える | `records`、`day: date` | `DayStats`（件数・合計・即0点件数・QCごとの合計と件数・人間評価の件数・その日の `config_version` の一覧（重複を除いた昇順。R8）。日次スコア・即0点率・人間bad率・QC平均は件数0なら `None`） |
 | `window_stats` | 期間（両端を含む）の合計と件数から移動平均を出す | `days: Sequence[DayStats]`、`start: date`、`end: date` | `WindowStats`（`average` は件数0なら `None`） |
 | `aggregate_daily` | [A][B][C][D] と直近 `2 × window_days` 日の日別集計を作る | `records`（1プロダクト分）、`base_date: date`、`window_days: int` | `DailyAggregate` |
 | `check_below_floor` ① ／ `check_gradual_decline` ② ／ `check_sudden_drop` ③ ／ `check_hard_gate_spike` ④ | 基準1つを判定する | `agg: DailyAggregate`、`cfg: DetectionConfig` | `CriterionResult`（`FIRED` / `NOT_FIRED` / `SKIPPED`、値、閾値） |
@@ -85,7 +85,7 @@ flowchart LR
 | プロダクト | `p1`（混在のケースだけ `p2` も使う） |
 | 基準日 | 2026-11-26、`window_days = 7` |
 | 異常検知 Config | 既定値（`floor` 3.2、`gradual_threshold` −0.3、`sudden_threshold` −0.3、`hard_gate_rate_threshold` 0.03） |
-| `ev(day, score, hard_gate=False, qc=..., eligible=..., feedbacks=())` | `p1` の評価1件（`EvaluationWithFeedback`）を作る。`qc` を省くと全 QC 4.0・算出対象 |
+| `ev(day, score, hard_gate=False, qc=..., eligible=..., feedbacks=(), config_version="v1")` | `p1` の評価1件（`EvaluationWithFeedback`）を作る。`qc` を省くと全 QC 4.0・算出対象 |
 | `evs(day, [s1, s2, ...])` | `day` に、調整後スコアが `s1, s2, ...` の評価を1件ずつ作る |
 | `fb(key, day, rating, comment=None)` | 人間評価1件（`idempotency_key = key`、日付 = `day`） |
 | `agg(a=(件数, 合計, 即0点件数), b=(件数, 合計), c=..., d=...)` | 検知のケース用に `DailyAggregate` を直接作る |
@@ -125,6 +125,8 @@ flowchart LR
 | DS-10 | 正常系 | — | 人間bad率 = thumbs_down ÷（thumbs_up + thumbs_down）（D-8） | 11/26 の人間評価: down 1、up 3 | 人間bad率 0.25 |
 | DS-11 | 境界値 | — | 人間評価が0件なら人間bad率は `None` | 11/26 に評価 4.0 が1件、人間評価なし | 人間評価の件数 0、人間bad率 None |
 | DS-12 | 異常系 | — | 1プロダクト分でないデータは受け付けない（P8） | 11/26 に `p1` と `p2` の評価が1件ずつ | `CoreInputError`: code = `MIXED_PRODUCTS`、expected = None、actual = ("p1", "p2")、文言 = `1プロダクト分のデータに複数の product_id が含まれています（p1, p2）` |
+| DS-13 | 正常系 | DS-14 | その日の評価の `config_version` を、重複を除いて昇順に並べる（D-38 R8） | 11/26 に3件（版 "v2"・"v1"・"v2"） | `config_versions=("v1", "v2")` |
+| DS-14 | 境界値 | DS-13 | 評価が0件の日は空 | 11/25 に "v1" の評価が1件だけ（day = 11/26） | `config_versions=()` |
 
 ### 5-3. `window_stats`
 
