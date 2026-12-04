@@ -1,7 +1,8 @@
 """コアの単体テストで共通に使う前提（フィクスチャ）。
 
 docs/test/unit_test_conversion_config.md 3章「共通の前提」の YAML-S・YAML-S5・YAML-D・
-ScoringConfig-S・Config-A/B/B5/K・Raw-B。
+ScoringConfig-S・Config-A/B/B5/K/N・Raw-B と、
+unit_test_scoring.md・unit_test_penalty_flat.md の「既定」（全 QC 算出対象・重み 1.0・スコア 4.0）と Config T・F。
 前提は値で定義する。ScoringConfig-S・Config-A/B/B5 が YAML-S・YAML-S5 を検証・合成した結果と
 同じであることは test_conversion.py の CF-01〜CF-03 で確かめる。
 生評価で「値が null」の QC は、今のパーサーと同じく QcJudgement(label=None) で表す。
@@ -26,6 +27,24 @@ TERNARY = {"OK": 4.0, "warning": 2.0, "critical": 0.0}
 FIVE_LEVEL = {"5": 4.0, "4": 3.0, "3": 2.0, "2": 1.0, "1": 0.0}
 EVALUATED_AT = datetime(2026, 11, 26, 3, 0, tzinfo=timezone.utc)
 TRACE_ID = "t-001"
+
+
+# --- QC ごとの値（compute_total_score などの入力）-----------------------------
+
+
+def scores(changes: Mapping[str, float] | None = None) -> dict[str, float]:
+    """書いていない QC はすべて 4.0。"""
+    return {qc: 4.0 for qc in QC_IDS} | dict(changes or {})
+
+
+def eligible(ineligible: tuple[str, ...] = ()) -> dict[str, bool]:
+    """全 QC 算出対象。渡した QC だけ算出対象外にする。"""
+    return {qc: qc not in ineligible for qc in QC_IDS}
+
+
+def weights(changes: Mapping[str, float] | None = None) -> dict[str, float]:
+    """全 QC 重み 1.0。渡した QC だけ変える。"""
+    return {qc: 1.0 for qc in QC_IDS} | dict(changes or {})
 
 
 # --- YAML の中身（cli が読み込んだ後の dict）-----------------------------------
@@ -118,7 +137,12 @@ def scoring_config_s(product_overrides: Mapping[str, QcOverride] | None = None) 
 CONFIG_B = product_config()
 CONFIG_A = product_config("product_a", eligible={"QC-04": False}, weights={"QC-03": 2.0})
 CONFIG_B5 = product_config(judge_output_format="five_level", normalization=FIVE_LEVEL)
+
+# 以下はテスト要件が「直接作る」と決めているもの。
+CONFIG_T = product_config()  # unit_test_scoring.md の Config T（三値）
+CONFIG_F = product_config(judge_output_format="five_level", normalization=FIVE_LEVEL)  # Config F（五段階）
 CONFIG_K = product_config(qc_ids=("QC-10", "QC-2"))
+CONFIG_N = product_config("product_c", eligible={qc: False for qc in QC_IDS})
 
 
 # --- 生評価 ------------------------------------------------------------------
@@ -176,4 +200,13 @@ def unknown_label(qc_id: str, label: str, config_format: str) -> ScoringError:
         ScoringErrorKind.UNKNOWN_LABEL,
         qc_id,
         f"{qc_id} のラベル「{label}」は正規化マッピングにありません（形式: {config_format}）",
+    )
+
+
+def missing_qc(qc_id: str) -> ScoringError:
+    return scoring_error(
+        ScoringErrorKind.MISSING_QC,
+        qc_id,
+        f"{qc_id} は算出対象ですが、生評価にありません（Judge の出力が欠けていないか、"
+        "プロダクトの上書きで算出対象外にし忘れていないかを確認してください）",
     )
