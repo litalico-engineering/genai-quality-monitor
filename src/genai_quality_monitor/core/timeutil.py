@@ -23,7 +23,7 @@ def to_utc_iso(dt: datetime) -> str:
 
 
 def target_date_jst(dt: datetime) -> date:
-    """基準日判定用の JST 日付。"""
+    """基準日判定用の JST 日付。タイムゾーンの無い日時は ValueError（文言は 3-15: D-25 R1）。"""
     if dt.tzinfo is None:
-        raise ValueError("naive datetime は扱いません")
+        raise ValueError(f"日時にタイムゾーンがありません（値: {dt!r}）")
     return dt.astimezone(JST).date()
