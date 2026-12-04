@@ -1,0 +1,184 @@
+"""レポート生成（設計 3-11）。中身だけを組み立て、形式（Markdown・CSV）は ReportWriter が決める。
+
+セルの値は加工せずに入れる（日付・日時・数・真偽はそのままの型）。書式は ReportWriter の仕事。
+固定の文言は、benchmark_runs の2つの列見出し（D-50）・注記・「版の境目」・判定の言葉だけ。
+ほかの列見出しは見せ方なので固定しない。
+"""
+
+from __future__ import annotations
+
+from typing import Any, Sequence
+
+from .benchmark import summarize_runs
+from .errors import CoreInputError, CoreInputErrorCode
+from .models import (
+    Alert,
+    AlertKind,
+    BenchmarkKind,
+    BenchmarkSummary,
+    CriterionResult,
+    CriterionStatus,
+    DailyReportInput,
+    DayStats,
+    Report,
+    ReportTable,
+    ThumbsDownRow,
+)
+
+DECIDING_HEADER = "平均差分（調整後・判定に使う）"
+REFERENCE_HEADER = "フラットの平均差分（参考）"
+JUDGE_CHANGE_NOTE = "架空の Judge による経路確認で、値に意味はない"
+VERSION_BOUNDARY = "版の境目"
+
+_SEPARATOR = "、"
+_CRITERION_ORDER = tuple(AlertKind)  # ①〜④ の順
+_CRITERION_LABELS = {
+    AlertKind.BELOW_FLOOR: "① below_floor",
+    AlertKind.GRADUAL_DECLINE: "② gradual_decline",
+    AlertKind.SUDDEN_DROP: "③ sudden_drop",
+    AlertKind.HARD_GATE_SPIKE: "④ hard_gate_spike",
+}
+_JUDGEMENTS = {
+    CriterionStatus.FIRED: "発火",
+    CriterionStatus.NOT_FIRED: "発火しない",
+    CriterionStatus.SKIPPED: "スキップ",
+}
+
+
+def build_daily_report(inp: DailyReportInput) -> Report:
+    """1プロダクト・1日分のレポートの中身を組み立てる。"""
+    _ensure_same_product(inp)
+    agg = inp.aggregate
+    fired = sum(1 for c in inp.detection.criteria if c.status is CriterionStatus.FIRED)
+    summaries = summarize_runs(inp.benchmark_results, inp.detection_config.degrade_threshold)
+    return Report(
+        title=f"品質レポート {inp.product_id} {inp.base_date.isoformat()}",
+        target_date=inp.base_date,
+        summary=(
+            f"発火した基準: {fired} / {len(inp.detection.criteria)}",
+            f"[A] の評価件数: {agg.a.eval_count}",
+            f"[A] の人間評価の件数: {agg.a.feedback_count}",
+        ),
+        alerts=inp.detection.alerts,
+        tables=(
+            _criteria_table(inp.detection.criteria),
+            _daily_trend_table(agg.days, inp.alert_history),
+            _thumbs_down_table(inp.thumbs_down_rows),
+            _benchmark_runs_table(summaries),
+        ),
+        product_id=inp.product_id,
+    )
+
+
+def _ensure_same_product(inp: DailyReportInput) -> None:
+    """集計を先に確かめる。文言は検知結果が違うときも「集計」のまま（D-25 R2）。"""
+    for actual in (inp.aggregate.product_id, inp.detection.product_id):
+        if actual != inp.product_id:
+            raise CoreInputError(
+                CoreInputErrorCode.PRODUCT_MISMATCH,
+                expected=inp.product_id,
+                actual=actual,
+                message=f"product_id が一致しません（レポート: {inp.product_id}, 集計: {actual}）",
+            )
+
+
+def _criteria_table(criteria: Sequence[CriterionResult]) -> ReportTable:
+    columns = ("基準", "判定", "値", "閾値")
+    rows = tuple(
+        {
+            "基準": _CRITERION_LABELS[c.kind],
+            "判定": _JUDGEMENTS[c.status],
+            "値": c.value,
+            "閾値": c.threshold,
+        }
+        for c in sorted(criteria, key=lambda c: _CRITERION_ORDER.index(c.kind))
+    )
+    return ReportTable(name="criteria", title="劣化検知の基準", columns=columns, rows=rows)
+
+
+def _daily_trend_table(days: Sequence[DayStats], history: Sequence[Alert]) -> ReportTable:
+    qc_ids = sorted({qc_id for day in days for qc_id in day.qc_count})
+    qc_columns = {qc_id: f"{qc_id} の平均" for qc_id in qc_ids}
+    columns = (
+        "日付", "日次スコア", "有効件数", "即0点率", "人間bad率", "人間評価の件数",
+        *qc_columns.values(),
+        "Config の版", "版の変化", "アラート",
+    )
+
+    rows = []
+    previous_versions: tuple[str, ...] | None = None  # 評価のある直近の前の日の版
+    for day in days:
+        boundary = bool(day.config_versions) and previous_versions is not None and day.config_versions != previous_versions
+        if day.config_versions:  # 0件の日は飛ばす（D-49）
+            previous_versions = day.config_versions
+        row: dict[str, Any] = {
+            "日付": day.date,
+            "日次スコア": day.daily_score,
+            "有効件数": day.eval_count,
+            "即0点率": day.hard_gate_rate,
+            "人間bad率": day.human_bad_rate,
+            "人間評価の件数": day.feedback_count,
+        }
+        for qc_id, column in qc_columns.items():
+            row[column] = day.qc_average(qc_id)
+        row["Config の版"] = _SEPARATOR.join(day.config_versions)
+        row["版の変化"] = VERSION_BOUNDARY if boundary else ""
+        row["アラート"] = _alerts_on(day, history)
+        rows.append(row)
+    return ReportTable(name="daily_trend", title="日別の推移（直近14日）", columns=columns, rows=tuple(rows))
+
+
+def _alerts_on(day: DayStats, history: Sequence[Alert]) -> str:
+    """その日に発火したアラートを、履歴の並びに関係なく①〜④の順でつなぐ（D-25 R3）。"""
+    kinds = {a.kind for a in history if a.target_date == day.date}
+    return _SEPARATOR.join(k.value for k in _CRITERION_ORDER if k in kinds)
+
+
+def _thumbs_down_table(td_rows: Sequence[ThumbsDownRow]) -> ReportTable:
+    qc_ids = sorted({qc_id for r in td_rows for qc_id in (*r.qc_scores, *r.qc_reasons)})
+    qc_columns = [(qc_id, f"{qc_id} のスコア", f"{qc_id} の判定理由") for qc_id in qc_ids]
+    columns = (
+        "日付", "trace_id", "調整後スコア", "止める前の値", "即0点",
+        *(c for _, score, reason in qc_columns for c in (score, reason)),
+        "コメント", "同じ人間評価が付いた行数",
+    )
+    rows = []
+    for r in td_rows:
+        row: dict[str, Any] = {
+            "日付": r.target_date,
+            "trace_id": r.trace_id,
+            "調整後スコア": r.adjusted_score,
+            "止める前の値": r.adjusted_score_unclamped,
+            "即0点": r.hard_gate_triggered,
+        }
+        for qc_id, score, reason in qc_columns:
+            row[score] = r.qc_scores.get(qc_id)
+            row[reason] = r.qc_reasons.get(qc_id)
+        row["コメント"] = " / ".join(r.comments)
+        row["同じ人間評価が付いた行数"] = r.shared_feedback_rows
+        rows.append(row)
+    return ReportTable(name="thumbs_down", title="thumbs_down が付いた評価", columns=columns, rows=tuple(rows))
+
+
+def _benchmark_runs_table(summaries: Sequence[BenchmarkSummary]) -> ReportTable:
+    columns = (
+        "実行日時", "run_id", "種類", "版", "件数",
+        DECIDING_HEADER, REFERENCE_HEADER,
+        "デグレ件数", "デグレか", "注記",
+    )
+    rows = tuple(
+        {
+            "実行日時": s.executed_at_utc,
+            "run_id": s.run_id,
+            "種類": s.kind.value,
+            "版": f"{_SEPARATOR.join(s.base_config_versions)} → {s.new_config_version}",
+            "件数": s.count,
+            DECIDING_HEADER: s.mean_diff,
+            REFERENCE_HEADER: s.mean_flat_diff,
+            "デグレ件数": s.degraded_count,
+            "デグレか": s.run_degraded,
+            "注記": JUDGE_CHANGE_NOTE if s.kind is BenchmarkKind.JUDGE_CHANGE else "",
+        }
+        for s in summaries
+    )
+    return ReportTable(name="benchmark_runs", title="回帰の実行（直近90日）", columns=columns, rows=rows)
