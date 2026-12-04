@@ -59,7 +59,7 @@ flowchart TB
 
 | 対象 | 基準日 |
 |---|---|
-| `evaluations` / `feedbacks` / `alerts` | カレンダーで `retention_years`（1）年前の同じ日付。2/29 の1年前は 2/28 |
+| `evaluations` / `feedbacks` / `alerts`（`alert_runs` も `alerts` の日付で消す: D-44） | カレンダーで `retention_years`（1）年前の同じ日付。2/29 の1年前は 2/28 |
 | `benchmark_pool` | `today − pool_retention_days`（90日。日数で数える） |
 
 * テストセットの90日は、`BenchmarkPoolEntry.target_date_jst`（評価の基準日）で数える（DoD-6-a-2・D-46。下の「決めたこと（D-46）」）。`BenchmarkRepository.purge_before(benchmark_pool)` は `target_date_jst < benchmark_pool` の件を消す。today = 2026-11-27 なら、基準日 2026-08-28 の件は消え、2026-08-29 の件は残る。
@@ -95,6 +95,7 @@ flowchart TB
 * 1件スコア化（`score_one`）そのもの → [unit_test_scoring.md](unit_test_scoring.md)
 * 日次集計・劣化検知の値（`DailyAggregate`・`DetectionResult` の中身）→ 集計・検知のテスト要件。ここではレポートに **並ぶこと** だけを見る
 * 回帰結果を期間・プロダクトで読むこと（F6）→ リポジトリ（アダプタ）のテスト
+* （基準日, プロダクト）ごとに最新の実行のアラートを選ぶこと（D-36・D-44）→ `AlertRepository` のテスト。`build_daily_report` は渡された `alert_history` をそのまま並べる
 * `ReportWriter` が Markdown・CSV にする形 → アダプタのテスト
 
 ---
@@ -331,3 +332,4 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | O1 | 「版の境目」を先頭の行（表の中に前の日が無い）に書くか。0件の日（`config_versions=()`）を挟んだとき、前後で版が違えば「変わった」とみなすか | RE-19 は「先頭には書かない」として作った。0件の日を挟むケースは決まるまで置かない |
 | O2 | 「版の境目」の文言や、D-40 の「平均差分（調整後・判定に使う）」「フラットの平均差分（参考）」のような列見出しを確かめるか（Q2 では列見出しを確かめないとした） | 「版の境目」は 3-11 で決まった文言なので、注記と同じく確かめる。列見出しは Q2 のまま確かめない |
 | O3 | `BenchmarkRunResult` に足すフラットの基準・新スコアの名前と、`product_id`（F6）を entry と scored のどちらから取るか、食い違ったら誤りにするか | CB-11 は `flat_diff` だけを確かめる。`product_id` の取り方のケースは決まるまで置かない |
+| O4 | F10 で purge の対象に足す `IngestLedger.purge_before` に、`PurgeCutoffs` のどの日付を渡すか（`PurgeCutoffs` は4つの日付だけを持つ） | 保持1年なので `evaluations` と同じ日付と読めるが、3章に書かれていないのでケースは置かない |
