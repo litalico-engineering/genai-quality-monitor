@@ -215,7 +215,7 @@ classDiagram
 | `ScoringError` | `kind: ScoringErrorKind`, `trace_id: str`, `qc_id: str \| None`, `detail: str` | 1件スコア化の失敗（D-10） |
 | `ScoreOutcome` | `ScoredJudgement \| ScoringError` | `score_one` の戻り値 |
 | `DetectionConfig` | `floor: float`(3.2), `gradual_threshold: float`(−0.3), `sudden_threshold: float`(−0.3), `hard_gate_rate_threshold: float`(0.03), `degrade_threshold: float`(−0.3), `window_days: int`(7), `benchmark_report_days: int`(90), `pool_retention_days: int`(90), `retention_years: int`(1), `timezone: str`(`Asia/Tokyo`) | 異常検知 Config ファイル1つ分 |
-| `DayStats` | `date`, `eval_count`, `score_sum`, `hard_gate_count`, `qc_score_sum: Mapping[str, float]`, `qc_count: Mapping[str, int]`, `feedback_count`, `thumbs_down_count`。計算で出すもの: `daily_score`, `hard_gate_rate`, `human_bad_rate`, `qc_average(qc_id)`（いずれも件数0なら `None`） | 1日分の集計 |
+| `DayStats` | `date`, `eval_count`, `score_sum`, `hard_gate_count`, `qc_score_sum: Mapping[str, float]`, `qc_count: Mapping[str, int]`, `feedback_count`, `thumbs_down_count`, `config_versions: tuple[str, ...]`（その日の評価の `config_version`。重複を除いた昇順。R8）。計算で出すもの: `daily_score`, `hard_gate_rate`, `human_bad_rate`, `qc_average(qc_id)`（いずれも件数0なら `None`） | 1日分の集計 |
 | `WindowStats` | `start: date`, `end: date`（両端を含む）, `eval_count`, `score_sum`。計算で出すもの: `average`（件数0なら `None`） | 期間分の集計（移動平均） |
 | `DailyAggregate` | `product_id`, `base_date`, `a: DayStats`, `b / c / d: WindowStats`, `days: tuple[DayStats, ...]`（直近14日・日付の古い順） | 日次単位集計の結果 |
 | `CriterionStatus` | `FIRED` / `NOT_FIRED` / `SKIPPED` | 基準1つの判定結果 |
@@ -469,7 +469,7 @@ def daily_stats(records: Sequence[EvaluationWithFeedback], day: date) -> DayStat
 | | |
 |---|---|
 | 役割 | 1日分（評価の `target_date_jst == day`）を数える |
-| 規則 | ・有効件数 = 保存されている評価の件数（スコア化エラーの件は保存されないので入らない）<br/>・`score_sum` は調整後スコアの合計<br/>・QCごとの合計・件数は、その QC が算出対象で、スコアが `None` でない評価だけで数える（即0点の評価も含める。どの軸が 0.0 だったかを見せるため）<br/>・人間評価は **人間評価の日付**（`FeedbackRecord.target_date_jst == day`）で数える。同じ `message_id` に評価が複数あると同じ人間評価が何度も出てくるので、`idempotency_key` で重複を除いてから数える<br/>・`human_bad_rate` = thumbs_down ÷（thumbs_up + thumbs_down）。0件なら `None`（D-8）<br/>・人間評価は、渡された評価に結合されたものだけを数える。読む期間より前の評価に、期間内に付いた人間評価は数えない（まれなので受け入れる: D-24）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8） |
+| 規則 | ・有効件数 = 保存されている評価の件数（スコア化エラーの件は保存されないので入らない）<br/>・`score_sum` は調整後スコアの合計<br/>・QCごとの合計・件数は、その QC が算出対象で、スコアが `None` でない評価だけで数える（即0点の評価も含める。どの軸が 0.0 だったかを見せるため）<br/>・人間評価は **人間評価の日付**（`FeedbackRecord.target_date_jst == day`）で数える。同じ `message_id` に評価が複数あると同じ人間評価が何度も出てくるので、`idempotency_key` で重複を除いてから数える<br/>・`human_bad_rate` = thumbs_down ÷（thumbs_up + thumbs_down）。0件なら `None`（D-8）<br/>・人間評価は、渡された評価に結合されたものだけを数える。読む期間より前の評価に、期間内に付いた人間評価は数えない（まれなので受け入れる: D-24）<br/>・`config_versions` は、その日の評価の `config_version` を重複を除いて昇順に並べる（評価が0件なら空。R8）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8） |
 
 ### `window_stats`
 
@@ -613,7 +613,7 @@ def build_daily_report(inp: DailyReportInput) -> Report
 | 表（`ReportTable.name`） | 行 | 列 | 原因の切り分けで使う場面 |
 |---|---|---|---|
 | `criteria` | 基準①〜④ | 基準・判定（発火 / 発火しない / スキップ）・値・閾値 | — |
-| `daily_trend` | 直近14日（古い順） | 日付・日次スコア・有効件数・即0点率・人間bad率・人間評価の件数・QCごとの平均スコア・その日に発火したアラート（`alert_history` から。`AlertKind` の値で書き、複数あれば①〜④の順に「、」でつなぐ。例: `below_floor、sudden_drop`: D-24・D-25 R3） | 「スコアと人間評価が一緒に動いているか」「アラート多発 × 人間評価は変化なし」 |
+| `daily_trend` | 直近14日（古い順） | 日付・日次スコア・有効件数・即0点率・人間bad率・人間評価の件数・QCごとの平均スコア・Config の版（`DayStats.config_versions` を「、」でつなぐ。前の日と版が変わった日には「版の境目」と書く。移動平均の窓が境目をまたぐと新旧のスコアが混ざり②③が誤発火しうるので、人が判断できるように出す。判定は止めない: R8・D-38）・その日に発火したアラート（`alert_history` から。`AlertKind` の値で書き、複数あれば①〜④の順に「、」でつなぐ。例: `below_floor、sudden_drop`: D-24・D-25 R3） | 「スコアと人間評価が一緒に動いているか」「アラート多発 × 人間評価は変化なし」 |
 | `thumbs_down` | `build_thumbs_down_rows` の結果 | 日付・trace_id・調整後スコア・止める前の値・即0点・QCごとのスコアと判定理由・コメント・**同じ人間評価が付いた行数**（1つの `message_id` に評価が複数あるとき、同じ 👎 が何行に並んでいるか。D-37） | 「スコア高い × 人間評価は低い」 |
 | `benchmark_runs` | `summarize_runs`（直近90日） | 実行日時・run_id・種類（kind）・基準の版 → 新しい版・件数・平均差分（調整後）・**フラットの平均差分**・デグレ件数・デグレか・注記 | 判定は調整後の差で行うので、列名で「平均差分（調整後・判定に使う）」「フラットの平均差分（参考）」と分かるようにする。フラットの平均差分は、フラットスコアに影響しないはずの変更（重みだけの変更など）で実際に 0 になっているかを確かめるために見せる（D-40）。`judge_change` の行の「注記」列に「架空の Judge による経路確認で、値に意味はない」と書く（D-17・D-24）。`config_change` の行の注記は空 |
 
