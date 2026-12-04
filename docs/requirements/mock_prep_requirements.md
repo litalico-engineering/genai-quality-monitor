@@ -51,7 +51,7 @@
 本番AWS環境への移行時に「中心の計算・判定ロジック」を書き換えずに済むよう、役割を以下の5段に分離して実装する（詳細は [docs/design/02-hexagonal-architecture.md](../design/02-hexagonal-architecture.md)）。
 
 * **Core（Domain/計算ロジック）**: 入出力手段を知らない純粋な関数・クラス。現在時刻も内部で取得せず、基準日（JSTの「昨日」）を引数で受け取る。
-* **Ports（Interfaces/窓口）**: Coreが外部と通信するための抽象クラス（`typing.Protocol` を基本とする）。
+* **Ports（Interfaces/窓口）**: main が外部とやりとりするための約束ごと（`typing.Protocol` を基本とする）。コアのデータ型だけを知り、Adapters が実装する。Core は Ports を import しない（Core が外部とやりとりすることは無い）。
 * **Adapters（モック実装）**: Portsをローカル技術（SQLite、ファイルI/O、標準出力）で実装したもの。
 * **main（`usecases/`）**: ポートとコアをつなぐユースケース。ポートだけを知り、アダプタは引数で受け取る。
 * **cli**: 組み立て役。アダプタを作り Config を読んで main を呼ぶ。
@@ -329,7 +329,7 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 
 ## 3. 完成の定義（前準備のDoD）
 
-* [ ] `core` が `ports` 以外の外部I/Oに依存しておらず、Portごとにモック実装が1つ以上存在する
+* [ ] `core` が何も import しておらず（`ports`・`adapters`・外部I/Oのどれにも依存しない。2章 R1）、Portごとにモック実装が1つ以上存在する
 * [ ] 正本スキーマ5種が配置され、ダミーデータの正常系が全件検証を通過し、`invalid/` が全件弾かれる
 * [ ] ダミーデータが前準備②の網羅シナリオ表をすべて満たしている
 * [ ] `src/genai_quality_monitor/adapters/mock/schema.sql` で2層のテーブルが作成でき、QC別データがJSONカラムで保持される
@@ -398,3 +398,4 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 修正 | `alert_runs` テーブルを足し、アラートが0件の実行も記録する。（基準日, プロダクト）ごとの最新の実行は `alert_runs` の実行日時で決める | `alerts` の PK に `kind` が入るため0件の実行が残らず、閾値を変えて再実行しアラートが消えたときに、前の実行が最新として表示されてしまうため（docs/design/design-notes.md 6-7 D-44。旧 U21） |
 | 修正 | v2 の Config は、正規化マッピングと重みの両方を変える | 片方だけでは、差分がちょうど −0.30 の件と −0.29 の件を同時に作れず、偽陽性・偽陰性の境界の件がそろわないため（docs/design/design-notes.md 6-7 D-45） |
 | 追加 | DoD-1-b・5-a・5-b・6-a-2 の期待値は、単体テストを設計するときに書くと明記する | 期待値表にも単体テストの方針にも書かれておらず、照合で「確かめる手段が無い」と出たため（docs/design/design-notes.md 6-7 D-46） |
+| 修正 | Ports の説明と前準備の DoD の1行目を、「Core はポートも含めて何も import しない」向きに直す | 「Core が外部と通信するための抽象クラス」「`core` が `ports` 以外の外部I/Oに依存しておらず」が、コアがポートを使うように読め、2章 R1 と逆だったため（docs/design/02-hexagonal-architecture.md R1、レビュー P13 の照合） |
