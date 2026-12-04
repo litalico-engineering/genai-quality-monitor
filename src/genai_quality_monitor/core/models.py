@@ -453,3 +453,33 @@ class BenchmarkSummary:
     mean_flat_diff: float | None
     degraded_count: int
     run_degraded: bool
+
+
+@dataclass(frozen=True)
+class ThumbsDownRow:
+    """thumbs_down の付いた評価1件。shared_feedback_rows は同じ人間評価が付いた行数（D-37）。"""
+
+    target_date: date
+    trace_id: str
+    message_id: str | None
+    adjusted_score: float
+    adjusted_score_unclamped: float | None
+    hard_gate_triggered: bool
+    qc_scores: Mapping[str, float | None]
+    qc_reasons: Mapping[str, str | None]
+    comments: tuple[str, ...]
+    shared_feedback_rows: int
+
+
+@dataclass(frozen=True)
+class DailyReportInput:
+    """レポート生成に渡すもの一式。"""
+
+    product_id: str
+    base_date: date
+    aggregate: DailyAggregate
+    detection: DetectionResult
+    alert_history: tuple[Alert, ...]
+    benchmark_results: tuple[BenchmarkRunResult, ...]
+    thumbs_down_rows: tuple[ThumbsDownRow, ...]
+    detection_config: DetectionConfig
