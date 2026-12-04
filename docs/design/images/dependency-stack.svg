@@ -52,14 +52,17 @@
     <line x1="760" y1="292" x2="702" y2="602" marker-end="url(#dep)"/>
     <line x1="390" y1="501" x2="410" y2="566" marker-end="url(#dep)"/>
     <line x1="95" y1="290" x2="190" y2="606" stroke-dasharray="6 4" marker-end="url(#dep)"/>
+    <path d="M 680,103 C 895,150 895,520 752,612" marker-end="url(#dep)"/>
   </g>
   <g font-size="12" fill="#111827" style="paint-order:stroke;stroke:#ffffff;stroke-width:4px;stroke-linejoin:round">
     <text x="292" y="190" text-anchor="end">作って渡す</text>
     <text x="608" y="190">呼ぶ</text>
     <text x="276" y="374" text-anchor="end">実装する</text>
     <text x="540" y="372">使う</text>
-    <text x="745" y="450">呼ぶ</text>
-    <text x="745" y="467">（値を渡して値を受け取る）</text>
+    <text x="722" y="450" text-anchor="end">呼ぶ</text>
+    <text x="722" y="467" text-anchor="end">（値を渡して値を受け取る）</text>
+    <text x="790" y="200" text-anchor="end">Config 検証・</text>
+    <text x="790" y="217" text-anchor="end">基準日の計算</text>
     <text x="408" y="538">データ型だけ使う</text>
     <text x="20" y="500">データ型と</text>
     <text x="20" y="517">一部の純粋関数</text>
