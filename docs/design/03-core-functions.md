@@ -804,12 +804,15 @@ def ingest(source, ledger, contents, evaluations, feedbacks, pool, scoring: Scor
             evaluations.save(record)                                   # [P]
             pool.save_pool_entry(BenchmarkPoolEntry(...))              # [P]
         ledger.mark_ingested(ev.idempotency_key, ev.event_type)       # [P] 保存の後（F3）
+    for pid in sorted(scoring.product_overrides.keys() - configs.keys()):  # データに出てこないプロダクトの上書き（K13・D-38）
+        summary.warnings.append(f"Config の上書きにあるプロダクト {pid} が、今回のデータにありません（打ち間違いではありませんか）")
     for fb in saved_feedbacks:                                        # 生評価を全部保存した後に見る（同じ実行で後から来た評価にも結合できるため）
         if not evaluations.exists_for_message(fb.product_id, fb.message_id):  # [P]（F11）
             summary.feedback_without_evaluation += 1                   # 集計・レポートには出ない件（D-34）
     return summary
 ```
 
+* Config の上書き（`products.<id>`）にあるのに、今回の生評価に1件も出てこないプロダクトは、main が警告としてまとめに出す（K13・D-38）。打ち間違い（`Product_A`）だと上書きが効かず既定値で動くので、それに気づくため。コアは純粋なままにし、検知は main で行う（D-14）。その日データが無いだけのプロダクトも警告される（止めはしない）。
 * 対応する評価が無い人間評価は `feedback_without_evaluation` として数え、取り込みのまとめに出す（D-34）。日次集計は評価に人間評価を結合するので、この件は集計・レポートに出ない。それが正しい挙動で、件数だけで気づけるようにする。数えるのは「この実行の終わりの時点で評価が無い件」で、後の実行で評価が届けば、その日からは集計に入る。
 
 `EvaluationRecord` と `BenchmarkPoolEntry` への詰め替えは、業務ルールの無い値の受け渡しなので main に書く（日付の計算だけ `target_date_jst` を呼ぶ）。
