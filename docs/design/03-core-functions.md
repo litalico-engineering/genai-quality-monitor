@@ -223,7 +223,7 @@ classDiagram
 | `DetectionResult` | `product_id`, `base_date`, `criteria: tuple[CriterionResult, ...]`（①〜④の順で必ず4つ）, `alerts: tuple[Alert, ...]` | 劣化検知の結果 |
 | `RunContext` | `run_id`, `kind: BenchmarkKind`, `executed_at_utc`, `new_config_version`, `new_judge_model_id`, `new_judge_prompt_version` | 回帰の実行1回分の情報（main が決める） |
 | `BenchmarkSummary` | `run_id`, `product_id`, `kind`, `executed_at_utc`, `base_config_versions: tuple[str, ...]`, `new_config_version`, `count`, `mean_diff: float \| None`, `mean_flat_diff: float \| None`, `degraded_count`, `run_degraded: bool` | 実行1回分のまとめ（`mean_flat_diff` は判定に使わず、レポートで見せるだけ: D-40） |
-| `ThumbsDownRow` | `target_date`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]` | thumbs_down の付いた評価1件 |
+| `ThumbsDownRow` | `target_date`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]`, `shared_feedback_rows: int`（同じ人間評価が付いた行数。D-37） | thumbs_down の付いた評価1件 |
 | `DailyReportInput` | `product_id`, `base_date`, `aggregate`, `detection`, `alert_history: tuple[Alert, ...]`, `benchmark_results: tuple[BenchmarkRunResult, ...]`, `thumbs_down_rows`, `detection_config` | レポート生成に渡すもの一式 |
 
 ---
@@ -592,7 +592,7 @@ def build_thumbs_down_rows(
 | | |
 |---|---|
 | 役割 | 人が thumbs_down を付けた評価を、Judge がどう採点したかと並べる（原因の切り分け「スコア高い × 人間評価は低い」用: D-15） |
-| 規則 | ・評価の日付が期間内で、thumbs_down が1つ以上付いた評価を対象にする<br/>・同じ評価に thumbs_down が複数あればコメントをまとめる（重複は `idempotency_key` で除く）<br/>・コメントが無い（`None`）thumbs_down は `comments` に入れない（空文字も入れない）。評価そのものは一覧に載せる（D-23）<br/>・`comments` は人間評価の日時の古い順（D-24）。日時が同じなら人間評価の `idempotency_key` の昇順（D-25 R4）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8）<br/>・判定（「高い」の閾値）はしない |
+| 規則 | ・評価の日付が期間内で、thumbs_down が1つ以上付いた評価を対象にする<br/>・同じ評価に thumbs_down が複数あればコメントをまとめる（重複は `idempotency_key` で除く）<br/>・コメントが無い（`None`）thumbs_down は `comments` に入れない（空文字も入れない）。評価そのものは一覧に載せる（D-23）<br/>・`shared_feedback_rows` は、その行の thumbs_down（`idempotency_key`）が付いている、一覧の中の行数。1つの `message_id` に評価が複数あると同じ 👎 が何行にも並ぶので、件数を見誤らないよう各行に出す。1つの行に thumbs_down が複数あるときは、そのうち最大の行数を出す。ふつうは 1（D-37）<br/>・`comments` は人間評価の日時の古い順（D-24）。日時が同じなら人間評価の `idempotency_key` の昇順（D-25 R4）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8）<br/>・判定（「高い」の閾値）はしない |
 | 並び順 | 調整後スコアの高い順 → 止める前の値の高い順（`None` は最後）→ `trace_id` の昇順。Judge が高く付けたのに人が悪いとしたものが上に来る |
 
 ---
