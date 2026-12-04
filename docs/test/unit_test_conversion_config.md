@@ -1,6 +1,6 @@
 # 単体テスト要件: Config の検証・変換ステップ・1件スコア化のエラー
 
-**対象の仕様**: [設計ドキュメント 3章 3-4 Config の検証](../design/03-core-functions.md#3-4-config-の検証coreconfig_validationpy)、[3-5 変換ステップ](../design/03-core-functions.md#3-5-変換ステップcoreconversionpy)、[3-6 `score_one`](../design/03-core-functions.md#3-6-総合品質スコア化corescoringpy)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md)、[設計検討メモ D-10・D-14・D-20・D-22・D-23・D-24](../design/design-notes.md)
+**対象の仕様**: [設計ドキュメント 3章 3-4 Config の検証](../design/03-core-functions.md#3-4-config-の検証coreconfig_validationpy)、[3-5 変換ステップ](../design/03-core-functions.md#3-5-変換ステップcoreconversionpy)、[3-6 `score_one`](../design/03-core-functions.md#3-6-総合品質スコア化corescoringpy)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md)、[設計検討メモ D-10・D-14・D-20・D-22・D-23・D-24・D-47](../design/design-notes.md)
 **関連**: [単体テスト要件: 総合品質スコア化（正常系・ハードゲート）](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)、[要件定義 前準備④ 設定ファイル](../requirements/mock_prep_requirements.md)
 
 この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全134件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
@@ -151,8 +151,8 @@ flowchart TD
 | VS-45 | 境界値 | VS-02 | 五段階のマッピングも 0.0 を下回れば弾く（D-34） | YAML-S5 のうち `1: -0.1` | `ConfigError`、problems = [(`normalization.1`, `0.0〜4.0 で指定してください（値: -0.1）`)] |
 | VS-46 | 異常系 | — | 五段階のマッピングも小数第2位があれば弾く（D-34・D-22） | YAML-S5 のうち `3: 2.05` | `ConfigError`、problems = [(`normalization.3`, `小数第1位までで指定してください（値: 2.05）`)] |
 | VS-47 | 正常系 | — | データに出てこない（打ち間違えた）プロダクト名の上書きもエラーにしない。コアはプロダクトの一覧を知らず、警告は main の仕事（D-38 K13） | `products.product_a` のキーを `Product_A` に変える | `ScoringConfig`（`product_overrides` のキー = `Product_A`）。`ConfigError` にならない |
-| VS-48 | 異常系 | — | マッピングの値に `.nan` は受け付けない。YAML では float になるが、比較がすべて偽になり範囲の確かめをすり抜けうるので「数でない」として弾く（2026-12-04 決定） | `warning: .nan` | `ConfigError`、problems = [(`normalization.warning`, `数を指定してください（値: nan）`)] |
-| VS-49 | 異常系 | — | 重みに `.inf` は受け付けない。重みには上限が無いので、範囲ではなく「数でない」として弾く（2026-12-04 決定） | `defaults.weights.QC-01: .inf` | `ConfigError`、problems = [(`defaults.weights.QC-01`, `数を指定してください（値: inf）`)] |
+| VS-48 | 異常系 | — | マッピングの値に `.nan` は受け付けない。YAML では float になるが、比較がすべて偽になり範囲の確かめをすり抜けうるので「数でない」として弾く（D-47） | `warning: .nan` | `ConfigError`、problems = [(`normalization.warning`, `数を指定してください（値: nan）`)] |
+| VS-49 | 異常系 | — | 重みに `.inf` は受け付けない。重みには上限が無いので、範囲ではなく「数でない」として弾く（D-47） | `defaults.weights.QC-01: .inf` | `ConfigError`、problems = [(`defaults.weights.QC-01`, `数を指定してください（値: inf）`)] |
 
 ### 5-2. `validate_detection_config`
 
@@ -181,7 +181,7 @@ flowchart TD
 | VD-21 | 境界値 | VD-22 | 閾値は小数第2位までなら通る | `floor: 3.25` | `DetectionConfig`（`floor` = 3.25） |
 | VD-22 | 境界値 | VD-21 | 小数第3位がある閾値は弾く（D-24） | `floor: 3.255` | `ConfigError`、problems = [(`floor`, `小数第2位までで指定してください（値: 3.255）`)] |
 | VD-23 | 境界値 | VD-30 | 率の閾値も小数第3位があれば弾く。2.5%（`0.025`）は書けず、プロトタイプでは整数パーセントにする（D-38 K14） | `hard_gate_rate_threshold: 0.025` | `ConfigError`、problems = [(`hard_gate_rate_threshold`, `小数第2位までで指定してください（値: 0.025）`)] |
-| VD-31 | 異常系 | — | 閾値に `.nan` は受け付けない。「0 以下か」の確かめをすり抜けうるので「数でない」として弾く（2026-12-04 決定） | `gradual_threshold: .nan` | `ConfigError`、problems = [(`gradual_threshold`, `数を指定してください（値: nan）`)] |
+| VD-31 | 異常系 | — | 閾値に `.nan` は受け付けない。「0 以下か」の確かめをすり抜けうるので「数でない」として弾く（D-47） | `gradual_threshold: .nan` | `ConfigError`、problems = [(`gradual_threshold`, `数を指定してください（値: nan）`)] |
 | VD-24 | 異常系 | — | 必須のキーが無ければ弾く | `floor` を消す | `ConfigError`、problems = [(`floor`, `必須の項目がありません`)] |
 | VD-25 | 異常系 | — | 年数も整数でなければ弾く | `retention_years: 1.5` | `ConfigError`、problems = [(`retention_years`, `1 以上の整数を指定してください（値: 1.5）`)] |
 | VD-26 | 正常系 | — | 閾値は整数でも受け付け、float になる（D-25 U3） | `floor: 3`（整数） | `DetectionConfig`（`floor` = 3.0、型は float） |
@@ -307,8 +307,8 @@ flowchart TD
 | D-38 K14 | ④の閾値は小数第2位までなので、2.5% は書けない。プロトタイプでは整数パーセントにする | VD-23・VD-30 |
 | D-39 K16 | QC の確認順は文字列の昇順なので `QC-10` が `QC-2` より先に来る。QC ID は2桁にそろえる | NM-24・NM-25・SE-12（Config-K） |
 
-### 単体テストの設計で決めたこと（2026-12-04）
+### 単体テストの設計で決め、設計に反映したこと（D-47）
 
 | # | 決めたこと | 理由 | ケース |
 |---|---|---|---|
-| — | `.nan`・`.inf`・`-.inf`（YAML で float になる有限でない数）は、マッピングの値・重み・閾値のどれでも「数でない」として弾く（文言は `数を指定してください（値: {値}）`） | `nan` は比較がすべて偽になるので、書き方しだいで範囲・正の数・0 以下の確かめを通ってしまう。`inf` の重みには上限の確かめが無い。ここで弾けば、スコア・差・閾値はすべて有限の数になり、丸め（`round_for_compare`）や減点合算に異常な値が届かない（[README 4章](README.md#4-関数とテスト要件の対応)）。3章 3-15 の「数でない」の行への反映は設計の側で行う | VS-48・VS-49・VD-31 |
+| D-47 | `.nan`・`.inf`・`-.inf`（YAML で float になる有限でない数）は、マッピングの値・重み・閾値のどれでも「数でない」として弾く（文言は `数を指定してください（値: {値}）`） | `nan` は比較がすべて偽になるので、書き方しだいで範囲・正の数・0 以下の確かめを通ってしまう。`inf` の重みには上限の確かめが無い。ここで弾けば、スコア・差・閾値はすべて有限の数になり、丸め（`round_for_compare`）や減点合算に異常な値が届かない（[README 4章](README.md#4-関数とテスト要件の対応)）。3章 3-4 の規則と 3-15 の「数でない」の行に反映した（[D-47](../design/design-notes.md)） | VS-48・VS-49・VD-31 |

@@ -62,7 +62,7 @@ flowchart LR
 
 即0点（ハードゲート）は、即0点になる側とならない側（算出対象外・0.1）を両方入れた。
 
-**異常系のケースが無い関数（17関数）** は、その関数の節に「異常系のケースは無い」として、関数の中で確かめないと決めた誤りと、その前提を **どこが保証しているか（そのケース）** を書いた（2026-12-04 決定。[README 4章](README.md#4-関数とテスト要件の対応)）。前提を保証する場所は次の2つにまとまる。
+**異常系のケースが無い関数（17関数）** は、その関数の節に「異常系のケースは無い」として、関数の中で確かめないと決めた誤りと、その前提を **どこが保証しているか（そのケース）** を書いた（[D-48](../design/design-notes.md)。[README 4章](README.md#4-関数とテスト要件の対応)）。前提を保証する場所は次の2つにまとまる。
 
 | 保証する場所 | 何を保証するか | 頼っている関数 |
 |---|---|---|
@@ -117,7 +117,7 @@ flowchart LR
 | VS-14 | 境界値 | 小数第2位がある値は弾く（D-22） | YAML-S のうち入力値の所だけ変える | `warning: 2.05` | `ConfigError`、problems = [(`normalization.warning`, `小数第1位までで指定してください（値: 2.05）`)] |
 | VS-26 | 異常系 | 問題が複数あれば1つの `ConfigError` にまとめ（最初の1つで止めない）、`str(e)` は path の昇順でつなぐ | YAML-S のうち入力値の所だけ変える | `config_version: ""` かつ `defaults.weights.QC-01: 0.0` | problems = [(`config_version`, `空にはできません`), (`defaults.weights.QC-01`, `正の数を指定してください（値: 0.0）`)]、`str(e)` = `Config が不正です（2件）: config_version: 空にはできません / defaults.weights.QC-01: 正の数を指定してください（値: 0.0）` |
 | VS-38 | 異常系 | 既定値で算出対象の QC が1つも無ければ弾く | YAML-S のうち入力値の所だけ変える | `defaults.eligible` を QC-01〜QC-05 すべて `false`、`products` を消す | `ConfigError`、problems = [(`defaults.eligible`, `算出対象の QC がありません`)] |
-| VS-48 | 異常系 | マッピングの値に `.nan` は受け付けない。YAML では float になるが、比較がすべて偽になり範囲の確かめをすり抜けうるので「数でない」として弾く（2026-12-04 決定） | YAML-S のうち入力値の所だけ変える | `warning: .nan` | `ConfigError`、problems = [(`normalization.warning`, `数を指定してください（値: nan）`)] |
+| VS-48 | 異常系 | マッピングの値に `.nan` は受け付けない。YAML では float になるが、比較がすべて偽になり範囲の確かめをすり抜けうるので「数でない」として弾く（D-47） | YAML-S のうち入力値の所だけ変える | `warning: .nan` | `ConfigError`、problems = [(`normalization.warning`, `数を指定してください（値: nan）`)] |
 
 ### `validate_detection_config`
 
@@ -130,7 +130,7 @@ flowchart LR
 | VD-07 | 境界値 | 差分の閾値が正なら弾く | YAML-D のうち入力値の所だけ変える | `gradual_threshold: 0.1` | `ConfigError`、problems = [(`gradual_threshold`, `0 以下で指定してください（値: 0.1）`)] |
 | VD-22 | 境界値 | 小数第3位がある閾値は弾く（D-24） | YAML-D のうち入力値の所だけ変える | `floor: 3.255` | `ConfigError`、problems = [(`floor`, `小数第2位までで指定してください（値: 3.255）`)] |
 | VD-20 | 異常系 | `timezone` は `Asia/Tokyo` だけ | YAML-D のうち入力値の所だけ変える | `timezone: UTC` | `ConfigError`、problems = [(`timezone`, `Asia/Tokyo だけ指定できます（値: 'UTC'）`)] |
-| VD-31 | 異常系 | 閾値に `.nan` は受け付けない。「0 以下か」の確かめをすり抜けうるので「数でない」として弾く（2026-12-04 決定） | YAML-D のうち入力値の所だけ変える | `gradual_threshold: .nan` | `ConfigError`、problems = [(`gradual_threshold`, `数を指定してください（値: nan）`)] |
+| VD-31 | 異常系 | 閾値に `.nan` は受け付けない。「0 以下か」の確かめをすり抜けうるので「数でない」として弾く（D-47） | YAML-D のうち入力値の所だけ変える | `gradual_threshold: .nan` | `ConfigError`、problems = [(`gradual_threshold`, `数を指定してください（値: nan）`)] |
 
 ## 2. 変換（正規化・算出対象・重み）
 
