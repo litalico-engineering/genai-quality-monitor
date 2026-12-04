@@ -629,7 +629,7 @@ def build_daily_report(inp: DailyReportInput) -> Report
 | `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（②③・回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32） | これから |
 | `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30） | これから |
 
-`diff_for_compare`・`round_for_compare` は `core/rounding.py` に置く。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ。
+`diff_for_compare`・`round_for_compare` は `core/rounding.py` に置く。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ（`alert_runs` は `alerts` の日付で一緒に消す: D-44）。
 
 ---
 
@@ -831,7 +831,7 @@ sequenceDiagram
             DT-->>M: DetectionResult（基準①〜④＋アラート）
         end
         M->>AR: append_run(run_id, 基準日, product, アラート, 閾値)（追記。D-36）
-        M->>AR: list_by_date_range(直近14日, product)（日ごとに最新の実行の分だけ）
+        M->>AR: list_by_date_range(直近14日, product)（日ごとに最新の実行の分だけ。最新は alert_runs で決める: D-44）
         M->>BR: 回帰結果を期間・プロダクトで読む（直近90日。F6）
         rect rgb(255, 237, 213)
             M->>RP: build_thumbs_down_rows(直近14日)
@@ -855,8 +855,8 @@ def daily(base_date, feedbacks, pool, alert_repo, notifier, writer, det: Detecti
             mine = [r for r in records if r.evaluation.product_id == pid]
             agg = aggregate_daily(mine, base_date, det.window_days)      # [F]
             result = detect(agg, det)                                    # [F]
-            alert_repo.append_run(run_id, base_date, pid, result.alerts, det)  # [P] 追記で先に保存（D-36）
-            history = alert_repo.list_by_date_range(start, base_date, pid)  # [P] （基準日, プロダクト）ごとに最新の実行の分
+            alert_repo.append_run(run_id, base_date, pid, result.alerts, det)  # [P] 追記で先に保存（D-36）。0件でも実行の記録を1行残す（D-44）
+            history = alert_repo.list_by_date_range(start, base_date, pid)  # [P] （基準日, プロダクト）ごとに最新の実行の分（最新は alert_runs の実行日時で決める: D-44）
             runs = pool.list_run_results_between(                        # [P] 新しいメソッド（F6）
                 base_date - timedelta(days=det.benchmark_report_days - 1), base_date, pid)
             rows = build_thumbs_down_rows(mine, start, base_date)        # [F]
@@ -1040,7 +1040,7 @@ flowchart TB
 | F6 | 回帰結果に `product_id` を持たせ、`BenchmarkRepository` に「期間とプロダクトで回帰結果を読む」メソッドを足す | `list_run_results(run_id)` だけで、`benchmark_runs` に `product_id` が無い | プロダクトごとのレポートに直近90日の回帰結果を載せるため（D-11） |
 | F7 | 現在時刻・基準日・`run_id`・実行日時は cli が決めて main に渡す | `mock_smoke` の中で `datetime.now()` を呼んでいる | 純粋でない値を main とコアから追い出し、テストで固定できるようにするため |
 | F8 | `EvaluationRecord`（`evaluations` テーブル）に Judge の出力形式（`judge_output_format`）を保存する。`config_change` は保存済みの生ラベル・判定理由・出力形式から `RawJudgeResult` を組み直して `score_one` に渡す | 出力形式を保存していない | 組み直すのに出力形式が要る。新 Config で形式を変えたときは `FORMAT_MISMATCH` として正しく見つかる |
-| F9 | `AlertRepository` ポートと `alerts` テーブルを作る（D-18・D-36 の追記と主キー）。F6 と合わせて行う | ポート・テーブルが無い | daily とレポートの「アラート多発」で使う（DoD-5）。2章・3章の流れにあるのに TODO から漏れていた（D-39） |
+| F9 | `AlertRepository` ポートと `alerts`・`alert_runs` テーブルを作る（D-18・D-36 の追記、主キーと最新の実行の決め方は D-44）。F6 と合わせて行う | ポート・テーブルが無い | daily とレポートの「アラート多発」で使う（DoD-5）。2章・3章の流れにあるのに TODO から漏れていた（D-39） |
 | F10 | `IngestLedger` に `purge_before` を足し、purge の対象に入れる（保持1年） | `purge_before` が無い | 保持1年としているのに削除されない（D-39） |
 
 **単体テストで固定する挙動**（仕様どおりだが直感と違うもの。後から「バグでは」と直されないようにする: D-39）

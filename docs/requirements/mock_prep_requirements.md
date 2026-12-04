@@ -150,7 +150,7 @@ src/genai_quality_monitor/
 | `ContentStore` | 仮名化済み入出力テキストの読み出し（**読み取り専用**） | `SQLiteContentStore` | S3（既存基盤・90日TTL） |
 | `JudgeClient` | ベンチマーク対象コンテンツをJudgeに送り生評価を得る | `FixtureJudgeClient`（事前用意した生評価を返す） | Judge LLM 呼び出し |
 | `Notifier` | アラート通知の出力 | `ConsoleNotifier` | Slack |
-| `AlertRepository` | 発火したアラートの履歴：実行ごとの追記保存（実行 ID・そのときの閾値付き）、期間指定での取得（日ごとに最新の実行の分）、1年超の削除 | `SQLiteAlertRepository` | DynamoDB |
+| `AlertRepository` | 発火したアラートの履歴：実行ごとの追記保存（実行 ID・そのときの閾値付き。アラートが0件の実行も `alert_runs` に記録する）、期間指定での取得（日ごとに最新の実行の分）、1年超の削除 | `SQLiteAlertRepository` | DynamoDB |
 | `ReportWriter` | レポート・ダッシュボード用データの出力 | `MarkdownCsvReportWriter` | Managed Grafana のデータソース |
 
 * 重複排除は専用の `IngestLedger` Port で行い、冪等性キーの組み立て（純粋関数）だけを Core に置く（D4）。
@@ -243,9 +243,10 @@ src/genai_quality_monitor/
 | `evaluations` | 下表 |
 | `feedbacks` | `idempotency_key`(UNIQUE), `product_id`, `message_id`, `trace_id`（NULL可）, `rating`, `comment`, `category`, `timestamp_utc`, `target_date_jst` |
 | `benchmark_runs` | `run_id`, `trace_id`, `product_id`, `kind`（`config_change` / `judge_change`）, 基準スコア（調整後・フラット）, 新スコア（調整後・フラット）, 差分（調整後。デグレ判定に使う）, フラットの差分（切り分け用）, `base_config_version`, `new_config_version`, `new_judge_model_id` / `new_judge_prompt_version`（`judge_change` のときだけ）, `executed_at_utc` |
-| `alerts` | `run_id`, `executed_at_utc`, `product_id`, `target_date_jst`, `kind`（4基準）, `value`, `threshold`, `message`, そのときの閾値（`DetectionConfig` の値） — 日次の実行ごとに**追記**する（置き換えない）。PK は (`run_id`, `product_id`, `target_date_jst`, `kind`)。レポートには（基準日, プロダクト）ごとに最新の実行の分を出す（D-36） |
+| `alerts` | `run_id`, `executed_at_utc`, `product_id`, `target_date_jst`, `kind`（4基準）, `value`, `threshold`, `message`, そのときの閾値（`DetectionConfig` の値） — 日次の実行ごとに**追記**する（置き換えない）。PK は (`run_id`, `product_id`, `target_date_jst`, `kind`)。レポートには（基準日, プロダクト）ごとに最新の実行の分を出す（D-36）。最新の実行は `alert_runs` で決める（D-44） |
+| `alert_runs` | `run_id`, `product_id`, `target_date_jst`, `executed_at_utc`, そのときの閾値（`DetectionConfig` の値） — 日次の実行ごとに、アラートが0件でも1行追記する。PK は (`run_id`, `product_id`, `target_date_jst`)。（基準日, プロダクト）ごとに `executed_at_utc` が最大の行を「最新の実行」とし、その `run_id` の `alerts` を出す（0件ならアラートなし）（D-44） |
 
-* 評価・フィードバック・アラート履歴は **1年超のデータを削除** する（D6）。
+* 評価・フィードバック・アラート履歴（`alerts`・`alert_runs`）は **1年超のデータを削除** する（D6）。
 
 `evaluations` の必須カラム:
 
@@ -393,3 +394,4 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 修正 | テストセット10件の内訳を、正常系7・劣化系3から、陽性3・陰性3・偽陽性2・偽陰性2 に変える。期待値表に期待するパターンを書き、そのラベルの付いた10件を `trace_id` で抽出する | 4パターンを各2件以上にして、1件だけの偶然で検証が通らないようにするため（docs/design/design-notes.md 6-7 D-41。旧 U16 のうちプロトタイプの分） |
 | 修正 | `judge_change` は、基準スコアを保存済みの生評価から今の Config で計算し直して比べる（版の違う件をスキップしない） | Config と同時に Judge を見直す運用がありうるため。版の違う件をスキップすると、Config を変えた直後に比べる件が残らない（docs/design/design-notes.md 6-7 D-42。旧 U17、D-33 の一部を変更） |
 | 修正 | 設計概要の DoD-6-a を「基準スコアを含むテストセットがベンチマーク用DBにあり、本文は `ContentStore` から読める」に直す | DoD の「元コンテンツ…がベンチマーク用DBに」が D5（ベンチマーク用DBは基準スコアだけ）と食い違っていたため（docs/design/design-notes.md 6-7 D-43） |
+| 修正 | `alert_runs` テーブルを足し、アラートが0件の実行も記録する。（基準日, プロダクト）ごとの最新の実行は `alert_runs` の実行日時で決める | `alerts` の PK に `kind` が入るため0件の実行が残らず、閾値を変えて再実行しアラートが消えたときに、前の実行が最新として表示されてしまうため（docs/design/design-notes.md 6-7 D-44。旧 U21） |
