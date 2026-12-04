@@ -1,9 +1,9 @@
 # 単体テスト要件: ベンチマーク検証・キャリブレーション・レポート生成・その他
 
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
-**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
+**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
-この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全88件）。
+この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全96件）。
 
 ---
 
@@ -12,7 +12,8 @@
 | 関数 | 処理の目的 | 入力 | 出力 |
 |---|---|---|---|
 | `round_for_compare` | 閾値と比べる前に、小数第3位を四捨五入して小数第2位にする（P6・N1） | `x: float` | `float` |
-| `compare_with_baseline` | テストセット1件の基準スコアと新スコアを並べる | `entry: BenchmarkPoolEntry`、`scored: ScoredJudgement`、`ctx: RunContext` | `BenchmarkRunResult`（`diff` = 新 − 基準） |
+| `diff_for_compare` | 閾値と比べる差を、2つの値を `Decimal(str(値))` にしてから引いて出す（P6・D-32） | `new: float`、`base: float` | `float`（Decimal の差を float に戻したもの） |
+| `compare_with_baseline` | テストセット1件の基準スコアと新スコアを並べる | `entry: BenchmarkPoolEntry`、`scored: ScoredJudgement`、`ctx: RunContext` | `BenchmarkRunResult`（`diff` = 調整後の新 − 基準、`flat_diff` = フラットの新 − 基準。どちらも `diff_for_compare` で取る: D-30・D-32） |
 | `is_degraded` | 差分がデグレか | `diff: float`、`threshold: float`（−0.3） | `bool`（`round_for_compare(diff) <= threshold`） |
 | `summarize_runs` | 回帰結果を `run_id` ごとにまとめる | `results: Sequence[BenchmarkRunResult]`、`threshold: float` | `tuple[BenchmarkSummary, ...]`（実行日時の新しい順 → `run_id` 昇順） |
 | `build_thumbs_down_rows` | thumbs_down の付いた評価を一覧にする | `records: Sequence[EvaluationWithFeedback]`、`start: date`、`end: date` | `tuple[ThumbsDownRow, ...]`（調整後スコア降順 → 止める前の値降順・None は最後 → `trace_id` 昇順） |
@@ -29,7 +30,7 @@
 
 ```mermaid
 flowchart LR
-    d["差分 = 新スコア − 基準スコア"] --> r["round_for_compare<br/>（小数第2位に四捨五入）"] --> q{"≤ −0.3 ？"}
+    d["差分 = diff_for_compare(新スコア, 基準スコア)<br/>（Decimal で引く: D-32）"] --> r["round_for_compare<br/>（小数第2位に四捨五入）"] --> q{"≤ −0.3 ？"}
     q -->|はい| deg["デグレ"]
     q -->|いいえ| ok["デグレでない"]
 ```
@@ -69,7 +70,7 @@ flowchart TB
 
 * 1ケースにつき1つの検証目的（DAMP）。条件を詰め込みすぎない。
 * 境界値は「境界の内側」と「外側」をペアで作る（表の「ペア」列）。
-* 小数の比較は `assertAlmostEqual(実際, 期待, places=9)`。丸めの結果（`round_for_compare`）は `assertEqual` で比べる（小数第2位の値として一致するはずなので）。
+* 小数の比較は `assertAlmostEqual(実際, 期待, places=9)`。丸めの結果（`round_for_compare`）と差（`diff_for_compare`、`BenchmarkRunResult.diff`）は `assertEqual` で比べる（10進で割り切れる値として一致するはずなので。D-32）。
 * **エラーは種類（コード）・値（`expected` / `actual`）・文言（`str(e)`）をすべて確かめる**（3-15・D-24）。文言は `assertEqual` で完全一致を見る。
 * レポートの見せ方の文言（`summary` の文・表の列見出し）は固定しないので確かめない（D-24）。`judge_change` の注記の文言は仕様（3-11）で決まっているので確かめる。
 
@@ -111,6 +112,17 @@ flowchart TB
 | RC-06 | 境界値 | RC-07 | 0.004 は 0.00 になる | 0.004 | 0.00 |
 | RC-07 | 境界値 | RC-06 | 0.005 は 0.01 になる | 0.005 | 0.01 |
 
+### 5-1b. `diff_for_compare`（D-32）
+
+| ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
+|---|---|---|---|---|---|
+| DF-01 | 正常系 | — | 差は 新 − 基準 | new = 3.0、base = 3.5 | −0.5 |
+| DF-02 | 境界値 | DF-03 | float では −0.29499999999999993 になる組でも、10進どおり −0.295 になる | new = 3.205、base = 3.5 | −0.295（`round_for_compare` で −0.30） |
+| DF-03 | 境界値 | DF-02 | float では −0.2950000000000004 になる組でも、DF-02 と同じ −0.295 になる（組み合わせで結果がぶれない） | new = 3.01、base = 3.305 | −0.295 |
+| DF-04 | 正常系 | — | `3.5 − 3.8` の誤差が入らない | new = 3.5、base = 3.8 | −0.3（float では −0.2999999999999998） |
+| DF-05 | 正常系 | — | 正の差も誤差が入らず、引く順は 新 − 基準 | new = 3.6、base = 3.5 | 0.1（float では 0.10000000000000009） |
+| DF-06 | 正常系 | — | 同じ値なら 0 | new = 3.5、base = 3.5 | 0.0 |
+
 ### 5-2. `compare_with_baseline`
 
 | ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
@@ -123,6 +135,8 @@ flowchart TB
 | CB-06 | 異常系 | — | テストセットの1件と新スコアの `trace_id` が違えば呼び出し側の誤り | `entry`（`t-001`）、`scored`（`trace_id="t-999"`）、`ctx_config` | `CoreInputError`、`code=TRACE_ID_MISMATCH`、`expected="t-001"`、`actual="t-999"`、文言 `trace_id が一致しません（テストセット: t-001, 新スコア: t-999）` |
 | CB-07 | 異常系 | CB-04 | `config_change` なのに Judge のモデル・プロンプト版が渡されたら呼び出し側の誤り | `entry`、`scored`、`ctx_config` のうち `new_judge_model_id="judge-x"`・`new_judge_prompt_version="p2"` | `CoreInputError`、`code=KIND_CONTEXT_MISMATCH`、`expected=None`、`actual=("judge-x", "p2")`、文言 `config_change では Judge の版を指定できません（モデル: judge-x, プロンプト: p2）` |
 | CB-08 | 異常系 | CB-07 | Judge の版の片方だけが渡されても誤りで、無い側は「なし」と書く | `entry`、`scored`、`ctx_config` のうち `new_judge_model_id="judge-x"` だけ | `CoreInputError`、`code=KIND_CONTEXT_MISMATCH`、`expected=None`、`actual=("judge-x", None)`、文言 `config_change では Judge の版を指定できません（モデル: judge-x, プロンプト: なし）` |
+| CB-09 | 境界値 | CB-10 | `diff` は `diff_for_compare` で取る。float で引いて丸めると −0.29 になる組でも −0.295 になり、デグレと判定される（D-32） | `entry`（基準 3.5）、`scored`（新 3.205）、`ctx_config` | `diff` = −0.295（`assertEqual`）、`is_degraded(diff, −0.3)` = true |
+| CB-10 | 境界値 | CB-09 | 別の組でも、10進で同じ差なら同じ `diff` になる | `entry`（基準 3.305）、`scored`（新 3.01）、`ctx_config` | `diff` = −0.295（`assertEqual`） |
 
 ### 5-3. `is_degraded`
 
