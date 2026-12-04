@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
 **関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
-この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全100件）。
+この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全104件）。
 
 ---
 
@@ -82,8 +82,8 @@ flowchart TB
 | `ctx_config` | `RunContext(run_id="run-1", kind=config_change, executed_at_utc=2026-11-27T00:00:00Z, new_config_version="v2", new_judge_model_id=None, new_judge_prompt_version=None)` |
 | `ctx_judge` | `RunContext(run_id="run-2", kind=judge_change, executed_at_utc=2026-11-27T01:00:00Z, new_config_version="v1", new_judge_model_id="judge-x", new_judge_prompt_version="p2")` |
 | 注記の文言 | `架空の Judge による経路確認で、値に意味はない`（3-11・D-17） |
-| `entry` | `BenchmarkPoolEntry(trace_id="t-001", product_id="product_a", base_adjusted_score=3.5, config_version="v1", ...)` |
-| `scored` | `ScoredJudgement(trace_id="t-001", product_id="product_a", config_version="v2", result.adjusted_score=3.0, ...)` |
+| `entry` | `BenchmarkPoolEntry(trace_id="t-001", product_id="product_a", base_adjusted_score=3.5, base_flat_score=3.6, config_version="v1", ...)` |
+| `scored` | `ScoredJudgement(trace_id="t-001", product_id="product_a", config_version="v2", result.adjusted_score=3.0, result.flat_score=3.4, ...)` |
 | `det` | `DetectionConfig` の既定値（`degrade_threshold=-0.3`、`pool_retention_days=90`、`retention_years=1`、`window_days=7`、`benchmark_report_days=90`） |
 | 評価 E(id, 日付, 調整後, 止める前, 人間評価…) | `EvaluationWithFeedback`（`product_id` は書いていなければ `product_a`）。人間評価は `FeedbackRecord(idempotency_key, rating, comment, timestamp_utc)` を並べて書く（日時は書いていなければすべて同じ） |
 
@@ -131,12 +131,14 @@ flowchart TB
 | CB-02 | 正常系 | — | 基準の版はテストセットの `config_version`、新しい版は `scored.config_version` から取る | CB-01 と同じ | `base_config_version="v1"`、`new_config_version="v2"` |
 | CB-03 | 正常系 | — | 実行1回分の情報（`run_id`・`kind`・実行日時）は `ctx` から取る | CB-01 と同じ | `run_id="run-1"`、`kind=config_change`、`executed_at_utc=2026-11-27T00:00:00Z`、`trace_id="t-001"` |
 | CB-04 | 正常系 | CB-05 | `config_change` では Judge のモデル・プロンプト版を入れない | CB-01 と同じ | `new_judge_model_id=None`、`new_judge_prompt_version=None` |
-| CB-05 | 正常系 | CB-04 | `judge_change` では Judge のモデル・プロンプト版を `ctx` から入れる | `entry`、`scored`（`config_version="v1"`）、`ctx_judge` | `kind=judge_change`、`new_judge_model_id="judge-x"`、`new_judge_prompt_version="p2"` |
+| CB-05 | 正常系 | CB-04 | `judge_change` では Judge のモデル・プロンプト版を `ctx` から入れ、基準の版は渡された entry の版になる（main が今の Config で計算し直した entry を渡す: D-42） | `entry`（`config_version="v1"`）、`scored`（`config_version="v1"`）、`ctx_judge` | `kind=judge_change`、`new_judge_model_id="judge-x"`、`new_judge_prompt_version="p2"`、`base_config_version="v1"` |
 | CB-06 | 異常系 | — | テストセットの1件と新スコアの `trace_id` が違えば呼び出し側の誤り | `entry`（`t-001`）、`scored`（`trace_id="t-999"`）、`ctx_config` | `CoreInputError`、`code=TRACE_ID_MISMATCH`、`expected="t-001"`、`actual="t-999"`、文言 `trace_id が一致しません（テストセット: t-001, 新スコア: t-999）` |
 | CB-07 | 異常系 | CB-04 | `config_change` なのに Judge のモデル・プロンプト版が渡されたら呼び出し側の誤り | `entry`、`scored`、`ctx_config` のうち `new_judge_model_id="judge-x"`・`new_judge_prompt_version="p2"` | `CoreInputError`、`code=KIND_CONTEXT_MISMATCH`、`expected=None`、`actual=("judge-x", "p2")`、文言 `config_change では Judge の版を指定できません（モデル: judge-x, プロンプト: p2）` |
 | CB-08 | 異常系 | CB-07 | Judge の版の片方だけが渡されても誤りで、無い側は「なし」と書く | `entry`、`scored`、`ctx_config` のうち `new_judge_model_id="judge-x"` だけ | `CoreInputError`、`code=KIND_CONTEXT_MISMATCH`、`expected=None`、`actual=("judge-x", None)`、文言 `config_change では Judge の版を指定できません（モデル: judge-x, プロンプト: なし）` |
 | CB-09 | 境界値 | CB-10 | `diff` は `diff_for_compare` で取る。float で引いて丸めると −0.29 になる組でも −0.295 になり、デグレと判定される（D-32） | `entry`（基準 3.5）、`scored`（新 3.205）、`ctx_config` | `diff` = −0.295（`assertEqual`）、`is_degraded(diff, −0.3)` = true |
 | CB-10 | 境界値 | CB-09 | 別の組でも、10進で同じ差なら同じ `diff` になる | `entry`（基準 3.305）、`scored`（新 3.01）、`ctx_config` | `diff` = −0.295（`assertEqual`） |
+| CB-11 | 正常系 | — | フラットスコアの差 `flat_diff` も記録し、`diff_for_compare` で取る（D-30・D-32） | `entry`（フラット 3.6）、`scored`（フラット 3.4）、`ctx_config` | `flat_diff` = −0.2（`assertEqual`。float で引くと −0.20000000000000018） |
+| CB-12 | 正常系 | CB-05 | 基準の版と新しい版が違っても弾かない（版をそろえるのは main の仕事。D-33 の当初案の「版の違う件はスキップ」は D-42 でやめた） | `entry`（`config_version="v0"`）、`scored`（`config_version="v1"`）、`ctx_judge` | エラーにならない。`base_config_version="v0"`、`new_config_version="v1"` |
 
 ### 5-3. `is_degraded`
 
@@ -200,6 +202,8 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | SR-20 | 正常系 | SR-11 | 同じ実行の中では `product_id` の昇順 | run-1: product_b の結果1件、product_a の結果1件（この順で渡す） | (product_a, product_b) の順 |
 | SR-21 | 正常系 | SR-10 | 並びは実行日時 → `run_id` → `product_id` の優先順 | run-a（11/27 00:00Z）の product_b・product_a、run-b（11/27 01:00Z）の product_b | (run-b/product_b, run-a/product_a, run-a/product_b) |
 | SR-22 | 異常系 | SR-14 | `kind` の混在は、プロダクトが違っても `run_id` 単位で誤り | run-1: product_a の `config_change` 1件・product_b の `judge_change` 1件 | `CoreInputError`、`code=MIXED_RUN`、`expected=None`、`actual=("config_change", "judge_change")`、文言 `1つの run_id に異なる kind が混ざっています（run_id: run-1, 値: config_change, judge_change）` |
+| SR-23 | 正常系 | SR-24 | `mean_flat_diff` はフラットの差の平均（D-40） | run-1: (3.5 → 3.3、`flat_diff` −0.2)、(3.5 → 3.5、`flat_diff` 0.0) | `mean_flat_diff=−0.1`、`mean_diff=−0.1` |
+| SR-24 | 正常系 | SR-23 | フラットの差は判定に使わない（デグレ件数も実行の判定も調整後の差だけで決める: D-30・D-40） | run-1: (3.5 → 3.5、`flat_diff` −0.5)×2 | `mean_flat_diff=−0.5`、`mean_diff=0.0`、`degraded_count=0`、`run_degraded=false` |
 
 ### 5-5. `build_thumbs_down_rows`
 
