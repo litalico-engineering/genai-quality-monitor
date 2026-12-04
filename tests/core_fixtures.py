@@ -2,7 +2,8 @@
 
 docs/test/unit_test_conversion_config.md 3章「共通の前提」の YAML-S・YAML-S5・YAML-D・
 ScoringConfig-S・Config-A/B/B5/K/N・Raw-B と、
-unit_test_scoring.md・unit_test_penalty_flat.md の「既定」（全 QC 算出対象・重み 1.0・スコア 4.0）と Config T・F。
+unit_test_scoring.md・unit_test_penalty_flat.md の「既定」（全 QC 算出対象・重み 1.0・スコア 4.0）と Config T・F、
+unit_test_aggregation_detection.md の ev・evs・fb・day。
 前提は値で定義する。ScoringConfig-S・Config-A/B/B5 が YAML-S・YAML-S5 を検証・合成した結果と
 同じであることは test_conversion.py の CF-01〜CF-03 で確かめる。
 生評価で「値が null」の QC は、今のパーサーと同じく QcJudgement(label=None) で表す。
@@ -10,11 +11,16 @@ unit_test_scoring.md・unit_test_penalty_flat.md の「既定」（全 QC 算出
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Any, Mapping
+import itertools
+from datetime import date, datetime, timezone
+from typing import Any, Mapping, Sequence
 
 from genai_quality_monitor.core.errors import ScoringError, ScoringErrorKind
 from genai_quality_monitor.core.models import (
+    DayStats,
+    EvaluationRecord,
+    EvaluationWithFeedback,
+    FeedbackRecord,
     ProductScoringConfig,
     QcJudgement,
     QcOverride,
@@ -210,3 +216,97 @@ def missing_qc(qc_id: str) -> ScoringError:
         f"{qc_id} は算出対象ですが、生評価にありません（Judge の出力が欠けていないか、"
         "プロダクトの上書きで算出対象外にし忘れていないかを確認してください）",
     )
+
+
+# --- 日次集計（unit_test_aggregation_detection.md の ev・evs・fb・day）--------------
+
+
+BASE_DATE = date(2026, 11, 26)
+_serial = itertools.count(1)
+
+
+def d(month: int, day: int) -> date:
+    return date(2026, month, day)
+
+
+def fb(key: str, day: date, rating: str, comment: str | None = None, *, message_id: str = "m-1") -> FeedbackRecord:
+    """人間評価1件（idempotency_key = key、日付 = day）。"""
+    return FeedbackRecord(
+        idempotency_key=key,
+        product_id="p1",
+        message_id=message_id,
+        rating=rating,
+        timestamp_utc=datetime(day.year, day.month, day.day, 3, tzinfo=timezone.utc),
+        target_date_jst=day,
+        comment=comment,
+    )
+
+
+def ev(
+    day: date,
+    score: float,
+    *,
+    hard_gate: bool = False,
+    qc: Mapping[str, float | None] | None = None,
+    eligible: Mapping[str, bool] | None = None,
+    feedbacks: Sequence[FeedbackRecord] = (),
+    config_version: str = "v1",
+    product_id: str = "p1",
+    message_id: str | None = None,
+) -> EvaluationWithFeedback:
+    """p1 の評価1件。qc を省くと全 QC 4.0・算出対象。"""
+    n = next(_serial)
+    qc_scores = dict(qc) if qc is not None else {q: 4.0 for q in QC_IDS}
+    qc_eligible = {q: True for q in qc_scores} | dict(eligible or {})
+    record = EvaluationRecord(
+        trace_id=f"t-{n:04d}",
+        message_id=message_id if message_id is not None else f"m-{n:04d}",
+        product_id=product_id,
+        idempotency_key=f"judge#t-{n:04d}",
+        evaluated_at_utc=datetime(day.year, day.month, day.day, 3, tzinfo=timezone.utc),
+        target_date_jst=day,
+        adjusted_score=score,
+        flat_score=score,
+        hard_gate_triggered=hard_gate,
+        qc_raw_labels={},
+        qc_scores=qc_scores,
+        qc_reasons={},
+        qc_eligible=qc_eligible,
+        config_version=config_version,
+    )
+    return EvaluationWithFeedback(evaluation=record, feedbacks=tuple(feedbacks))
+
+
+def evs(day: date, scores_: Sequence[float]) -> list[EvaluationWithFeedback]:
+    """day に、調整後スコアが scores_ の評価を1件ずつ作る。"""
+    return [ev(day, s) for s in scores_]
+
+
+def day_stats(
+    day: date,
+    count: int = 0,
+    total: float = 0.0,
+    hard_gate: int = 0,
+    *,
+    feedback_count: int = 0,
+    thumbs_down_count: int = 0,
+    qc_score_sum: Mapping[str, float] | None = None,
+    qc_count: Mapping[str, int] | None = None,
+    config_versions: tuple[str, ...] = (),
+) -> DayStats:
+    return DayStats(
+        date=day,
+        eval_count=count,
+        score_sum=total,
+        hard_gate_count=hard_gate,
+        qc_score_sum=dict(qc_score_sum or {}),
+        qc_count=dict(qc_count or {}),
+        feedback_count=feedback_count,
+        thumbs_down_count=thumbs_down_count,
+        config_versions=config_versions,
+    )
+
+
+def day(target: date, count: int, total: float) -> DayStats:
+    """unit_test_aggregation_detection.md の day(日付, 件数, 合計)。window_stats 用（他の項目は0か空）。"""
+    return day_stats(target, count, total)
