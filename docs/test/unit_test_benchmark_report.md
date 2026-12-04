@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
 **関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
-この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全96件）。
+この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全100件）。
 
 ---
 
@@ -15,7 +15,7 @@
 | `diff_for_compare` | 閾値と比べる差を、2つの値を `Decimal(str(値))` にしてから引いて出す（P6・D-32） | `new: float`、`base: float` | `float`（Decimal の差を float に戻したもの） |
 | `compare_with_baseline` | テストセット1件の基準スコアと新スコアを並べる | `entry: BenchmarkPoolEntry`、`scored: ScoredJudgement`、`ctx: RunContext` | `BenchmarkRunResult`（`diff` = 調整後の新 − 基準、`flat_diff` = フラットの新 − 基準。どちらも `diff_for_compare` で取る: D-30・D-32） |
 | `is_degraded` | 差分がデグレか | `diff: float`、`threshold: float`（−0.3） | `bool`（`round_for_compare(diff) <= threshold`） |
-| `summarize_runs` | 回帰結果を `run_id` ごとにまとめる | `results: Sequence[BenchmarkRunResult]`、`threshold: float` | `tuple[BenchmarkSummary, ...]`（実行日時の新しい順 → `run_id` 昇順） |
+| `summarize_runs` | 回帰結果を **`run_id` × `product_id`** ごとにまとめる（D-33） | `results: Sequence[BenchmarkRunResult]`、`threshold: float` | `tuple[BenchmarkSummary, ...]`（実行日時の新しい順 → `run_id` 昇順 → `product_id` 昇順） |
 | `build_thumbs_down_rows` | thumbs_down の付いた評価を一覧にする | `records: Sequence[EvaluationWithFeedback]`、`start: date`、`end: date` | `tuple[ThumbsDownRow, ...]`（調整後スコア降順 → 止める前の値降順・None は最後 → `trace_id` 昇順） |
 | `build_daily_report` | 1プロダクト・1日分のレポートの中身を組み立てる | `inp: DailyReportInput` | `Report` |
 | `purge_cutoffs` | 保持期間の削除の基準日を出す | `today: date`、`cfg: DetectionConfig` | `PurgeCutoffs`（`evaluations` / `feedbacks` / `alerts` / `benchmark_pool`） |
@@ -152,12 +152,12 @@ flowchart TB
 
 ### 5-4. `summarize_runs`
 
-結果 R(run_id, 実行日時, kind, 基準の版, 新しい版, 基準, 新) と書く。
+結果 R(run_id, 実行日時, kind, 基準の版, 新しい版, 基準, 新) と書く。`product_id` は書いていなければ `product_a`、フラットの差（`flat_diff`）は書いていなければ `diff` と同じ。`diff` には `diff_for_compare(新, 基準)` の値を入れておく。
 
 | ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
 |---|---|---|---|---|---|
 | SR-01 | 正常系 | — | 結果が0件なら空のタプル | `results = ()` | `()` |
-| SR-02 | 正常系 | — | 同じ `run_id` の結果は1つのまとめになり、件数を数える | run-1 の結果3件 | まとめ1つ、`count=3` |
+| SR-02 | 正常系 | — | 同じ `run_id`・同じ `product_id` の結果は1つのまとめになり、件数を数える | run-1・product_a の結果3件 | まとめ1つ、`product_id="product_a"`、`count=3` |
 | SR-03 | 正常系 | — | `run_id` が違えば別のまとめになる | run-1 の結果2件、run-2 の結果1件 | まとめ2つ（run-1: `count=2`、run-2: `count=1`） |
 | SR-04 | 正常系 | — | `mean_diff` は差分の平均 | run-1: (3.5 → 3.3)、(3.5 → 3.1) | `mean_diff=−0.3` |
 | SR-05 | 正常系 | — | `degraded_count` は1件ずつの `is_degraded` が true の件数 | run-1: (3.5 → 3.4)、(3.5 → 3.0)、(3.5 → 2.5) | `degraded_count=2` |
@@ -196,6 +196,10 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | SR-16 | 異常系 | SR-12 | 1つの `run_id` に Judge のモデルが混ざっていたら誤り | run-2（`judge_change`、新しい版 "v1"、プロンプト "p2"）: モデル "judge-y" 1件・"judge-x" 1件 | `CoreInputError`、`code=MIXED_RUN`、`actual=("judge-x", "judge-y")`、文言 `1つの run_id に異なる new_judge_model_id が混ざっています（run_id: run-2, 値: judge-x, judge-y）` |
 | SR-17 | 異常系 | SR-12 | 1つの `run_id` に Judge のプロンプト版が混ざっていたら誤り | run-2（`judge_change`、新しい版 "v1"、モデル "judge-x"）: プロンプト "p3" 1件・"p2" 1件 | `CoreInputError`、`code=MIXED_RUN`、`actual=("p2", "p3")`、文言 `1つの run_id に異なる new_judge_prompt_version が混ざっています（run_id: run-2, 値: p2, p3）` |
 | SR-18 | 異常系 | SR-14 | 複数の項目が混ざっていたら、決まった順で最初の項目（`kind`）を報告する | run-1: (`config_change`, 新しい版 "v2") 1件・(`judge_change`, 新しい版 "v1") 1件 | `CoreInputError`、`code=MIXED_RUN`、`actual=("config_change", "judge_change")`、文言 `1つの run_id に異なる kind が混ざっています（run_id: run-1, 値: config_change, judge_change）` |
+| SR-19 | 正常系 | SR-02 | 同じ `run_id` でもプロダクトが違えば別のまとめになり、判定も別（混ぜると平均 −0.25 でデグレでなくなる: D-33） | run-1: product_a (3.5 → 3.0)×2、product_b (3.5 → 3.5)×2 | まとめ2つ。product_a: `count=2`、`mean_diff=−0.5`、`run_degraded=true`。product_b: `count=2`、`mean_diff=0.0`、`run_degraded=false` |
+| SR-20 | 正常系 | SR-11 | 同じ実行の中では `product_id` の昇順 | run-1: product_b の結果1件、product_a の結果1件（この順で渡す） | (product_a, product_b) の順 |
+| SR-21 | 正常系 | SR-10 | 並びは実行日時 → `run_id` → `product_id` の優先順 | run-a（11/27 00:00Z）の product_b・product_a、run-b（11/27 01:00Z）の product_b | (run-b/product_b, run-a/product_a, run-a/product_b) |
+| SR-22 | 異常系 | SR-14 | `kind` の混在は、プロダクトが違っても `run_id` 単位で誤り | run-1: product_a の `config_change` 1件・product_b の `judge_change` 1件 | `CoreInputError`、`code=MIXED_RUN`、`expected=None`、`actual=("config_change", "judge_change")`、文言 `1つの run_id に異なる kind が混ざっています（run_id: run-1, 値: config_change, judge_change）` |
 
 ### 5-5. `build_thumbs_down_rows`
 
@@ -275,7 +279,7 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 
 * 期待値の計算例: SR-06 は `((3.3 − 3.5) + (3.11 − 3.5)) ÷ 2 = −0.295…` を丸めて −0.30。SR-13 の平均差分は `(0 + 0.1 − 0.1 − 0.2 + 0 + 0.05 − 0.3 − 0.5 − 1.0 − 0.29) ÷ 10 = −0.224`（丸めて −0.22 なのでデグレでない）。
 * RC-06 の負の版（−0.004）は −0.0 になる。`-0.0 == 0.0` は true なので比較には影響しない。
-* 回帰結果に `product_id` を持たせる変更（F6）はまだモデルに入っていない。プロダクトで絞るのはリポジトリと main の仕事なので、`summarize_runs`・`build_daily_report` のテストは渡された結果をそのまま使う前提で書いている。
+* `summarize_runs` は `run_id` × `product_id` でまとめる（D-33）。回帰結果に `product_id` を持たせる変更（F6）はまだ `core/models.py` に入っていないので、実装のときに足す。プロダクトで絞って読むのはリポジトリと main の仕事なので、`build_daily_report` のテストは渡された結果をそのまま使う。
 
 ### 決めたこと（D-24）と、テストしないもの
 
