@@ -12,8 +12,8 @@
 | [unit_test_scoring.md](unit_test_scoring.md) | 総合品質スコア化の正常系・ハードゲート（3-6） | 42 | 16 | 17 | — | 9 |
 | [unit_test_penalty_flat.md](unit_test_penalty_flat.md) | 減点合算・フラットスコア（3-6） | 31 | 23 | 7 | — | 1 |
 | [unit_test_aggregation_detection.md](unit_test_aggregation_detection.md) | 日次集計（3-7）、劣化検知（3-8） | 62 | 18 | 42 | 2 | — |
-| [unit_test_benchmark_report.md](unit_test_benchmark_report.md) | ベンチマーク検証（3-9）、キャリブレーション（3-10）、レポート生成（3-11）、その他（3-12） | 124 | 76 | 31 | 17 | — |
-| **合計** | | **393** | 170 | 131 | 82 | 10 |
+| [unit_test_benchmark_report.md](unit_test_benchmark_report.md) | ベンチマーク検証（3-9）、キャリブレーション（3-10）、レポート生成（3-11）、その他（3-12） | 129 | 78 | 31 | 20 | — |
+| **合計** | | **398** | 172 | 131 | 85 | 10 |
 
 「ハードゲート」は即0点になるかどうかを見るケースで、即0点にならない側（「ハードゲート（非該当）」）も含む。
 

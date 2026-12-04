@@ -1,9 +1,9 @@
 # 単体テスト要件: ベンチマーク検証・キャリブレーション・レポート生成・その他
 
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
-**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
+**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
-この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全124件）。
+この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全129件）。
 
 ---
 
@@ -141,6 +141,11 @@ flowchart TB
 | CB-10 | 境界値 | CB-09 | 別の組でも、10進で同じ差なら同じ `diff` になる | `entry`（基準 3.305）、`scored`（新 3.01）、`ctx_config` | `diff` = −0.295（`assertEqual`） |
 | CB-11 | 正常系 | — | フラットスコアの差 `flat_diff` も記録し、`diff_for_compare` で取る（D-30・D-32） | `entry`（フラット 3.6）、`scored`（フラット 3.4）、`ctx_config` | `flat_diff` = −0.2（`assertEqual`。float で引くと −0.20000000000000018） |
 | CB-12 | 正常系 | CB-05 | 基準の版と新しい版が違っても弾かない（版をそろえるのは main の仕事。D-33 の当初案の「版の違う件はスキップ」は D-42 でやめた） | `entry`（`config_version="v0"`）、`scored`（`config_version="v1"`）、`ctx_judge` | エラーにならない。`base_config_version="v0"`、`new_config_version="v1"` |
+| CB-13 | 正常系 | CB-11 | フラットスコアの基準と新しい値を `base_flat_score` / `new_flat_score` に入れる（調整後の名前にそろえる: D-51） | `entry`（フラット 3.6）、`scored`（フラット 3.4）、`ctx_config` | `base_flat_score=3.6`、`new_flat_score=3.4` |
+| CB-14 | 正常系 | CB-15 | `product_id` はテストセットの `entry` から取る（F6・D-51） | `entry`（`product_a`）、`scored`（`product_a`）、`ctx_config` | `product_id="product_a"` |
+| CB-15 | 異常系 | CB-14 | テストセットの1件と新スコアの `product_id` が違えば呼び出し側の誤り（黙ってどちらかを採らない: D-51） | `entry`（`product_a`）、`scored`（`product_id="product_b"`）、`ctx_config` | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_b"`、文言 `product_id が一致しません（テストセット: product_a, 新スコア: product_b）` |
+| CB-16 | 異常系 | CB-06 | `trace_id` と `product_id` の両方が違えば、先に確かめる `trace_id` の誤りを投げる（`trace_id` → `product_id` → `kind` と Judge の版: D-51） | `entry`（`t-001`・`product_a`）、`scored`（`trace_id="t-999"`・`product_id="product_b"`）、`ctx_config` | `CoreInputError`、`code=TRACE_ID_MISMATCH`、`expected="t-001"`、`actual="t-999"`（CB-06 と同じ文言） |
+| CB-17 | 異常系 | CB-07 | `product_id` の食い違いと Judge の版の誤りが両方あれば、`product_id` の誤りを投げる（D-51） | `entry`（`product_a`）、`scored`（`product_id="product_b"`）、`ctx_config` のうち `new_judge_model_id="judge-x"`・`new_judge_prompt_version="p2"` | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_b"`（CB-15 と同じ文言） |
 
 ### 5-3. `is_degraded`
 
@@ -340,5 +345,5 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 |---|---|---|
 | O1 | 「版の境目」を先頭の行（表の中に前の日が無い）に書くか。0件の日（`config_versions=()`）を挟んだとき、前後で版が違えば「変わった」とみなすか | **D-49 で決まった**: 0件の日は飛ばし、評価のある直近の前の日と比べる。表の中に評価のある前の日が無い日には書かない。RE-19・RE-25〜RE-27 |
 | O2 | 「版の境目」の文言や、D-40 の「平均差分（調整後・判定に使う）」「フラットの平均差分（参考）」のような列見出しを確かめるか（Q2 では列見出しを確かめないとした） | **D-50 で決まった**: 判定に使う方と参考の2つの列見出しだけを固定し、確かめる。ほかの列見出しは Q2 のまま確かめない。「版の境目」は 3-11 で決まった文言なので確かめる。RE-28 |
-| O3 | `BenchmarkRunResult` に足すフラットの基準・新スコアの名前と、`product_id`（F6）を entry と scored のどちらから取るか、食い違ったら誤りにするか | CB-11 は `flat_diff` だけを確かめる。`product_id` の取り方のケースは決まるまで置かない |
+| O3 | `BenchmarkRunResult` に足すフラットの基準・新スコアの名前と、`product_id`（F6）を entry と scored のどちらから取るか、食い違ったら誤りにするか | **D-51 で決まった**: 名前は `base_flat_score` / `new_flat_score`。`product_id` は entry から取り、scored と違えば `CoreInputError(PRODUCT_MISMATCH)`。確かめる順は `trace_id` → `product_id` → `kind` と Judge の版。CB-13〜CB-17 |
 | O4 | F10 で purge の対象に足す `IngestLedger.purge_before` に、`PurgeCutoffs` のどの日付を渡すか（`PurgeCutoffs` は4つの日付だけを持つ） | 保持1年なので `evaluations` と同じ日付と読めるが、3章に書かれていないのでケースは置かない |
