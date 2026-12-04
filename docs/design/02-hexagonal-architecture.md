@@ -267,10 +267,10 @@ sequenceDiagram
             M->>C: レポート生成（推移表・thumbs_down 一覧・回帰結果）
             C-->>M: Report
         end
+        M->>RW: write(Report)（先に書き出す。D-35）
         opt いずれかの基準が発火
-            M->>N: notify(アラート)
+            M->>N: notify(アラート)（書き出しの後。再実行で二重に届かない）
         end
-        M->>RW: write(Report)
     end
 ```
 
