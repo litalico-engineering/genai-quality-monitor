@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-4 Config の検証](../design/03-core-functions.md#3-4-config-の検証coreconfig_validationpy)、[3-5 変換ステップ](../design/03-core-functions.md#3-5-変換ステップcoreconversionpy)、[3-6 `score_one`](../design/03-core-functions.md#3-6-総合品質スコア化corescoringpy)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md)、[設計検討メモ D-10・D-14・D-20・D-22・D-23・D-24](../design/design-notes.md)
 **関連**: [単体テスト要件: 総合品質スコア化（正常系・ハードゲート）](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)、[要件定義 前準備④ 設定ファイル](../requirements/mock_prep_requirements.md)
 
-この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全120件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
+この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全125件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
 
 ---
 
@@ -146,6 +146,9 @@ flowchart TD
 | VS-41 | 異常系 | — | 範囲外かつ小数第2位があるマッピング値は、範囲の問題1件だけ（D-25 U2） | `OK: 4.15` | `ConfigError`、problems = [(`normalization.OK`, `0.0〜4.0 で指定してください（値: 4.15）`)] |
 | VS-42 | 異常系 | — | 0 以下かつ小数第2位がある重みは、正の数の問題1件だけ（D-25 U2） | `defaults.weights.QC-01: -0.15` | `ConfigError`、problems = [(`defaults.weights.QC-01`, `正の数を指定してください（値: -0.15）`)] |
 | VS-43 | 異常系 | — | 数でない文字列のマッピング値は、数の問題1件だけで、文字列は引用符付きで書く（D-25 U2・U4） | `OK: "high"` | `ConfigError`、problems = [(`normalization.OK`, `数を指定してください（値: 'high'）`)] |
+| VS-44 | 境界値 | VS-02 | 五段階のマッピングも 4.0 を超えれば弾く（D-34） | YAML-S5 のうち `5: 4.1` | `ConfigError`、problems = [(`normalization.5`, `0.0〜4.0 で指定してください（値: 4.1）`)] |
+| VS-45 | 境界値 | VS-02 | 五段階のマッピングも 0.0 を下回れば弾く（D-34） | YAML-S5 のうち `1: -0.1` | `ConfigError`、problems = [(`normalization.1`, `0.0〜4.0 で指定してください（値: -0.1）`)] |
+| VS-46 | 異常系 | — | 五段階のマッピングも小数第2位があれば弾く（D-34・D-22） | YAML-S5 のうち `3: 2.05` | `ConfigError`、problems = [(`normalization.3`, `小数第1位までで指定してください（値: 2.05）`)] |
 
 ### 5-2. `validate_detection_config`
 
@@ -217,6 +220,8 @@ flowchart TD
 | NM-19 | 異常系 | — | 真偽値のラベルは `"True"` になり、マッピングに無い | Config-B5、`output_format: "five_level"`、QC-01 = `True` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-01")`、`detail` = `QC-01 のラベル「True」は正規化マッピングにありません（形式: five_level）` |
 | NM-20 | 異常系 | — | エラーには生評価の `trace_id` が入る | NM-14 と同じ | `ScoringError.trace_id` = "t-001" |
 | NM-21 | 異常系 | NM-06 | 未定義の QC は、値が null でもキーがあれば `UNKNOWN_QC`（D-24） | Config-B、QC-06 = `None` を足す | `ScoringError(UNKNOWN_QC, qc_id="QC-06")`、`detail` = `QC-06 は Config に定義がありません` |
+| NM-22 | 正常系 | NM-23 | 五段階の `1`〜`5` のすべてがマッピングどおりのスコアになる（D-34） | Config-B5、`output_format: "five_level"`、QC-01 = `1`、QC-02 = `2`、QC-03 = `3`、QC-04 = `4`、QC-05 = `5` | QC-01 = 0.0、QC-02 = 1.0、QC-03 = 2.0、QC-04 = 3.0、QC-05 = 4.0 |
+| NM-23 | 境界値 | NM-22 | 五段階の下側の範囲外（`0`）も `UNKNOWN_LABEL`（上側は NM-17） | Config-B5、`output_format: "five_level"`、QC-01 = `0` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-01")`、`detail` = `QC-01 のラベル「0」は正規化マッピングにありません（形式: five_level）` |
 
 ### 5-5. `decide_eligibility`（②）／ `decide_weights`（③）
 
@@ -281,3 +286,9 @@ flowchart TD
 | U2 | 1つの値が複数の規則に反するとき | 1件だけ。数か → 範囲 → 小数の桁数 の順で最初に反した規則 | VS-41〜VS-43・VD-29 |
 | U3 | 異常検知 Config の整数・真偽値 | 変換ステップ Config と同じ。整数は float にし、真偽値は日数・年数でも弾く | VD-26〜VD-28 |
 | U4 | 文言の `{値}` の書き方 | Python の `repr()`（文字列は引用符付き） | VS-05・VS-34・VS-43・VD-20 ほか |
+
+### #2 のレビュー後の決定（D-34〜D-39）
+
+| 決定 | 中身 | ケース |
+|---|---|---|
+| D-34 | 五段階は通しのテストに入れず、①正規化・1件スコア化・Config 検証の単体テストだけで保証する（形式が効くのは①だけ） | NM-22・NM-23・VS-44〜VS-46、[スコア化の文書](unit_test_scoring.md) の SO-09 |
