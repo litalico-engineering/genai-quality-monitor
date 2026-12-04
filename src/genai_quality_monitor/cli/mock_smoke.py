@@ -118,6 +118,8 @@ def main(argv: list[str] | None = None) -> int:
                 trace_id=jr.trace_id, message_id=jr.message_id, product_id=jr.product_id,
                 idempotency_key=ev.idempotency_key, evaluated_at_utc=ts, target_date_jst=target_date_jst(ts),
                 adjusted_score=score, flat_score=score, hard_gate_triggered=hard_gate,
+                adjusted_score_unclamped=None if hard_gate else score,  # 仮の値（score と同じ）
+                flat_score_unclamped=None if hard_gate else score,
                 qc_raw_labels={qc: j.label for qc, j in jr.qc_results.items()},
                 qc_scores=scores, qc_reasons={qc: j.reason for qc, j in jr.qc_results.items()},
                 qc_eligible={qc: True for qc in scores}, config_version="placeholder",
