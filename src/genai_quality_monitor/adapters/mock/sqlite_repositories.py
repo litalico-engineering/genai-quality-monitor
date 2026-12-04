@@ -81,7 +81,8 @@ class SQLiteIngestLedger:
 
 _EVAL_COLUMNS = (
     "trace_id, message_id, product_id, idempotency_key, evaluated_at_utc, target_date_jst, "
-    "adjusted_score, flat_score, hard_gate_triggered, qc_raw_labels, qc_scores, qc_reasons, "
+    "adjusted_score, flat_score, hard_gate_triggered, adjusted_score_unclamped, flat_score_unclamped, "
+    "qc_raw_labels, qc_scores, qc_reasons, "
     "qc_eligible, config_version, judge_model_id, judge_prompt_version, model_id, prompt_version"
 )
 
@@ -97,6 +98,8 @@ def _row_to_evaluation(row: sqlite3.Row) -> EvaluationRecord:
         adjusted_score=row["adjusted_score"],
         flat_score=row["flat_score"],
         hard_gate_triggered=bool(row["hard_gate_triggered"]),
+        adjusted_score_unclamped=row["adjusted_score_unclamped"],
+        flat_score_unclamped=row["flat_score_unclamped"],
         qc_raw_labels=json.loads(row["qc_raw_labels"]),
         qc_scores=json.loads(row["qc_scores"]),
         qc_reasons=json.loads(row["qc_reasons"]),
@@ -128,7 +131,7 @@ class SQLiteEvaluationRepository:
         return _insert_if_absent(
             self._conn,
             f"INSERT INTO evaluations ({_EVAL_COLUMNS}) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 record.trace_id,
                 record.message_id,
@@ -139,6 +142,8 @@ class SQLiteEvaluationRepository:
                 record.adjusted_score,
                 record.flat_score,
                 int(record.hard_gate_triggered),
+                record.adjusted_score_unclamped,
+                record.flat_score_unclamped,
                 _dumps(dict(record.qc_raw_labels)),
                 _dumps(dict(record.qc_scores)),
                 _dumps(dict(record.qc_reasons)),

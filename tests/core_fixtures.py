@@ -272,6 +272,8 @@ def ev(
         adjusted_score=score,
         flat_score=score,
         hard_gate_triggered=hard_gate,
+        adjusted_score_unclamped=None if hard_gate else score,
+        flat_score_unclamped=None if hard_gate else score,
         qc_raw_labels={},
         qc_scores=qc_scores,
         qc_reasons={},

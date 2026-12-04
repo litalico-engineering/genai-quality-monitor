@@ -49,6 +49,8 @@ class EvaluationRepositoryTest(unittest.TestCase):
         rec = evaluation(
             adjusted_score=0.0,
             hard_gate_triggered=True,
+            adjusted_score_unclamped=None,
+            flat_score_unclamped=None,
             qc_raw_labels={"QC-01": "critical", "QC-02": 5},
             qc_scores={"QC-01": 0.0, "QC-02": 4.0},
             qc_reasons={"QC-01": "事実と異なる", "QC-02": None},
@@ -56,6 +58,14 @@ class EvaluationRepositoryTest(unittest.TestCase):
         )
         self.assertTrue(self.repo.save(rec))
         self.assertEqual(self.repo.get(rec.trace_id), rec)
+
+    def test_round_trip_keeps_negative_unclamped_scores(self) -> None:
+        rec = evaluation(
+            adjusted_score=0.0, flat_score=0.0, adjusted_score_unclamped=-5.0, flat_score_unclamped=-2.5
+        )
+        self.assertTrue(self.repo.save(rec))
+        got = self.repo.get(rec.trace_id)
+        self.assertEqual((got.adjusted_score_unclamped, got.flat_score_unclamped), (-5.0, -2.5))
 
     def test_duplicate_trace_id_or_hash_is_not_saved(self) -> None:
         rec = evaluation()
