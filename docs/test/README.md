@@ -102,12 +102,12 @@ DoD は [設計概要 7章](../design/design-overview.md) のもの。DoD-1-b・
 
 ## 5. 設計で決まっていない点
 
-ケースにする前に設計で決める必要があるもの。決まるまで、その部分のケースは置かない。
+いまは無い。以前ここに挙げていた O1〜O4 と K8 の文言は、PR #6 の決定で決まり、ケースに入れた。
 
-| # | 決まっていないこと | 文書 |
+| # | 決まったこと | ケース |
 |---|---|---|
-| O1 | 「版の境目」を先頭の行や、0件の日を挟んだときにどう出すか | [benchmark](unit_test_benchmark_report.md) 6章 |
-| O2 | 列見出しを確かめるか（D-40 の「判定に使う」「参考」の区別） | 同上 |
-| O3 | `BenchmarkRunResult` に足すフラットのスコアの名前と、`product_id`（F6）の取り方 | 同上 |
-| O4 | `IngestLedger.purge_before` に渡す削除の日付（F10） | 同上 |
-| — | 3章 3-13-8 の K8 の文言（「13日間は [D] が空」は窓の定義と合わず、空なのは7日目まで） | [aggregation](unit_test_aggregation_detection.md) 6章 |
+| O1 | 版の境目は、0件の日を飛ばして評価のある直近の前の日と比べる。表の中に評価のある前の日が無い日には書かない（D-49） | RE-19・RE-25〜RE-27 |
+| O2 | 回帰結果の「判定に使う」「参考」の2つの列見出しだけを固定し、確かめる（D-50） | RE-28 |
+| O3 | フラットのスコアは `base_flat_score` / `new_flat_score`。`product_id` は entry から取り、新スコアと違えば `PRODUCT_MISMATCH`（D-51） | CB-13〜CB-17 |
+| O4 | 台帳は `PurgeCutoffs.evaluations` の日付と、台帳に記録した基準日で消す（D-52）。コアの関数は変わらない | リポジトリのテスト（[benchmark](unit_test_benchmark_report.md) の「4. 対象外」） |
+| K8 | 3章 3-13-8 の文言を窓の定義に合わせて直した（[D] が空なのは7日目まで） | DT-27〜DT-30（変更なし） |

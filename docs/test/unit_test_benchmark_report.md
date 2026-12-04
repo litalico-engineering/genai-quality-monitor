@@ -1,7 +1,7 @@
 # 単体テスト要件: ベンチマーク検証・キャリブレーション・レポート生成・その他
 
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
-**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
+**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
 この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全129件）。
 
@@ -97,6 +97,7 @@ flowchart TB
 * 回帰結果を期間・プロダクトで読むこと（F6）→ リポジトリ（アダプタ）のテスト
 * （基準日, プロダクト）ごとに最新の実行のアラートを選ぶこと（D-36・D-44）→ `AlertRepository` のテスト。`build_daily_report` は渡された `alert_history` をそのまま並べる
 * `ReportWriter` が Markdown・CSV にする形 → アダプタのテスト
+* 台帳（`IngestLedger`）を `PurgeCutoffs.evaluations` の日付と、台帳に記録した基準日で消すこと（F10・D-52）→ リポジトリ（アダプタ）のテスト。main が `evaluations` の日付を渡すことは結合のテスト。コアの `purge_cutoffs` は変わらず、`evaluations` の日付は PC-01・PC-03 で確かめる
 
 ---
 
@@ -339,11 +340,13 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 |---|---|---|---|---|
 | DoD-6-a-2 | 90日を過ぎたテストセットを、どの日付の列で数えるか | `target_date_jst`（評価の基準日）で数える。`target_date_jst < benchmark_pool` を消す | 回帰の件を選ぶ `sample_pool(since=基準日 − 89日)` も基準日で絞っているので、同じ列で数えれば「消える件」と「回帰に使えない件」が一致する。`stored_at_utc` で数えると、取り込みが遅れた件ほど長く残り、回帰の対象期間とずれる | PC-07（基準日の値）。消す・残すの境界はアダプタのテスト |
 
-### 設計で決まっていない点（#2 のレビュー後の決定を反映するときに見つかったもの）
+### 設計で決まっていなかった点（D-49〜D-52 で決まった）
+
+#2 のレビュー後の決定を反映するときに見つかり、PR #6 で決まったもの。
 
 | # | 決まっていないこと | いまの扱い |
 |---|---|---|
 | O1 | 「版の境目」を先頭の行（表の中に前の日が無い）に書くか。0件の日（`config_versions=()`）を挟んだとき、前後で版が違えば「変わった」とみなすか | **D-49 で決まった**: 0件の日は飛ばし、評価のある直近の前の日と比べる。表の中に評価のある前の日が無い日には書かない。RE-19・RE-25〜RE-27 |
 | O2 | 「版の境目」の文言や、D-40 の「平均差分（調整後・判定に使う）」「フラットの平均差分（参考）」のような列見出しを確かめるか（Q2 では列見出しを確かめないとした） | **D-50 で決まった**: 判定に使う方と参考の2つの列見出しだけを固定し、確かめる。ほかの列見出しは Q2 のまま確かめない。「版の境目」は 3-11 で決まった文言なので確かめる。RE-28 |
 | O3 | `BenchmarkRunResult` に足すフラットの基準・新スコアの名前と、`product_id`（F6）を entry と scored のどちらから取るか、食い違ったら誤りにするか | **D-51 で決まった**: 名前は `base_flat_score` / `new_flat_score`。`product_id` は entry から取り、scored と違えば `CoreInputError(PRODUCT_MISMATCH)`。確かめる順は `trace_id` → `product_id` → `kind` と Judge の版。CB-13〜CB-17 |
-| O4 | F10 で purge の対象に足す `IngestLedger.purge_before` に、`PurgeCutoffs` のどの日付を渡すか（`PurgeCutoffs` は4つの日付だけを持つ） | 保持1年なので `evaluations` と同じ日付と読めるが、3章に書かれていないのでケースは置かない |
+| O4 | F10 で purge の対象に足す `IngestLedger.purge_before` に、`PurgeCutoffs` のどの日付を渡すか（`PurgeCutoffs` は4つの日付だけを持つ） | **D-52 で決まった**: `PurgeCutoffs.evaluations` を渡し、台帳に記録した基準日で消す。コアの関数は変わらないので、コアのケースは足さず「4. 対象外」に書いた（リポジトリのテスト） |
