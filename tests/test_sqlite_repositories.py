@@ -15,7 +15,7 @@ from genai_quality_monitor.adapters.mock import (
     SQLiteIngestLedger,
     connect,
 )
-from genai_quality_monitor.core.models import BenchmarkRunResult, ContentRecord
+from genai_quality_monitor.core.models import BenchmarkKind, BenchmarkRunResult, ContentRecord
 
 from .factories import evaluation, feedback, pool_entry
 
@@ -163,12 +163,17 @@ class BenchmarkRepositoryTest(unittest.TestCase):
 
     def test_run_results(self) -> None:
         now = datetime(2026, 11, 24, 1, tzinfo=timezone.utc)
-        r = BenchmarkRunResult("run-1", "t000", 3.5, 3.0, now, "v1", "new-model", "p2")
+        r = BenchmarkRunResult(
+            run_id="run-1", trace_id="t000", product_id="product-a",
+            kind=BenchmarkKind.JUDGE_CHANGE, executed_at_utc=now,
+            base_adjusted_score=3.5, new_adjusted_score=3.0, base_flat_score=3.6, new_flat_score=3.4,
+            diff=-0.5, flat_diff=-0.2, base_config_version="v1", new_config_version="v1",
+            new_judge_model_id="new-model", new_judge_prompt_version="p2",
+        )
         self.repo.save_run_result(r)
-        self.repo.save_run_result(replace(r, new_adjusted_score=2.5))  # 再実行で上書き
+        self.repo.save_run_result(replace(r, new_adjusted_score=2.5, diff=-1.0))  # 再実行で上書き
         got = self.repo.list_run_results("run-1")
-        self.assertEqual(len(got), 1)
-        self.assertAlmostEqual(got[0].diff, -1.0)
+        self.assertEqual(got, [replace(r, new_adjusted_score=2.5, diff=-1.0)])
         self.assertEqual(self.repo.list_run_results("run-x"), [])
 
 

@@ -29,6 +29,7 @@ from ..core.judge_result import parse_judge_result
 from ..core.models import (
     Alert,
     AlertKind,
+    BenchmarkKind,
     BenchmarkPoolEntry,
     BenchmarkRunResult,
     ContentRecord,
@@ -39,6 +40,7 @@ from ..core.models import (
     Report,
     ReportTable,
 )
+from ..core.rounding import diff_for_compare
 from ..core.timeutil import parse_utc, target_date_jst
 
 # Core 未実装のための仮の正規化（三値のみ）。本実装では変換アダプタ Config を使う
@@ -151,8 +153,20 @@ def main(argv: list[str] | None = None) -> int:
             continue
         new_score = min(five[j.label] for j in jr.qc_results.values())  # 仮の値
         benchmark.save_run_result(BenchmarkRunResult(
-            run_id, entry.trace_id, entry.base_adjusted_score, new_score,
-            datetime.now(timezone.utc), "placeholder", jr.judge_model_id,
+            run_id=run_id,
+            trace_id=entry.trace_id,
+            product_id=entry.product_id,
+            kind=BenchmarkKind.JUDGE_CHANGE,
+            executed_at_utc=datetime.now(timezone.utc),
+            base_adjusted_score=entry.base_adjusted_score,
+            new_adjusted_score=new_score,
+            base_flat_score=entry.base_flat_score,
+            new_flat_score=new_score,  # 仮の値（フラットも同じにしておく）
+            diff=diff_for_compare(new_score, entry.base_adjusted_score),
+            flat_diff=diff_for_compare(new_score, entry.base_flat_score),
+            base_config_version=entry.config_version,
+            new_config_version="placeholder",
+            new_judge_model_id=jr.judge_model_id,
         ))
     runs = benchmark.list_run_results(run_id)
     print(f"[Benchmark] 回帰結果 {len(runs)} 件 / 90日超の削除 "
