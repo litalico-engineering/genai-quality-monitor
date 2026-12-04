@@ -113,12 +113,13 @@ flowchart LR
 | P6 | 閾値の比較は丸めてから | スコアの有効桁は小数第2位までなので、閾値と比べる値は **小数第3位を四捨五入して小数第2位にしてから** 比べる（`round_for_compare`: 3-12）。例: `3.5 - 3.8` は `-0.2999999999999998` になるが、丸めると `-0.30` でデグレと判定される。率（④ 即0点率）は **百分率にしてから** 同じく丸める（1/29 = 3.448…% → 3.45% で、3% を超えるので発火。0.03448… をそのまま小数第2位にすると 0.03 になり、発火しなくなるため）。保存する値は丸めない **差と閾値を比べるもの（②③・デグレ判定）は、差を取る前に2つの値をそれぞれ `Decimal(str(値))` にしてから引き、その差を丸める**（float で引いてから丸めると、10進でちょうど −0.295 の差が値の組み合わせしだいで −0.30 にも −0.29 にもなるため。例: 3.01 − 3.305 は float で −0.29500…04、3.205 − 3.5 は −0.29499…93。D-32）。 |
 | P7 | 割る数が0なら値なし | 平均・率は件数0なら `None`。0 で割らない |
 | P8 | 1プロダクト分だけ受け取る | 集計・検知・レポートの関数は1プロダクトのデータだけを受け取る。混ざっていたら `ValueError`（D-14） |
+| P9 | 前提を確かめる場所は1か所 | 入力の前提（算出対象の QC がある、窓の `start` ≤ `end`、値が有限の数など）を呼び出し元の関数や Config の検証が保証しているときは、呼ばれる側では確かめない。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（テストもしない）。そうした関数は「エラー」の行に「なし」と、前提を保証する場所を書く（D-48） |
 
 ---
 
 ## 3-3. 新しく足すデータ型
 
-既存の型（`RawJudgeResult`・`EvaluationRecord`・`EvaluationWithFeedback`・`BenchmarkPoolEntry`・`BenchmarkRunResult`・`Alert`・`Report` など）は `core/models.py` にある。ここでは、純粋関数のために新しく足す型だけを並べる。
+既存の型（`RawJudgeResult`・`EvaluationRecord`・`EvaluationWithFeedback`・`BenchmarkPoolEntry`・`BenchmarkRunResult`・`Alert`・`Report` など）は `core/models.py` にある。ここでは、純粋関数のために新しく足す型だけを並べる。既存の型には次のフィールドを足す: `BenchmarkRunResult` に `product_id`（F6）・`base_flat_score`・`new_flat_score`（フラットスコアの基準と新しい値。名前は `base_adjusted_score` / `new_adjusted_score`・`BenchmarkPoolEntry.base_flat_score` にそろえる。D-30・D-51）。
 
 ```mermaid
 classDiagram
@@ -273,7 +274,7 @@ def validate_scoring_config(raw: Mapping[str, Any]) -> ScoringConfig
 |---|---|
 | 役割 | 変換ステップ Config の中身を検証し、`ScoringConfig` にする |
 | 規則 | ・`config_version` が空でない<br/>・`judge_output_format` が `ternary` / `five_level` のどちらか<br/>・正規化マッピングのキーが形式と合う（三値: `OK` `warning` `critical`、五段階: `1`〜`5`）。キーは文字列にそろえる<br/>・マッピングの値が 0.0〜4.0 で、**小数第1位まで**（第2位以降があればエラー。D-22）<br/>・`defaults` で全 QC に算出対象フラグと重みがある。重みは正の数で **小数第1位まで**（D-22）<br/>・`products.<id>` の上書きに出てくる QC は `qc_ids` にあるものだけ。重みは正の数で小数第1位まで |
-| 追加の規則（D-24） | ・必須のキーが無ければエラー（`products` は無くてよい）<br/>・QC の一覧は `defaults.eligible` のキー。`defaults.weights`・上書きにそれ以外の QC があればエラー<br/>・数値は整数も受け付けて float にする（`4` → 4.0）。`true` / `false` は数として受け付けない<br/>・算出対象フラグは `true` / `false` だけ<br/>・`judge_output_format` が不明なら、正規化マッピングのキーは確かめない（照らし合わせる形式が決まらないため。D-25 U1）<br/>・1つの値が複数の規則に反しても `problems` には1件だけ入れる。数か → 範囲 → 小数の桁数 の順に確かめ、最初に反した規則を記録する（D-25 U2）<br/>・既定値、または上書きを重ねた結果、算出対象の QC が1つも無いプロダクトがあればエラー（`score_one` の `NO_ELIGIBLE_QC` も念のため残す） |
+| 追加の規則（D-24） | ・必須のキーが無ければエラー（`products` は無くてよい）<br/>・QC の一覧は `defaults.eligible` のキー。`defaults.weights`・上書きにそれ以外の QC があればエラー<br/>・数値は整数も受け付けて float にする（`4` → 4.0）。`true` / `false` と、YAML で float になる有限でない数（`.nan`・`.inf`・`-.inf`）は数として受け付けない（D-47）<br/>・算出対象フラグは `true` / `false` だけ<br/>・`judge_output_format` が不明なら、正規化マッピングのキーは確かめない（照らし合わせる形式が決まらないため。D-25 U1）<br/>・1つの値が複数の規則に反しても `problems` には1件だけ入れる。数か → 範囲 → 小数の桁数 の順に確かめ、最初に反した規則を記録する（D-25 U2）<br/>・既定値、または上書きを重ねた結果、算出対象の QC が1つも無いプロダクトがあればエラー（`score_one` の `NO_ELIGIBLE_QC` も念のため残す） |
 | エラー | 規則に1つでも反したら `ConfigError`。反したものを全部 `problems` に入れてから投げる（文言は 3-15） |
 
 ### `validate_detection_config`
@@ -285,7 +286,7 @@ def validate_detection_config(raw: Mapping[str, Any]) -> DetectionConfig
 | | |
 |---|---|
 | 役割 | 異常検知 Config を検証し、`DetectionConfig` にする |
-| 規則 | ・`floor` が 0.0〜4.0<br/>・`gradual_threshold` / `sudden_threshold` / `degrade_threshold` が 0 以下<br/>・`hard_gate_rate_threshold` が 0〜1<br/>・閾値はすべて **小数第2位まで**（D-24）<br/>・日数・年数はすべて 1 以上の整数<br/>・`timezone` は `Asia/Tokyo` だけ（基準日の計算が JST 固定のため）<br/>・必須のキーが無ければエラー<br/>・数値の受け付け方は変換ステップ Config と同じ: 閾値は整数も受け付けて float にし（`3` → 3.0）、`true` / `false` は数として受け付けない（日数・年数でも）。1つの値には1件だけ、数か → 範囲 → 小数の桁数（日数・年数は整数か） の順で確かめる（D-25 U2・U3） |
+| 規則 | ・`floor` が 0.0〜4.0<br/>・`gradual_threshold` / `sudden_threshold` / `degrade_threshold` が 0 以下<br/>・`hard_gate_rate_threshold` が 0〜1<br/>・閾値はすべて **小数第2位まで**（D-24）<br/>・日数・年数はすべて 1 以上の整数<br/>・`timezone` は `Asia/Tokyo` だけ（基準日の計算が JST 固定のため）<br/>・必須のキーが無ければエラー<br/>・数値の受け付け方は変換ステップ Config と同じ: 閾値は整数も受け付けて float にし（`3` → 3.0）、`true` / `false` と、YAML で float になる有限でない数（`.nan`・`.inf`・`-.inf`）は数として受け付けない（日数・年数でも。D-47）。1つの値には1件だけ、数か → 範囲 → 小数の桁数（日数・年数は整数か） の順で確かめる（D-25 U2・U3） |
 | エラー | `ConfigError` |
 
 ---
@@ -371,6 +372,7 @@ def is_hard_gate(scores: Mapping[str, float], eligible: Mapping[str, bool]) -> b
 |---|---|
 | 役割 | 算出対象の QC に 0.0 があるか |
 | 規則 | 算出対象外の QC が 0.0 でも即0点にしない。0.0 との比較は P6 の丸めをしてから行う |
+| エラー | なし。前提「算出対象の QC が1つ以上あり、そのスコアがすべてある」は呼び出し元の `score_one` が保証する（`NO_ELIGIBLE_QC`・`MISSING_QC`）。「スコア・重みが有限の数」は Config の検証が保証する（D-47）。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48） |
 
 ### `penalty_score`（⑤）
 
@@ -384,6 +386,7 @@ def penalty_score(
 |---|---|
 | 役割 | `4.0 - 0.5 × Σ{重み × (4.0 - スコア)^2}` を算出対象の QC だけで計算する |
 | 規則 | 下限で止めない（負の値も返す）。上限は式の形から 4.0 |
+| エラー | なし（前提は `is_hard_gate` と同じ。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48）） |
 | 例 | 重み 1.0 で 1軸 2.0 → `4.0 - 0.5 × 4 = 2.0`／2軸 1.0 → `4.0 - 0.5 × 18 = -5.0` |
 
 ### `compute_total_score`
@@ -398,6 +401,7 @@ def compute_total_score(
 |---|---|
 | 役割 | 即0点の判定と減点合算をまとめ、調整後スコアとフラットスコアを出す |
 | 規則 | ・即0点 → 調整後・フラットとも 0.0、`*_unclamped` は `None`<br/>・それ以外 → `penalty_score` を Config の重みで1回、全部 1.0 で1回呼び、それぞれ `max(0.0, 値)` にする<br/>・フラットスコア専用の関数は作らない（式を1か所にする） |
+| エラー | なし（前提は `is_hard_gate` と同じ。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48）） |
 
 境界値（全 QC 算出対象・重み 1.0）:
 
@@ -459,6 +463,7 @@ def discover_products(records: Sequence[EvaluationWithFeedback]) -> tuple[str, .
 |---|---|
 | 役割 | データに含まれる `product_id` を重複なく返す（プロダクトの一覧を設定に持たない: D-14） |
 | 並び順 | 文字列の昇順 |
+| エラー | なし（受け付けない入力が無い。0件なら空を返す） |
 
 ### `daily_stats`
 
@@ -481,6 +486,7 @@ def window_stats(days: Sequence[DayStats], start: date, end: date) -> WindowStat
 |---|---|
 | 役割 | 期間（両端を含む）の合計と件数を足し、移動平均を出す |
 | 規則 | 平均は **合計 ÷ 件数**（日ごとの平均の平均ではない）。件数0なら `None` |
+| エラー | なし。前提「`start` ≤ `end`」は、呼び出し元の `aggregate_daily` が検証済みの `window_days`（1 以上）から窓を作るので保証される。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48） |
 
 ### `aggregate_daily`
 
@@ -532,6 +538,7 @@ flowchart LR
 | | |
 |---|---|
 | `detect` の規則 | ・①〜④を必ず全部呼び、`criteria` に①〜④の順で4つ入れる（スキップも結果として残す）<br/>・`FIRED` のものだけ `Alert(kind, target_date=base_date, value, threshold, product_id, message)` にする<br/>・比較は P6 の丸めをしてから。②③の差は `diff_for_compare` で取る（D-32）（④は **件数から `Decimal` で** 百分率を出して丸め、`3.00` と比べる。`Decimal(即0点件数) × 100 ÷ Decimal(有効件数)`。小数の率に 100 を掛けない: D-24）。`value` は丸めずに持つ<br/>・最小件数による判定スキップは設けない（D-5） |
+| エラー（`check_*` ×4・`detect`） | なし。入力は `aggregate_daily` の出力と検証済みの異常検知 Config だけ（閾値が有限の数であることは D-47）。窓が空のときは誤りではなく `SKIPPED`。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48） |
 | 例 | [B] 平均 3.15・[D] 平均 3.50・[A] 0件 → ① FIRED、② FIRED（−0.35）、③④ SKIPPED |
 
 ---
@@ -549,7 +556,7 @@ def compare_with_baseline(
 | | |
 |---|---|
 | 役割 | テストセットの1件の基準スコアと、新しいスコアを並べる。差分は2つ持つ: **`diff` = 調整後スコアの差**（新 − 基準。デグレ判定に使う）、**`flat_diff` = フラットスコアの差**（重みの影響かマッピングの影響かを切り分けるために記録する）（D-30） |
-| 規則 | ・`entry.trace_id` と `scored.trace_id` が違えば `CoreInputError(TRACE_ID_MISMATCH)`<br/>・`ctx.kind` が `config_change` なのに Judge のモデル・プロンプト版が入っていれば `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-24）<br/>・`diff` / `flat_diff` は `diff_for_compare(新, 基準)` で取る（float で引かない。D-32）<br/>・`base_config_version` は `entry.config_version`（`judge_change` では main が基準スコアを今の Config で計算し直した entry を渡すので、今の版になる: D-42）、`new_config_version` は `scored.config_version`<br/>・Judge のモデル・プロンプト版は `judge_change` のときだけ入れる |
+| 規則 | ・`entry.trace_id` と `scored.trace_id` が違えば `CoreInputError(TRACE_ID_MISMATCH)`<br/>・`entry.product_id` と `scored.product_id` が違えば `CoreInputError(PRODUCT_MISMATCH)`。`product_id` は `entry`（テストセット）から取る（F6・D-51）<br/>・確かめる順は `trace_id` → `product_id` → `kind` と Judge の版（最初に見つかった1つを投げる）<br/>・`base_adjusted_score` / `base_flat_score` は `entry` の基準スコア、`new_adjusted_score` / `new_flat_score` は `scored.result` の調整後・フラットスコア<br/>・`ctx.kind` が `config_change` なのに Judge のモデル・プロンプト版が入っていれば `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-24）<br/>・`diff` / `flat_diff` は `diff_for_compare(新, 基準)` で取る（float で引かない。D-32）<br/>・`base_config_version` は `entry.config_version`（`judge_change` では main が基準スコアを今の Config で計算し直した entry を渡すので、今の版になる: D-42）、`new_config_version` は `scored.config_version`<br/>・Judge のモデル・プロンプト版は `judge_change` のときだけ入れる |
 
 ### `is_degraded`
 
@@ -561,6 +568,7 @@ def is_degraded(diff: float, threshold: float) -> bool
 |---|---|
 | 役割 | 1件・1回分の差分がデグレか |
 | 規則 | 判定は **調整後スコアの差 `diff`** で行う（`flat_diff` は判定に使わない。D-30）。`round_for_compare(diff) <= threshold`（−0.3）。テストセットの「ちょうど −0.3」の件は **デグレ**、「−0.29」の件は **デグレでない**（D-12 の偽陽性・偽陰性の境界ケース） |
+| エラー | なし。`diff` は `diff_for_compare` の出力、`threshold` は検証済みの `degrade_threshold`（正なら Config エラー）。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48） |
 
 ### `summarize_runs`
 
@@ -613,9 +621,9 @@ def build_daily_report(inp: DailyReportInput) -> Report
 | 表（`ReportTable.name`） | 行 | 列 | 原因の切り分けで使う場面 |
 |---|---|---|---|
 | `criteria` | 基準①〜④ | 基準・判定（発火 / 発火しない / スキップ）・値・閾値 | — |
-| `daily_trend` | 直近14日（古い順） | 日付・日次スコア・有効件数・即0点率・人間bad率・人間評価の件数・QCごとの平均スコア・Config の版（`DayStats.config_versions` を「、」でつなぐ。前の日と版が変わった日には「版の境目」と書く。移動平均の窓が境目をまたぐと新旧のスコアが混ざり②③が誤発火しうるので、人が判断できるように出す。判定は止めない: R8・D-38）・その日に発火したアラート（`alert_history` から。`AlertKind` の値で書き、複数あれば①〜④の順に「、」でつなぐ。例: `below_floor、sudden_drop`: D-24・D-25 R3） | 「スコアと人間評価が一緒に動いているか」「アラート多発 × 人間評価は変化なし」 |
+| `daily_trend` | 直近14日（古い順） | 日付・日次スコア・有効件数・即0点率・人間bad率・人間評価の件数・QCごとの平均スコア・Config の版（`DayStats.config_versions` を「、」でつなぐ。評価のある直近の前の日（表の中で `config_versions` が空でない日。0件の日は飛ばす）と `config_versions` が違う日には「版の境目」と書く。0件の日と、表の中に評価のある前の日が無い日（先頭の行、先頭から0件の日が続いた後の最初の日）には書かない（D-49）。移動平均の窓が境目をまたぐと新旧のスコアが混ざり②③が誤発火しうるので、人が判断できるように出す。判定は止めない: R8・D-38）・その日に発火したアラート（`alert_history` から。`AlertKind` の値で書き、複数あれば①〜④の順に「、」でつなぐ。例: `below_floor、sudden_drop`: D-24・D-25 R3） | 「スコアと人間評価が一緒に動いているか」「アラート多発 × 人間評価は変化なし」 |
 | `thumbs_down` | `build_thumbs_down_rows` の結果 | 日付・trace_id・調整後スコア・止める前の値・即0点・QCごとのスコアと判定理由・コメント・**同じ人間評価が付いた行数**（1つの `message_id` に評価が複数あるとき、同じ 👎 が何行に並んでいるか。D-37） | 「スコア高い × 人間評価は低い」 |
-| `benchmark_runs` | `summarize_runs`（直近90日） | 実行日時・run_id・種類（kind）・基準の版 → 新しい版・件数・平均差分（調整後）・**フラットの平均差分**・デグレ件数・デグレか・注記 | 判定は調整後の差で行うので、列名で「平均差分（調整後・判定に使う）」「フラットの平均差分（参考）」と分かるようにする。フラットの平均差分は、フラットスコアに影響しないはずの変更（重みだけの変更など）で実際に 0 になっているかを確かめるために見せる（D-40）。`judge_change` の行の「注記」列に「架空の Judge による経路確認で、値に意味はない」と書く（D-17・D-24）。`config_change` の行の注記は空 |
+| `benchmark_runs` | `summarize_runs`（直近90日） | 実行日時・run_id・種類（kind）・基準の版 → 新しい版・件数・**平均差分（調整後・判定に使う）**・**フラットの平均差分（参考）**・デグレ件数・デグレか・注記 | 判定は調整後の差で行うので、列名で判定に使う方と参考を分ける。**この2つの列見出しは固定の文言とし、単体テストで確かめる**（ほかの列見出しは見せ方なので固定しない: D-50）。フラットの平均差分は、フラットスコアに影響しないはずの変更（重みだけの変更など）で実際に 0 になっているかを確かめるために見せる（D-40）。`judge_change` の行の「注記」列に「架空の Judge による経路確認で、値に意味はない」と書く（D-17・D-24）。`config_change` の行の注記は空 |
 
 ---
 
@@ -625,9 +633,9 @@ def build_daily_report(inp: DailyReportInput) -> Report
 |---|---|---|---|
 | `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。`feedback` で `trace_id` が無い（null）ときは、捨てずに **`feedback#{product_id}/{message_id}#{UTC に正規化した timestamp}`** を使う（ADR 0001 6章・8章の暫定。本番の形は U11 で確認する。D-29）。それでも必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み |
 | `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。タイムゾーンの無い日時は `ValueError`（文言は 3-15、D-25 R1） | 🟧 実装済み（文言は実装のときに 3-15 の形へ直す） |
-| `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **カレンダーで `retention_years` 年前の同じ日付**（閏年を考える。2/29 の1年前は 2/28 にする。標準ライブラリの `date.replace(year=...)` で求め、外部パッケージは使わない）。テストセットは `today − pool_retention_days`（90日。日数で数える）。各リポジトリの `purge_before` は「この日より前」を消す | これから |
-| `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（②③・回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32） | これから |
-| `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30） | これから |
+| `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **カレンダーで `retention_years` 年前の同じ日付**（閏年を考える。2/29 の1年前は 2/28 にする。標準ライブラリの `date.replace(year=...)` で求め、外部パッケージは使わない）。テストセットは `today − pool_retention_days`（90日。日数で数える）。各リポジトリの `purge_before` は「この日より前」を消す。`IngestLedger.purge_before` には `evaluations` の日付を渡し、台帳に記録した基準日で消す（F10・D-52）。エラーはなし（`today` は cli が決める日付、日数・年数は検証済み: D-48） | これから |
+| `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（②③・回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32）。エラーはなし（前提「有限の数」は `round_for_compare` と同じ: D-48） | これから |
+| `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30）。エラーはなし。前提「有限の数」は、スコアがマッピングの値からしか作られず、マッピング・閾値の `nan`・`inf` を Config の検証で弾く（D-47）ので保証される（D-48） | これから |
 
 `diff_for_compare`・`round_for_compare` は `core/rounding.py` に置く。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ（`alert_runs` は `alerts` の日付で一緒に消す: D-44）。
 
@@ -739,7 +747,7 @@ sequenceDiagram
             L-->>M: true → 数えて次へ
         else 人間評価（FeedbackRecord）
             M->>R: FeedbackRepository.save
-            M->>L: mark_ingested(key)
+            M->>L: mark_ingested(key, 人間評価の日付)（D-52）
         else Judge 生評価（RawJudgeResult）
             rect rgb(255, 237, 213)
                 M->>CV: resolve_product_config（プロダクトごとに1回。F4）
@@ -761,7 +769,7 @@ sequenceDiagram
                 end
                 M->>R: EvaluationRepository.save
                 M->>R: BenchmarkRepository.save_pool_entry
-                M->>L: mark_ingested(key)（保存の後。F3）
+                M->>L: mark_ingested(key, 評価の基準日)（保存の後。F3・D-52）
             end
         end
     end
@@ -783,6 +791,7 @@ def ingest(source, ledger, contents, evaluations, feedbacks, pool, scoring: Scor
             continue
         if isinstance(ev.record, FeedbackRecord):
             feedbacks.save(ev.record)                                  # [P]
+            day = ev.record.target_date_jst                            # 台帳の基準日は人間評価の日付（D-52）
             saved_feedbacks.append(ev.record)
         else:
             raw = ev.record                                            # RawJudgeResult
@@ -796,14 +805,15 @@ def ingest(source, ledger, contents, evaluations, feedbacks, pool, scoring: Scor
             if content is None:
                 summary.missing_content += 1                           # 評価日時で代えた件（D-27）
             answered_at = content.timestamp_utc if content else raw.evaluated_at_utc
+            day = target_date_jst(answered_at)                         # [F] 評価の基準日。台帳にも記録する（D-52）
             if evaluations.exists(raw.trace_id):                       # [P] 1つの trace_id に評価は1件（D-37）
                 summary.errors["DUPLICATE_EVALUATION"] += 1            # 再評価は数えて台帳に記録する
-                ledger.mark_ingested(ev.idempotency_key, ev.event_type)
+                ledger.mark_ingested(ev.idempotency_key, ev.event_type, day)
                 continue
-            record = EvaluationRecord(..., target_date_jst=target_date_jst(answered_at))  # [F] で日付
+            record = EvaluationRecord(..., target_date_jst=day)
             evaluations.save(record)                                   # [P]
             pool.save_pool_entry(BenchmarkPoolEntry(...))              # [P]
-        ledger.mark_ingested(ev.idempotency_key, ev.event_type)       # [P] 保存の後（F3）
+        ledger.mark_ingested(ev.idempotency_key, ev.event_type, day)  # [P] 保存の後（F3）。基準日は purge のため（D-52）
     for pid in sorted(scoring.product_overrides.keys() - configs.keys()):  # データに出てこないプロダクトの上書き（K13・D-38）
         summary.warnings.append(f"Config の上書きにあるプロダクト {pid} が、今回のデータにありません（打ち間違いではありませんか）")
     for fb in saved_feedbacks:                                        # 生評価を全部保存した後に見る（同じ実行で後から来た評価にも結合できるため）
@@ -1051,18 +1061,18 @@ flowchart TB
 | F3 | `ScoringError` の件は台帳に記録しない。保存が全部終わってから台帳に記録する | `mark_ingested` を最初に呼んでいる | Config を直して ingest をやり直せば取り込めるようにするため。保存の途中で落ちてもやり直せる（保存は `trace_id` で重複しない） |
 | F4 | `resolve_product_config` は main がプロダクトごとに1回だけ呼び、結果を使い回す | — | 純粋関数なので何度呼んでも同じ結果。毎件呼ぶ必要がない |
 | F5 | daily が読む期間は `2 × window_days` 日（14日）。[2章](02-hexagonal-architecture.md) の「15日分」は14日分に直した | `mock_smoke` は基準日1日分だけ | 判定に使うのは14日分（D-2） |
-| F6 | 回帰結果に `product_id` を持たせ、`BenchmarkRepository` に「期間とプロダクトで回帰結果を読む」メソッドを足す | `list_run_results(run_id)` だけで、`benchmark_runs` に `product_id` が無い | プロダクトごとのレポートに直近90日の回帰結果を載せるため（D-11） |
+| F6 | 回帰結果に `product_id`（テストセットの entry から取る。新スコアと違えば `PRODUCT_MISMATCH`: D-51）を持たせ、`BenchmarkRepository` に「期間とプロダクトで回帰結果を読む」メソッドを足す | `list_run_results(run_id)` だけで、`benchmark_runs` に `product_id` が無い | プロダクトごとのレポートに直近90日の回帰結果を載せるため（D-11） |
 | F7 | 現在時刻・基準日・`run_id`・実行日時は cli が決めて main に渡す | `mock_smoke` の中で `datetime.now()` を呼んでいる | 純粋でない値を main とコアから追い出し、テストで固定できるようにするため |
 | F8 | `EvaluationRecord`（`evaluations` テーブル）に Judge の出力形式（`judge_output_format`）を保存する。`config_change` は保存済みの生ラベル・判定理由・出力形式から `RawJudgeResult` を組み直して `score_one` に渡す | 出力形式を保存していない | 組み直すのに出力形式が要る。新 Config で形式を変えたときは `FORMAT_MISMATCH` として正しく見つかる |
 | F9 | `AlertRepository` ポートと `alerts`・`alert_runs` テーブルを作る（D-18・D-36 の追記、主キーと最新の実行の決め方は D-44）。F6 と合わせて行う | ポート・テーブルが無い | daily とレポートの「アラート多発」で使う（DoD-5）。2章・3章の流れにあるのに TODO から漏れていた（D-39） |
-| F10 | `IngestLedger` に `purge_before` を足し、purge の対象に入れる（保持1年） | `purge_before` が無い | 保持1年としているのに削除されない（D-39） |
+| F10 | `IngestLedger` に `purge_before` を足し、purge の対象に入れる（保持1年）。台帳に基準日の列を足し、`mark_ingested(key, event_type, target_date_jst)` で main が渡す（評価は評価の基準日、人間評価は人間評価の日付）。purge は `PurgeCutoffs.evaluations` を渡し、基準日がそれより前の行を消す（D-52） | `purge_before` が無い | 保持1年としているのに削除されない（D-39） |
 | F11 | `EvaluationRepository` に `exists_for_message(product_id, message_id)` を足し、ingest のまとめに `feedback_without_evaluation` を足す | 対応する評価が無い 👎 を数える処理が無い | 集計・レポートに出ない 👎 の件数を取り込みのまとめで見せるため（D-34） |
 
 **単体テストで固定する挙動**（仕様どおりだが直感と違うもの。後から「バグでは」と直されないようにする: D-39）
 
 | # | 挙動 | DoD |
 |---|---|---|
-| K8 | 運用開始から13日間は [D] が空なので②はスキップ、③は [C] の少ない日数との比較になる（D-5 で受け入れた） | DoD-4 |
+| K8 | データの最初の日を1日目とすると、[D]（基準日の7〜13日前）は **7日目まで空**なので②はスキップ。8〜13日目は7日に満たない [D] と比べる。[C]（1〜7日前）は **1日目だけ空**で③はスキップ、2〜7日目は7日に満たない [C] と比べる（D-5 で受け入れた） | DoD-4 |
 | K15 | ①は丸めてから `< 3.2` と比べるので、平均 3.1951 は 3.20 になり発火しない（実質の閾値は 3.195） | DoD-4 |
 | K16 | QC の確認の順は文字列の昇順なので、`QC-10` が `QC-2` より先に来る。QC ID は2桁（`QC-01`）にそろえる | DoD-2・3 |
 | E22 | 回帰の新スコアは集計用DB・テストセットに書かれない | DoD-6-b |
@@ -1136,7 +1146,7 @@ class ConfigError(Exception):
 | `config_version` が空 | `空にはできません` |
 | 形式が不明 | `ternary か five_level を指定してください（値: {値}）`。このときマッピングのキーは確かめない（U1） |
 | マッピングのキーが形式と合わない | `{形式} のラベルと一致しません（足りない: {ラベル}, 余分: {ラベル}）`（無い側は `なし`） |
-| 数でない（`true` / `false` を含む） | `数を指定してください（値: {値}）` |
+| 数でない（`true` / `false`、`.nan`・`.inf`・`-.inf` を含む: D-47） | `数を指定してください（値: {値}）` |
 | マッピング値が範囲外 | `0.0〜4.0 で指定してください（値: {値}）` |
 | 小数第1位を超える（マッピング値・重み） | `小数第1位までで指定してください（値: {値}）` |
 | 重みが 0 以下 | `正の数を指定してください（値: {値}）` |
@@ -1148,7 +1158,7 @@ class ConfigError(Exception):
 
 | 規則（異常検知 Config） | `reason` の文言 |
 |---|---|
-| 数でない（`true` / `false` を含む。日数・年数でも） | `数を指定してください（値: {値}）` |
+| 数でない（`true` / `false`、`.nan`・`.inf`・`-.inf` を含む。日数・年数でも: D-47） | `数を指定してください（値: {値}）` |
 | `floor` が範囲外 | `0.0〜4.0 で指定してください（値: {値}）` |
 | 差の閾値が正 | `0 以下で指定してください（値: {値}）` |
 | 率の閾値が範囲外 | `0〜1 で指定してください（値: {値}）` |
@@ -1176,6 +1186,7 @@ class CoreInputError(ValueError):
 |---|---|---|---|
 | `PRODUCT_MISMATCH` | `score_one` | Config の `product_id` / 生評価の `product_id` | `product_id が Config と一致しません（生評価: {actual}, Config: {expected}）` |
 | `PRODUCT_MISMATCH` | `build_daily_report` | 入力の `product_id` / 集計か検知結果の `product_id`（**集計を先に**確かめる。両方違えば集計の値: D-25 R2） | `product_id が一致しません（レポート: {expected}, 集計: {actual}）` |
+| `PRODUCT_MISMATCH` | `compare_with_baseline` | テストセットの `product_id` / 新スコアの `product_id`（`trace_id` の後に確かめる: D-51） | `product_id が一致しません（テストセット: {expected}, 新スコア: {actual}）` |
 | `MIXED_PRODUCTS` | `daily_stats` / `aggregate_daily` / `build_thumbs_down_rows` | `None` / 出てきた `product_id` の一覧（昇順） | `1プロダクト分のデータに複数の product_id が含まれています（{一覧}）` |
 | `TRACE_ID_MISMATCH` | `compare_with_baseline` | テストセットの `trace_id` / 新スコアの `trace_id` | `trace_id が一致しません（テストセット: {expected}, 新スコア: {actual}）` |
 | `KIND_CONTEXT_MISMATCH` | `compare_with_baseline` | `None` / （モデル, プロンプト） | `config_change では Judge の版を指定できません（モデル: {モデル}, プロンプト: {プロンプト}）`（無い側は `なし`） |
