@@ -3,7 +3,7 @@
 docs/test/unit_test_conversion_config.md 3章「共通の前提」の YAML-S・YAML-S5・YAML-D・
 ScoringConfig-S・Config-A/B/B5/K/N・Raw-B と、
 unit_test_scoring.md・unit_test_penalty_flat.md の「既定」（全 QC 算出対象・重み 1.0・スコア 4.0）と Config T・F、
-unit_test_aggregation_detection.md の ev・evs・fb・day。
+unit_test_aggregation_detection.md の ev・evs・fb・day・agg。
 前提は値で定義する。ScoringConfig-S・Config-A/B/B5 が YAML-S・YAML-S5 を検証・合成した結果と
 同じであることは test_conversion.py の CF-01〜CF-03 で確かめる。
 生評価で「値が null」の QC は、今のパーサーと同じく QcJudgement(label=None) で表す。
@@ -12,11 +12,12 @@ unit_test_aggregation_detection.md の ev・evs・fb・day。
 from __future__ import annotations
 
 import itertools
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 
 from genai_quality_monitor.core.errors import ScoringError, ScoringErrorKind
 from genai_quality_monitor.core.models import (
+    DailyAggregate,
     DayStats,
     EvaluationRecord,
     EvaluationWithFeedback,
@@ -26,6 +27,7 @@ from genai_quality_monitor.core.models import (
     QcOverride,
     RawJudgeResult,
     ScoringConfig,
+    WindowStats,
 )
 
 QC_IDS = ("QC-01", "QC-02", "QC-03", "QC-04", "QC-05")
@@ -310,3 +312,33 @@ def day_stats(
 def day(target: date, count: int, total: float) -> DayStats:
     """unit_test_aggregation_detection.md の day(日付, 件数, 合計)。window_stats 用（他の項目は0か空）。"""
     return day_stats(target, count, total)
+
+
+def agg(
+    *,
+    a: tuple[int, float, int] = (0, 0.0, 0),
+    b: tuple[int, float] = (0, 0.0),
+    c: tuple[int, float] = (0, 0.0),
+    d_: tuple[int, float] = (0, 0.0),
+    product_id: str = "p1",
+    base_date: date = BASE_DATE,
+) -> DailyAggregate:
+    """検知のケース用に DailyAggregate を直接作る（window_days = 7 の窓）。"""
+
+    def window(start_back: int, end_back: int, value: tuple[int, float]) -> WindowStats:
+        return WindowStats(
+            start=base_date - timedelta(days=start_back),
+            end=base_date - timedelta(days=end_back),
+            eval_count=value[0],
+            score_sum=value[1],
+        )
+
+    return DailyAggregate(
+        product_id=product_id,
+        base_date=base_date,
+        a=day_stats(base_date, *a),
+        b=window(6, 0, b),
+        c=window(7, 1, c),
+        d=window(13, 7, d_),
+        days=(),
+    )
