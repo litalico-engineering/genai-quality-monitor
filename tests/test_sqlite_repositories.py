@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from genai_quality_monitor.adapters.mock import (
+    SQLiteAlertRepository,
     SQLiteBenchmarkRepository,
     SQLiteContentStore,
     SQLiteEvaluationRepository,
@@ -15,7 +16,13 @@ from genai_quality_monitor.adapters.mock import (
     SQLiteIngestLedger,
     connect,
 )
-from genai_quality_monitor.core.models import BenchmarkRunResult, ContentRecord
+from genai_quality_monitor.core.models import (
+    Alert,
+    AlertKind,
+    BenchmarkKind,
+    BenchmarkRunResult,
+    ContentRecord,
+)
 
 from .factories import evaluation, feedback, pool_entry
 
@@ -53,6 +60,15 @@ class EvaluationRepositoryTest(unittest.TestCase):
             qc_scores={"QC-01": 0.0, "QC-02": 4.0},
             qc_reasons={"QC-01": "事実と異なる", "QC-02": None},
             qc_eligible={"QC-01": True, "QC-02": False},
+        )
+        self.assertTrue(self.repo.save(rec))
+        self.assertEqual(self.repo.get(rec.trace_id), rec)
+
+    def test_pre_floor_scores_keep_negative_values(self) -> None:
+        # 2軸が 1.0 → 減点合算は 4.0 - 0.5 × (9 + 9) = -5.0。保存するスコアは 0.0 で止める
+        rec = evaluation(
+            adjusted_score=0.0, flat_score=0.0,
+            adjusted_score_unclamped=-5.0, flat_score_unclamped=-5.0,
         )
         self.assertTrue(self.repo.save(rec))
         self.assertEqual(self.repo.get(rec.trace_id), rec)
@@ -132,7 +148,8 @@ class FeedbackRepositoryTest(unittest.TestCase):
 
 class BenchmarkRepositoryTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.repo = SQLiteBenchmarkRepository(connect())
+        self.conn = connect()
+        self.repo = SQLiteBenchmarkRepository(self.conn)
         self.as_of = date(2026, 11, 23)
         # 0〜99日前のデータを1件ずつ
         for i in range(100):
@@ -163,13 +180,70 @@ class BenchmarkRepositoryTest(unittest.TestCase):
 
     def test_run_results(self) -> None:
         now = datetime(2026, 11, 24, 1, tzinfo=timezone.utc)
-        r = BenchmarkRunResult("run-1", "t000", 3.5, 3.0, now, "v1", "new-model", "p2")
+        r = BenchmarkRunResult(
+            "run-1", "t000", BenchmarkKind.JUDGE_CHANGE, 3.5, 3.0, now, "v1", "v1",
+            new_judge_model_id="new-judge", new_judge_prompt_version="p2",
+        )
         self.repo.save_run_result(r)
         self.repo.save_run_result(replace(r, new_adjusted_score=2.5))  # 再実行で上書き
         got = self.repo.list_run_results("run-1")
-        self.assertEqual(len(got), 1)
+        self.assertEqual(got, [replace(r, new_adjusted_score=2.5)])
         self.assertAlmostEqual(got[0].diff, -1.0)
         self.assertEqual(self.repo.list_run_results("run-x"), [])
+
+    def test_config_change_run_result_round_trips(self) -> None:
+        now = datetime(2026, 11, 24, 1, tzinfo=timezone.utc)
+        r = BenchmarkRunResult("run-2", "t000", BenchmarkKind.CONFIG_CHANGE, 3.5, 3.2, now, "v1", "v2")
+        self.repo.save_run_result(r)
+        self.assertEqual(self.repo.list_run_results("run-2"), [r])
+
+    def test_unknown_kind_is_rejected_by_schema(self) -> None:
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute(
+                "INSERT INTO benchmark_runs (run_id, trace_id, kind, base_adjusted_score, "
+                "new_adjusted_score, diff, base_config_version, new_config_version, executed_at_utc) "
+                "VALUES ('r', 't', 'other', 1, 1, 0, 'v1', 'v1', '2026-11-24T01:00:00Z')"
+            )
+
+
+class AlertRepositoryTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.conn = connect()
+        self.repo = SQLiteAlertRepository(self.conn)
+        self.day = date(2026, 11, 23)
+
+    def _alert(self, kind: AlertKind, day: date | None = None, product: str = "product-a") -> Alert:
+        return Alert(kind, day or self.day, 0.05, 0.03, product, "test")
+
+    def test_rerun_replaces_alerts_of_the_day(self) -> None:
+        self.repo.replace_for_day(self.day, "product-a", [
+            self._alert(AlertKind.HARD_GATE_SPIKE), self._alert(AlertKind.SUDDEN_DROP),
+        ])
+        self.repo.replace_for_day(self.day, "product-b", [self._alert(AlertKind.BELOW_FLOOR, product="product-b")])
+        # 同じ日・同じプロダクトを再実行したら、前の結果は残らない
+        self.repo.replace_for_day(self.day, "product-a", [self._alert(AlertKind.SUDDEN_DROP)])
+        self.assertEqual(
+            self.repo.list_by_date_range(self.day, self.day, "product-a"),
+            [self._alert(AlertKind.SUDDEN_DROP)],
+        )
+        self.assertEqual(len(self.repo.list_by_date_range(self.day, self.day)), 2)
+        self.repo.replace_for_day(self.day, "product-a", [])
+        self.assertEqual(self.repo.list_by_date_range(self.day, self.day, "product-a"), [])
+
+    def test_alert_for_another_day_or_product_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            self.repo.replace_for_day(self.day, "product-a", [self._alert(AlertKind.SUDDEN_DROP, product="product-b")])
+        with self.assertRaises(ValueError):
+            self.repo.replace_for_day(self.day, "product-a", [self._alert(AlertKind.SUDDEN_DROP, date(2026, 11, 22))])
+
+    def test_history_is_listed_in_date_order_and_purged(self) -> None:
+        old, new = date(2025, 11, 23), date(2025, 11, 24)
+        self.repo.replace_for_day(new, "product-a", [self._alert(AlertKind.SUDDEN_DROP, new)])
+        self.repo.replace_for_day(old, "product-a", [self._alert(AlertKind.BELOW_FLOOR, old)])
+        got = self.repo.list_by_date_range(old, new)
+        self.assertEqual([a.target_date for a in got], [old, new])
+        self.assertEqual(self.repo.purge_before(new), 1)
+        self.assertEqual(len(self.repo.list_by_date_range(old, new)), 1)
 
 
 class RetentionTest(unittest.TestCase):

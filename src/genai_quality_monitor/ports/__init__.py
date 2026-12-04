@@ -10,8 +10,10 @@
 - JudgeClient           : Judge LLM 呼び出し（Step Functions 経由）
 - Notifier              : Slack
 - ReportWriter          : Managed Grafana のデータソース
+- AlertRepository       : DynamoDB（発火したアラートの履歴・1年保持）
 """
 
+from .alert_repository import AlertRepository
 from .benchmark_repository import BenchmarkRepository
 from .content_store import ContentStore
 from .evaluation_repository import EvaluationRepository
@@ -23,6 +25,7 @@ from .notifier import Notifier
 from .report_writer import ReportWriter
 
 __all__ = [
+    "AlertRepository",
     "BenchmarkRepository",
     "ContentStore",
     "EvaluationRepository",

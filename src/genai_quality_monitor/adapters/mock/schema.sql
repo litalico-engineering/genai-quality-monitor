@@ -50,7 +50,10 @@ CREATE TABLE IF NOT EXISTS evaluations (
     adjusted_score        REAL NOT NULL CHECK (adjusted_score BETWEEN 0.0 AND 4.0),
     flat_score            REAL NOT NULL CHECK (flat_score BETWEEN 0.0 AND 4.0),
     hard_gate_triggered   INTEGER NOT NULL CHECK (hard_gate_triggered IN (0, 1)),
-    qc_raw_labels         TEXT NOT NULL CHECK (json_valid(qc_raw_labels)),
+    -- 減点合算の計算値（0.0 の下限で止める前・負もあり）。即0点のときは NULL
+    adjusted_score_unclamped  REAL CHECK (adjusted_score_unclamped <= 4.0),
+    flat_score_unclamped      REAL CHECK (flat_score_unclamped <= 4.0),
+    qc_raw_labels        TEXT NOT NULL CHECK (json_valid(qc_raw_labels)),
     qc_scores             TEXT NOT NULL CHECK (json_valid(qc_scores)),
     qc_reasons            TEXT NOT NULL CHECK (json_valid(qc_reasons)),
     qc_eligible           TEXT NOT NULL CHECK (json_valid(qc_eligible)),
@@ -108,16 +111,29 @@ LEFT JOIN feedbacks f
 
 -- ベンチマーク回帰の実行結果
 CREATE TABLE IF NOT EXISTS benchmark_runs (
-    run_id               TEXT NOT NULL,
-    trace_id             TEXT NOT NULL,
-    base_adjusted_score  REAL NOT NULL,
-    new_adjusted_score   REAL NOT NULL,
-    diff                 REAL NOT NULL,
-    new_model_id         TEXT,
-    new_prompt_version   TEXT,
-    config_version       TEXT NOT NULL,
-    executed_at_utc      TEXT NOT NULL,
+    run_id                    TEXT NOT NULL,
+    trace_id                  TEXT NOT NULL,
+    kind                      TEXT NOT NULL CHECK (kind IN ('config_change', 'judge_change')),
+    base_adjusted_score       REAL NOT NULL,
+    new_adjusted_score        REAL NOT NULL,
+    diff                      REAL NOT NULL,
+    base_config_version       TEXT NOT NULL,
+    new_config_version        TEXT NOT NULL,
+    new_judge_model_id        TEXT,  -- judge_change のときだけ
+    new_judge_prompt_version  TEXT,  -- judge_change のときだけ
+    executed_at_utc           TEXT NOT NULL,
     PRIMARY KEY (run_id, trace_id)
+);
+
+-- 発火したアラートの履歴（1年保持）。日次の再実行では (基準日, プロダクト) 単位で置き換える
+CREATE TABLE IF NOT EXISTS alerts (
+    product_id       TEXT NOT NULL,
+    target_date_jst  TEXT NOT NULL,
+    kind             TEXT NOT NULL CHECK (kind IN ('below_floor', 'gradual_decline', 'sudden_drop', 'hard_gate_spike')),
+    value            REAL NOT NULL,
+    threshold        REAL NOT NULL,
+    message          TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (product_id, target_date_jst, kind)
 );
 
 ------------------------------------------------------------

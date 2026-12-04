@@ -18,6 +18,7 @@ from ..adapters.mock import (
     FixtureJudgeClient,
     LocalFileEventSource,
     MarkdownCsvReportWriter,
+    SQLiteAlertRepository,
     SQLiteBenchmarkRepository,
     SQLiteContentStore,
     SQLiteEvaluationRepository,
@@ -29,6 +30,7 @@ from ..core.judge_result import parse_judge_result
 from ..core.models import (
     Alert,
     AlertKind,
+    BenchmarkKind,
     BenchmarkPoolEntry,
     BenchmarkRunResult,
     ContentRecord,
@@ -40,6 +42,7 @@ from ..core.models import (
     ReportTable,
 )
 from ..core.timeutil import parse_utc, target_date_jst
+from ..ports.judge_client import JudgeUnavailableError
 
 # Core 未実装のための仮の正規化（三値のみ）。本実装では変換アダプタ Config を使う
 _PLACEHOLDER_SCORE = {"OK": 4.0, "warning": 2.0, "critical": 0.0}
@@ -134,11 +137,28 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[Repository] 評価 {judged} 件を保存 / 同じイベントを再投入して新規扱いになった件数: "
           f"{reinserted}（0 なら重複排除が効いている）")
 
-    # 2. JudgeClient + BenchmarkRepository: ベンチマーク回帰
+    # 2. BenchmarkRepository: ベンチマーク回帰（テストセットから2通りの比較ができることを確認）
+    test_set = benchmark.sample_pool(10, since=args.target_date - timedelta(days=89))
+
+    # 2-a. Config 変更: 保存済みの Judge 生評価（集計用DB）を新しい Config でスコア化し直す
+    new_config = {"OK": 4.0, "warning": 2.5, "critical": 0.0}  # 仮の「新 Config」
+    config_run = "smoke-config-run"
+    for entry in test_set:
+        record = evaluations.get(entry.trace_id)
+        if record is None:
+            print(f"[EvaluationRepository] 生評価が見つからないためスキップ: {entry.trace_id}")
+            continue
+        new_score = min(new_config[label] for label in record.qc_raw_labels.values())  # 仮の値
+        benchmark.save_run_result(BenchmarkRunResult(
+            config_run, entry.trace_id, BenchmarkKind.CONFIG_CHANGE, entry.base_adjusted_score,
+            new_score, datetime.now(timezone.utc), entry.config_version, "placeholder-v2",
+        ))
+
+    # 2-b. Judge 変更: 本文を（架空の）Judge に送り直し、新しい生評価でスコア化する
     judge = FixtureJudgeClient.from_jsonl(args.input / "benchmark_judge_results.jsonl")
     five = {5: 4.0, 4: 3.0, 3: 2.0, 2: 1.0, 1: 0.0}
-    run_id = "smoke-run"
-    for entry in benchmark.sample_pool(10, since=args.target_date - timedelta(days=89)):
+    judge_run = "smoke-judge-run"
+    for entry in test_set:
         content = contents.get(entry.trace_id)
         if content is None:
             print(f"[ContentStore] 本文が見つからない（TTL 切れ等）ためスキップ: {entry.trace_id}")
@@ -146,29 +166,42 @@ def main(argv: list[str] | None = None) -> int:
         try:
             jr = judge.evaluate(JudgeRequest(entry.trace_id, entry.product_id,
                                              content.input_text, content.output_text, entry.message_id))
-        except Exception as e:  # JudgeUnavailableError
+        except JudgeUnavailableError as e:
             print(f"[JudgeClient] スキップ: {e}")
             continue
         new_score = min(five[j.label] for j in jr.qc_results.values())  # 仮の値
         benchmark.save_run_result(BenchmarkRunResult(
-            run_id, entry.trace_id, entry.base_adjusted_score, new_score,
-            datetime.now(timezone.utc), "placeholder", jr.judge_model_id,
+            judge_run, entry.trace_id, BenchmarkKind.JUDGE_CHANGE, entry.base_adjusted_score,
+            new_score, datetime.now(timezone.utc), entry.config_version, entry.config_version,
+            new_judge_model_id=jr.judge_model_id, new_judge_prompt_version=jr.judge_prompt_version,
         ))
-    runs = benchmark.list_run_results(run_id)
-    print(f"[Benchmark] 回帰結果 {len(runs)} 件 / 90日超の削除 "
+
+    runs = [*benchmark.list_run_results(config_run), *benchmark.list_run_results(judge_run)]
+    print(f"[Benchmark] テストセット {len(test_set)} 件 / 回帰結果 Config 変更 "
+          f"{sum(r.kind == BenchmarkKind.CONFIG_CHANGE for r in runs)} 件・Judge 変更 "
+          f"{sum(r.kind == BenchmarkKind.JUDGE_CHANGE for r in runs)} 件 / 90日超の削除 "
           f"{benchmark.purge_before(args.target_date - timedelta(days=89))} 件")
     one_year_ago = args.target_date - timedelta(days=364)
     print(f"[Retention] 1年超の削除: 評価 {evaluations.purge_before(one_year_ago)} 件 / "
           f"フィードバック {feedbacks.purge_before(one_year_ago)} 件")
 
-    # 3. Notifier: 固定のアラートで通知の見た目を確認
+    # 3. AlertRepository + Notifier: プロダクトごとの簡易アラートを保存して通知の見た目を確認
     joined = feedbacks.list_evaluations_with_feedback(args.target_date, args.target_date)
-    zero = sum(j.evaluation.hard_gate_triggered for j in joined)
+    alert_repo = SQLiteAlertRepository(conn)
     alerts = []
-    if joined and zero / len(joined) > 0.03:
-        alerts.append(Alert(AlertKind.HARD_GATE_SPIKE, args.target_date, zero / len(joined), 0.03,
-                            None, f"即0点 {zero}/{len(joined)}（スモーク用の簡易判定）"))
+    for product_id in sorted({j.evaluation.product_id for j in joined}):  # プロダクトはデータから決める
+        rows = [j for j in joined if j.evaluation.product_id == product_id]
+        zero = sum(j.evaluation.hard_gate_triggered for j in rows)
+        day_alerts = []
+        if zero / len(rows) > 0.03:
+            day_alerts.append(Alert(AlertKind.HARD_GATE_SPIKE, args.target_date, zero / len(rows), 0.03,
+                                    product_id, f"即0点 {zero}/{len(rows)}（スモーク用の簡易判定）"))
+        alert_repo.replace_for_day(args.target_date, product_id, day_alerts)
+        alerts.extend(day_alerts)
     ConsoleNotifier().notify(alerts)
+    history = alert_repo.list_by_date_range(args.target_date - timedelta(days=13), args.target_date)
+    print(f"[AlertRepository] 直近14日のアラート履歴 {len(history)} 件 / 1年超の削除 "
+          f"{alert_repo.purge_before(args.target_date - timedelta(days=364))} 件")
 
     # 4. ReportWriter
     report = Report(
@@ -186,9 +219,10 @@ def main(argv: list[str] | None = None) -> int:
                                "comment": " / ".join(f.comment or "" for f in j.feedbacks)}
                               for j in joined)),
             ReportTable("benchmark", "ベンチマーク比較",
-                        ("trace_id", "base", "new", "diff"),
-                        tuple({"trace_id": r.trace_id, "base": r.base_adjusted_score,
-                               "new": r.new_adjusted_score, "diff": r.diff} for r in runs)),
+                        ("kind", "trace_id", "base", "new", "diff"),
+                        tuple({"kind": r.kind.value, "trace_id": r.trace_id,
+                               "base": r.base_adjusted_score, "new": r.new_adjusted_score,
+                               "diff": r.diff} for r in runs)),
         ),
     )
     for path in MarkdownCsvReportWriter(args.out).write(report):

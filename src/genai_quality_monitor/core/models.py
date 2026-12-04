@@ -47,7 +47,7 @@ class EvaluationRecord:
     flat_score: float
     hard_gate_triggered: bool
     qc_raw_labels: Mapping[str, Any]
-    qc_scores: Mapping[str, float]
+    qc_scores: Mapping[str, float | None]  # 生評価に無い QC は None（Config の QC 名は残す）
     qc_reasons: Mapping[str, str | None]
     qc_eligible: Mapping[str, bool]
     config_version: str
@@ -55,6 +55,10 @@ class EvaluationRecord:
     judge_prompt_version: str | None = None
     model_id: str | None = None
     prompt_version: str | None = None
+    # 減点合算の計算値そのもの（0.0 の下限で止める前。負の値もあり得る）。レポートで本来の値を見せるため。
+    # 即0点（ハードゲート）のときは減点合算をしないので None
+    adjusted_score_unclamped: float | None = None
+    flat_score_unclamped: float | None = None
 
 
 @dataclass(frozen=True)
@@ -106,11 +110,18 @@ class BenchmarkPoolEntry:
     stored_at_utc: datetime
     base_adjusted_score: float
     base_flat_score: float
-    base_qc_scores: Mapping[str, float]
+    base_qc_scores: Mapping[str, float | None]
     config_version: str
     message_id: str | None = None
     model_id: str | None = None
     prompt_version: str | None = None
+
+
+class BenchmarkKind(StrEnum):
+    """ベンチマーク回帰で何を変えて比べたか。"""
+
+    CONFIG_CHANGE = "config_change"  # 保存済みの Judge 生評価を新しい Config でスコア化し直す
+    JUDGE_CHANGE = "judge_change"  # 本文を Judge に送り直し、新しい生評価でスコア化する
 
 
 @dataclass(frozen=True)
@@ -119,12 +130,14 @@ class BenchmarkRunResult:
 
     run_id: str
     trace_id: str
+    kind: BenchmarkKind
     base_adjusted_score: float
     new_adjusted_score: float
     executed_at_utc: datetime
-    config_version: str
-    new_model_id: str | None = None
-    new_prompt_version: str | None = None
+    base_config_version: str
+    new_config_version: str
+    new_judge_model_id: str | None = None  # JUDGE_CHANGE のときだけ
+    new_judge_prompt_version: str | None = None  # JUDGE_CHANGE のときだけ
 
     @property
     def diff(self) -> float:
