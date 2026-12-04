@@ -387,3 +387,35 @@ class DetectionResult:
     base_date: date
     criteria: tuple[CriterionResult, ...]
     alerts: tuple[Alert, ...]
+
+
+# --- ベンチマーク検証（設計 3-3・3-9）---------------------------------------------
+
+
+@dataclass(frozen=True)
+class RunContext:
+    """回帰の実行1回分の情報（main が決める）。"""
+
+    run_id: str
+    kind: BenchmarkKind
+    executed_at_utc: datetime
+    new_config_version: str
+    new_judge_model_id: str | None = None
+    new_judge_prompt_version: str | None = None
+
+
+@dataclass(frozen=True)
+class BenchmarkSummary:
+    """回帰の実行1回分（run_id × product_id）のまとめ。mean_flat_diff は判定に使わない（D-40）。"""
+
+    run_id: str
+    product_id: str
+    kind: BenchmarkKind
+    executed_at_utc: datetime
+    base_config_versions: tuple[str, ...]
+    new_config_version: str
+    count: int
+    mean_diff: float | None
+    mean_flat_diff: float | None
+    degraded_count: int
+    run_degraded: bool
