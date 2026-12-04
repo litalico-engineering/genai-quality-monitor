@@ -632,7 +632,7 @@ def build_daily_report(inp: DailyReportInput) -> Report
 | 関数 | シグネチャ | 規則 | 状態 |
 |---|---|---|---|
 | `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。`feedback` で `trace_id` が無い（null）ときは、捨てずに **`feedback#{product_id}/{message_id}#{UTC に正規化した timestamp}`** を使う（ADR 0001 6章・8章の暫定。本番の形は U11 で確認する。D-29）。それでも必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み |
-| `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。タイムゾーンの無い日時は `ValueError`（文言は 3-15、D-25 R1） | 🟧 実装済み（文言は実装のときに 3-15 の形へ直す） |
+| `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。タイムゾーンの無い日時は `ValueError`（文言は 3-15、D-25 R1） | 🟧 実装済み |
 | `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **カレンダーで `retention_years` 年前の同じ日付**（閏年を考える。2/29 の1年前は 2/28 にする。標準ライブラリの `date.replace(year=...)` で求め、外部パッケージは使わない）。テストセットは `today − pool_retention_days`（90日。日数で数える）。各リポジトリの `purge_before` は「この日より前」を消す。`IngestLedger.purge_before` には `evaluations` の日付を渡し、台帳に記録した基準日で消す（F10・D-52）。エラーはなし（`today` は cli が決める日付、日数・年数は検証済み: D-48） | これから |
 | `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（②③・回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32）。エラーはなし（前提「有限の数」は `round_for_compare` と同じ: D-48） | これから |
 | `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30）。エラーはなし。前提「有限の数」は、スコアがマッピングの値からしか作られず、マッピング・閾値の `nan`・`inf` を Config の検証で弾く（D-47）ので保証される（D-48） | これから |
@@ -1197,7 +1197,7 @@ class CoreInputError(ValueError):
 | 条件 | 文言 |
 |---|---|
 | 項目が無い・空 | `{項目名} がありません`（例: `identity.trace_id がありません`） |
-| 日時として読めない | `{項目名} が不正な日時です（値: {値}）`。いまのコードは Python の例外メッセージを後ろに付けているので、実装のときにこの形へ直す |
+| 日時として読めない | `{項目名} が不正な日時です（値: {値}）` |
 
 ### `target_date_jst` の `ValueError`（D-25 R1）
 

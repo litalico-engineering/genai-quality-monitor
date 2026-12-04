@@ -36,7 +36,8 @@ def _normalize_ts(value: Any, name: str) -> str:
     except IdempotencyKeyError:
         raise
     except ValueError as e:
-        raise IdempotencyKeyError(f"{name} が不正です: {e}") from e
+        # 文言は固定し、Python の例外メッセージは付けない（3-15）。値は repr() で書く（D-25 U4）。
+        raise IdempotencyKeyError(f"{name} が不正な日時です（値: {value!r}）") from e
 
 
 def compute_idempotency_key(event_type: str, payload: Mapping[str, Any]) -> str:

@@ -308,13 +308,13 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | IK-02 | 正常系 | — | 対話ログは `identity.trace_id` と `timestamp` でキーを作る | `llm_invocation`、`{"identity": {"trace_id": "t1"}, "timestamp": "2026-11-26T01:00:00Z"}` | `"llm_invocation#t1#2026-11-26T01:00:00Z"` |
 | IK-03 | 正常系 | — | `trace_id` の無い人間評価は `product_id/message_id` で代わりにキーを作る（U11 は後回しのまま） | `feedback`、`{"identity": {"product_id": "p", "message_id": "m"}, "timestamp": "2026-11-26T01:00:00Z"}` | `"feedback#p/m#2026-11-26T01:00:00Z"` |
 | IK-04 | 異常系 | — | キーに要る項目が無ければエラー | `judge_result`、`trace_id` が無い | `IdempotencyKeyError`、文言 `trace_id がありません` |
-| IK-05 | 異常系 | — | タイムゾーンの無い時刻はエラー | `judge_result`、`evaluated_at = "2026-11-26T01:00:00"` | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: '2026-11-26T01:00:00'）`（`{値}` は `repr()`: D-25 U4）（いまのコードは後ろに Python の例外メッセージを付けるので、実装のときに 3-15 の形へ直す） |
+| IK-05 | 異常系 | — | タイムゾーンの無い時刻はエラー | `judge_result`、`evaluated_at = "2026-11-26T01:00:00"` | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: '2026-11-26T01:00:00'）`（`{値}` は `repr()`: D-25 U4） |
 | IK-06 | 正常系 | IK-03 | `trace_id` が null（キーはある）の人間評価も、捨てずに代わりのキーを作る（D-29） | `feedback`、`{"identity": {"trace_id": None, "product_id": "p", "message_id": "m"}, "timestamp": "2026-11-26T01:00:00Z"}` | `"feedback#p/m#2026-11-26T01:00:00Z"` |
 | IK-07 | 正常系 | IK-03 | `trace_id` がある人間評価は `trace_id` でキーを作る（代わりのキーは無い・null のときだけ） | `feedback`、`{"identity": {"trace_id": "t1", "product_id": "p", "message_id": "m"}, "timestamp": "2026-11-26T01:00:00Z"}` | `"feedback#t1#2026-11-26T01:00:00Z"` |
 | IK-08 | 異常系 | IK-06 | 代わりのキーに要る `message_id` も無ければエラー | `feedback`、`{"identity": {"trace_id": None, "product_id": "p"}, "timestamp": "2026-11-26T01:00:00Z"}` | `IdempotencyKeyError`、文言 `identity.message_id がありません` |
 | TJ-01 | 境界値 | TJ-02 | UTC 14:59:59 は JST で同じ日（23:59:59） | 2026-11-25T14:59:59Z | 2026-11-25 |
 | TJ-02 | 境界値 | TJ-01 | UTC 15:00:00 は JST で翌日（0:00） | 2026-11-25T15:00:00Z | 2026-11-26 |
-| TJ-03 | 異常系 | — | タイムゾーンの無い日時はエラー（D-25 R1） | `datetime(2026, 11, 25)` | `ValueError`、文言 `日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）`（いまのコードの文言とは違うので、実装のときに 3-15 の形へ直す） |
+| TJ-03 | 異常系 | — | タイムゾーンの無い日時はエラー（D-25 R1） | `datetime(2026, 11, 25)` | `ValueError`、文言 `日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）` |
 
 ---
 
