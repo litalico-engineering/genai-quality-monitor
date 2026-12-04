@@ -324,6 +324,12 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 * 異常検知: 指定基準日ごとに発火すべきアラート種別（①〜④）とスキップされるべき判定
 * ベンチマーク: `config_change` の10件それぞれについて、`trace_id`・期待するパターン（陽性・陰性・偽陽性・偽陰性。ここから正解ラベルの正常系 / 劣化系も分かる）・基準スコアと新スコアの差分（v1 → v2。調整後）・フラットの差分（参考。D-30）・デグレ判定（差分 ≤ −0.3）。このパターンのラベルで10件を抽出する（D-41）。4パターンの期待件数（3・3・2・2）とフラットの平均差分も書く。`judge_change` は経路が通ること（件数・スキップ件数）だけを期待値にする
 * 次の DoD の期待値は、ここではなく **単体テストを設計するときに書く**（D-46）: DoD-1-b（QC を足しても通る）、DoD-5-a（レポートの表の中身）、DoD-5-b（回帰の結果が日次レポートに載る）、DoD-6-a-2（90日を過ぎたテストセットが消える。どの日付の列で数えるかも、このとき決める）
+* 単体テスト要件（コアの純粋関数。5文書・398ケース。期待値はこの文書のケースから作る。DoD との対応と洗い出しの完了条件は [docs/test/README.md](../test/README.md)）:
+  * 総合品質スコア化（正常系・ハードゲート）: [docs/test/unit_test_scoring.md](../test/unit_test_scoring.md)
+  * 減点合算計算・フラットスコア: [docs/test/unit_test_penalty_flat.md](../test/unit_test_penalty_flat.md)
+  * Config の検証・変換ステップ・1件スコア化のエラー: [docs/test/unit_test_conversion_config.md](../test/unit_test_conversion_config.md)
+  * 日次集計・劣化検知: [docs/test/unit_test_aggregation_detection.md](../test/unit_test_aggregation_detection.md)
+  * ベンチマーク検証・キャリブレーション・レポート生成・その他: [docs/test/unit_test_benchmark_report.md](../test/unit_test_benchmark_report.md)
 
 ---
 
