@@ -119,7 +119,7 @@ flowchart LR
 
 ## 3-3. 新しく足すデータ型
 
-既存の型（`RawJudgeResult`・`EvaluationRecord`・`EvaluationWithFeedback`・`BenchmarkPoolEntry`・`BenchmarkRunResult`・`Alert`・`Report` など）は `core/models.py` にある。ここでは、純粋関数のために新しく足す型だけを並べる。
+既存の型（`RawJudgeResult`・`EvaluationRecord`・`EvaluationWithFeedback`・`BenchmarkPoolEntry`・`BenchmarkRunResult`・`Alert`・`Report` など）は `core/models.py` にある。ここでは、純粋関数のために新しく足す型だけを並べる。既存の型には次のフィールドを足す: `BenchmarkRunResult` に `product_id`（F6）・`base_flat_score`・`new_flat_score`（フラットスコアの基準と新しい値。名前は `base_adjusted_score` / `new_adjusted_score`・`BenchmarkPoolEntry.base_flat_score` にそろえる。D-30・D-51）。
 
 ```mermaid
 classDiagram
@@ -556,7 +556,7 @@ def compare_with_baseline(
 | | |
 |---|---|
 | 役割 | テストセットの1件の基準スコアと、新しいスコアを並べる。差分は2つ持つ: **`diff` = 調整後スコアの差**（新 − 基準。デグレ判定に使う）、**`flat_diff` = フラットスコアの差**（重みの影響かマッピングの影響かを切り分けるために記録する）（D-30） |
-| 規則 | ・`entry.trace_id` と `scored.trace_id` が違えば `CoreInputError(TRACE_ID_MISMATCH)`<br/>・`ctx.kind` が `config_change` なのに Judge のモデル・プロンプト版が入っていれば `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-24）<br/>・`diff` / `flat_diff` は `diff_for_compare(新, 基準)` で取る（float で引かない。D-32）<br/>・`base_config_version` は `entry.config_version`（`judge_change` では main が基準スコアを今の Config で計算し直した entry を渡すので、今の版になる: D-42）、`new_config_version` は `scored.config_version`<br/>・Judge のモデル・プロンプト版は `judge_change` のときだけ入れる |
+| 規則 | ・`entry.trace_id` と `scored.trace_id` が違えば `CoreInputError(TRACE_ID_MISMATCH)`<br/>・`entry.product_id` と `scored.product_id` が違えば `CoreInputError(PRODUCT_MISMATCH)`。`product_id` は `entry`（テストセット）から取る（F6・D-51）<br/>・確かめる順は `trace_id` → `product_id` → `kind` と Judge の版（最初に見つかった1つを投げる）<br/>・`base_adjusted_score` / `base_flat_score` は `entry` の基準スコア、`new_adjusted_score` / `new_flat_score` は `scored.result` の調整後・フラットスコア<br/>・`ctx.kind` が `config_change` なのに Judge のモデル・プロンプト版が入っていれば `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-24）<br/>・`diff` / `flat_diff` は `diff_for_compare(新, 基準)` で取る（float で引かない。D-32）<br/>・`base_config_version` は `entry.config_version`（`judge_change` では main が基準スコアを今の Config で計算し直した entry を渡すので、今の版になる: D-42）、`new_config_version` は `scored.config_version`<br/>・Judge のモデル・プロンプト版は `judge_change` のときだけ入れる |
 
 ### `is_degraded`
 
@@ -1059,7 +1059,7 @@ flowchart TB
 | F3 | `ScoringError` の件は台帳に記録しない。保存が全部終わってから台帳に記録する | `mark_ingested` を最初に呼んでいる | Config を直して ingest をやり直せば取り込めるようにするため。保存の途中で落ちてもやり直せる（保存は `trace_id` で重複しない） |
 | F4 | `resolve_product_config` は main がプロダクトごとに1回だけ呼び、結果を使い回す | — | 純粋関数なので何度呼んでも同じ結果。毎件呼ぶ必要がない |
 | F5 | daily が読む期間は `2 × window_days` 日（14日）。[2章](02-hexagonal-architecture.md) の「15日分」は14日分に直した | `mock_smoke` は基準日1日分だけ | 判定に使うのは14日分（D-2） |
-| F6 | 回帰結果に `product_id` を持たせ、`BenchmarkRepository` に「期間とプロダクトで回帰結果を読む」メソッドを足す | `list_run_results(run_id)` だけで、`benchmark_runs` に `product_id` が無い | プロダクトごとのレポートに直近90日の回帰結果を載せるため（D-11） |
+| F6 | 回帰結果に `product_id`（テストセットの entry から取る。新スコアと違えば `PRODUCT_MISMATCH`: D-51）を持たせ、`BenchmarkRepository` に「期間とプロダクトで回帰結果を読む」メソッドを足す | `list_run_results(run_id)` だけで、`benchmark_runs` に `product_id` が無い | プロダクトごとのレポートに直近90日の回帰結果を載せるため（D-11） |
 | F7 | 現在時刻・基準日・`run_id`・実行日時は cli が決めて main に渡す | `mock_smoke` の中で `datetime.now()` を呼んでいる | 純粋でない値を main とコアから追い出し、テストで固定できるようにするため |
 | F8 | `EvaluationRecord`（`evaluations` テーブル）に Judge の出力形式（`judge_output_format`）を保存する。`config_change` は保存済みの生ラベル・判定理由・出力形式から `RawJudgeResult` を組み直して `score_one` に渡す | 出力形式を保存していない | 組み直すのに出力形式が要る。新 Config で形式を変えたときは `FORMAT_MISMATCH` として正しく見つかる |
 | F9 | `AlertRepository` ポートと `alerts`・`alert_runs` テーブルを作る（D-18・D-36 の追記、主キーと最新の実行の決め方は D-44）。F6 と合わせて行う | ポート・テーブルが無い | daily とレポートの「アラート多発」で使う（DoD-5）。2章・3章の流れにあるのに TODO から漏れていた（D-39） |
@@ -1184,6 +1184,7 @@ class CoreInputError(ValueError):
 |---|---|---|---|
 | `PRODUCT_MISMATCH` | `score_one` | Config の `product_id` / 生評価の `product_id` | `product_id が Config と一致しません（生評価: {actual}, Config: {expected}）` |
 | `PRODUCT_MISMATCH` | `build_daily_report` | 入力の `product_id` / 集計か検知結果の `product_id`（**集計を先に**確かめる。両方違えば集計の値: D-25 R2） | `product_id が一致しません（レポート: {expected}, 集計: {actual}）` |
+| `PRODUCT_MISMATCH` | `compare_with_baseline` | テストセットの `product_id` / 新スコアの `product_id`（`trace_id` の後に確かめる: D-51） | `product_id が一致しません（テストセット: {expected}, 新スコア: {actual}）` |
 | `MIXED_PRODUCTS` | `daily_stats` / `aggregate_daily` / `build_thumbs_down_rows` | `None` / 出てきた `product_id` の一覧（昇順） | `1プロダクト分のデータに複数の product_id が含まれています（{一覧}）` |
 | `TRACE_ID_MISMATCH` | `compare_with_baseline` | テストセットの `trace_id` / 新スコアの `trace_id` | `trace_id が一致しません（テストセット: {expected}, 新スコア: {actual}）` |
 | `KIND_CONTEXT_MISMATCH` | `compare_with_baseline` | `None` / （モデル, プロンプト） | `config_change では Judge の版を指定できません（モデル: {モデル}, プロンプト: {プロンプト}）`（無い側は `なし`） |

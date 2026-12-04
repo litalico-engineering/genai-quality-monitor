@@ -702,6 +702,7 @@ class ScoringError:
 | D-48 | 異常系の無い関数で、入力の前提を確かめるか | **確かめない。** `is_hard_gate`・`penalty_score`・`compute_total_score`・`discover_products`・`window_stats`・`check_*` ×4・`detect`・`is_degraded`・`round_for_compare`・`diff_for_compare`・`purge_cutoffs` の14関数は、前提を呼び出し元か Config の検証が保証するので、関数の中では誤りを確かめない。前提が守られない入力は呼び出し側の誤りとし、挙動は決めない。3章 3-2 に P9 として足し、各関数の「エラー」の行に、前提を保証する場所を書く（`resolve_product_config`・`decide_*` はすでに「なし」） | — |
 | D-49 | 日別推移の「版の境目」を、先頭の行と0件の日を挟んだときにどう書くか（単体テスト要件 O1） | **評価のある直近の前の日と比べる。** 0件の日（`config_versions=()`）は飛ばし、その前の評価のある日と `config_versions` が違えば「版の境目」と書く。0件の日自体と、表の中に評価のある前の日が無い日（先頭の行など）には書かない（3章 3-11） | — |
 | D-50 | 回帰結果の列見出しを単体テストで確かめるか（単体テスト要件 O2。D-24 の Q2 を一部変更） | **`benchmark_runs` の「平均差分（調整後・判定に使う）」「フラットの平均差分（参考）」の2つだけ確かめる。** 3章 3-11 に固定の文言として書く。ほかの列見出しは Q2 のまま確かめない | 7章 DoD-5 |
+| D-51 | `BenchmarkRunResult` に足すフラットのスコアの名前と、`product_id`（F6）の取り方（単体テスト要件 O3） | **`base_flat_score` / `new_flat_score` とし、`product_id` は entry（テストセット）から取る。** `scored.product_id` と違えば `CoreInputError(PRODUCT_MISMATCH)`。確かめる順は `trace_id` → `product_id` → `kind` と Judge の版（3章 3-3・3-9・3-15） | 7章 DoD-6-c |
 
 #### D-47: nan・inf を「数でない」として弾く
 
@@ -727,3 +728,10 @@ class ScoringError:
 * 理由: D-40 の「判定に使う方と参考を読み違えない」という決定は、この2つの列見出しにしか現れない。値の位置だけを確かめても、見出しを取り違えた（入れ替えた）ときに見つからない。
 * 選ばなかった案: 列見出しを確かめない（Q2 のまま。D-40 の区別がレビューだけに頼る）。全表の列見出しを確かめる（見せ方の文言を直すたびにテストも直すことになる）。
 * 諦めること: この2つの見出しの言い回しを変えるときは、3章とテストを一緒に直す。
+
+#### D-51: 回帰結果の product_id は entry から取り、食い違いは誤りにする
+
+* 理由: 回帰で比べる単位はテストセットの1件で、main もテストセットの `product_id` で Config を引く（3-13-5）。`score_one` は生評価と Config の `product_id` を確かめるが、テストセットと生評価（`judge_change` では Judge が返したもの）の食い違いは見ていない。`trace_id` の食い違いを `TRACE_ID_MISMATCH` にしているのと同じく、黙って片方を採らず main のバグとして止める。
+* 名前の理由: 既存の `base_adjusted_score` / `new_adjusted_score` と、テストセットの `base_flat_score` にそろえると、どの値がどこから来たかを名前で追える。
+* 選ばなかった案: entry から取って確かめない（食い違いに気づけない）。scored から取る（テストセットと違う `product_id` で回帰結果が保存され、プロダクトごとのレポートで別のプロダクトに出る）。
+* 諦めること: `PRODUCT_MISMATCH` の文言が3種類になる（起きる関数ごとに比べる相手が違うため）。
