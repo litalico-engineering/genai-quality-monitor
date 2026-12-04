@@ -113,22 +113,35 @@ class BenchmarkPoolEntry:
     prompt_version: str | None = None
 
 
+class BenchmarkKind(StrEnum):
+    CONFIG_CHANGE = "config_change"
+    JUDGE_CHANGE = "judge_change"
+
+
 @dataclass(frozen=True)
 class BenchmarkRunResult:
-    """ベースライン突合の結果（基準スコア vs 新スコア）。"""
+    """ベースライン突合の結果（テストセット1件の基準スコア vs 新スコア。設計 3-9）。
+
+    diff は調整後スコアの差（デグレ判定に使う）、flat_diff はフラットスコアの差（記録だけ: D-30）。
+    どちらも diff_for_compare(新, 基準) で取った値を持つ（float で引かない: D-32）。
+    Judge の版は judge_change のときだけ入る。
+    """
 
     run_id: str
     trace_id: str
+    product_id: str
+    kind: BenchmarkKind
+    executed_at_utc: datetime
     base_adjusted_score: float
     new_adjusted_score: float
-    executed_at_utc: datetime
-    config_version: str
-    new_model_id: str | None = None
-    new_prompt_version: str | None = None
-
-    @property
-    def diff(self) -> float:
-        return self.new_adjusted_score - self.base_adjusted_score
+    base_flat_score: float
+    new_flat_score: float
+    diff: float
+    flat_diff: float
+    base_config_version: str
+    new_config_version: str
+    new_judge_model_id: str | None = None
+    new_judge_prompt_version: str | None = None
 
 
 @dataclass(frozen=True)
