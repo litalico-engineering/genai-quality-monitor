@@ -195,3 +195,43 @@ class Report:
     alerts: tuple[Alert, ...] = ()
     tables: tuple[ReportTable, ...] = field(default_factory=tuple)
     product_id: str | None = None
+
+
+# --- Config（設計 3-3・3-4）---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class QcOverride:
+    """プロダクトごとの上書き。どちらも一部の QC だけでよい。"""
+
+    eligible: Mapping[str, bool] = field(default_factory=dict)
+    weights: Mapping[str, float] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ScoringConfig:
+    """変換ステップ Config ファイル1つ分（検証済み）。"""
+
+    config_version: str
+    judge_output_format: str  # ternary / five_level
+    normalization: Mapping[str, float]  # ラベル（文字列）→ 0.0〜4.0
+    qc_ids: tuple[str, ...]
+    default_eligible: Mapping[str, bool]
+    default_weights: Mapping[str, float]
+    product_overrides: Mapping[str, QcOverride] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class DetectionConfig:
+    """異常検知 Config ファイル1つ分（検証済み）。既定値は設計 3-3 の値。"""
+
+    floor: float = 3.2
+    gradual_threshold: float = -0.3
+    sudden_threshold: float = -0.3
+    hard_gate_rate_threshold: float = 0.03
+    degrade_threshold: float = -0.3
+    window_days: int = 7
+    benchmark_report_days: int = 90
+    pool_retention_days: int = 90
+    retention_years: int = 1
+    timezone: str = "Asia/Tokyo"
