@@ -148,7 +148,7 @@ flowchart LR
 |---|---|:-:|:-:|:-:|:-:|---|---|---|
 | `EventSource` | 読む | ● | | | | ローカルファイル | Ingest（既存基盤）が保存したイベント | 既存基盤 |
 | `IngestLedger` | 読み書き | ● | | | | SQLite | DynamoDB 条件付き書き込み | 1年 |
-| `EvaluationRepository` | 読み書き | ● 書く | | ● 読む（`config_change`） | ● | SQLite | DynamoDB | 1年 |
+| `EvaluationRepository` | 読み書き | ● 書く | | ● 読む（保存済みの生評価。両方の回帰: D-42） | ● | SQLite | DynamoDB | 1年 |
 | `FeedbackRepository` | 読み書き | ● 書く | ● 読む | | ● | SQLite | DynamoDB | 1年 |
 | `BenchmarkRepository` | 読み書き | ● テストセットに足す | ● 回帰結果を読む | ● | ● | SQLite | DynamoDB | 90日 |
 | `AlertRepository` | 読み書き | | ● | | ● | SQLite | DynamoDB | 1年 |

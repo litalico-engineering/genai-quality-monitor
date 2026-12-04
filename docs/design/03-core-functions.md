@@ -549,7 +549,7 @@ def compare_with_baseline(
 | | |
 |---|---|
 | 役割 | テストセットの1件の基準スコアと、新しいスコアを並べる。差分は2つ持つ: **`diff` = 調整後スコアの差**（新 − 基準。デグレ判定に使う）、**`flat_diff` = フラットスコアの差**（重みの影響かマッピングの影響かを切り分けるために記録する）（D-30） |
-| 規則 | ・`entry.trace_id` と `scored.trace_id` が違えば `CoreInputError(TRACE_ID_MISMATCH)`<br/>・`ctx.kind` が `config_change` なのに Judge のモデル・プロンプト版が入っていれば `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-24）<br/>・`diff` / `flat_diff` は `diff_for_compare(新, 基準)` で取る（float で引かない。D-32）<br/>・`base_config_version` は `entry.config_version`、`new_config_version` は `scored.config_version`<br/>・Judge のモデル・プロンプト版は `judge_change` のときだけ入れる |
+| 規則 | ・`entry.trace_id` と `scored.trace_id` が違えば `CoreInputError(TRACE_ID_MISMATCH)`<br/>・`ctx.kind` が `config_change` なのに Judge のモデル・プロンプト版が入っていれば `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-24）<br/>・`diff` / `flat_diff` は `diff_for_compare(新, 基準)` で取る（float で引かない。D-32）<br/>・`base_config_version` は `entry.config_version`（`judge_change` では main が基準スコアを今の Config で計算し直した entry を渡すので、今の版になる: D-42）、`new_config_version` は `scored.config_version`<br/>・Judge のモデル・プロンプト版は `judge_change` のときだけ入れる |
 
 ### `is_degraded`
 
@@ -890,10 +890,11 @@ sequenceDiagram
     M->>BR: sample_pool(件数, since=基準日−89日, trace_ids=指定があれば)（D-31）
     BR-->>M: テストセット（基準スコア）
     loop 1件ずつ
+        M->>ER: get(trace_id)
+        ER-->>M: EvaluationRecord（保存済みの生ラベル）
+        M->>M: RawJudgeResult に組み直す（F8）
         alt config_change
-            M->>ER: get(trace_id)
-            ER-->>M: EvaluationRecord（保存済みの生ラベル）
-            M->>M: RawJudgeResult に組み直す（F8）
+            M->>M: 組み直した生評価をそのまま使う
         else judge_change
             M->>CS: get(trace_id)
             CS-->>M: 本文（無ければスキップ）
@@ -904,6 +905,10 @@ sequenceDiagram
             M->>CV: resolve_product_config(新 Config, product)
             M->>SC: score_one
             SC-->>M: ScoredJudgement または ScoringError（エラーは数えて次へ）
+            opt judge_change
+                M->>SC: score_one(保存済みの生評価, 今の Config)
+                SC-->>M: 計算し直した基準スコア（D-42）
+            end
             M->>BM: compare_with_baseline(テストセットの1件, 新スコア, RunContext)
             BM-->>M: BenchmarkRunResult
         end
@@ -911,7 +916,7 @@ sequenceDiagram
     end
     rect rgb(255, 237, 213)
         M->>BM: summarize_runs(今回の結果, デグレ閾値)
-        BM-->>M: BenchmarkSummary（平均差分・デグレ件数）
+        BM-->>M: BenchmarkSummary（平均差分・フラットの平均差分・デグレ件数）
     end
     Note over M: まとめ・エラー件数・スキップ件数をコンソールに出す
 ```
@@ -924,16 +929,13 @@ def benchmark(kind, pool, evaluations, contents, judge, new_scoring: ScoringConf
                                trace_ids=trace_ids)                # [P] 指定があればその件だけ（D-31）
     configs, results = {}, []
     for e in entries:
+        rec = evaluations.get(e.trace_id)                              # [P] 保存済みの生評価（F8）
+        if rec is None:
+            skipped += 1; continue
+        stored_raw = raw_from_record(rec)                              # 生ラベル・理由・出力形式から組み直す（F8）
         if kind is BenchmarkKind.CONFIG_CHANGE:
-            rec = evaluations.get(e.trace_id)                          # [P]
-            if rec is None:
-                skipped += 1; continue
-            raw = RawJudgeResult(rec.trace_id, rec.product_id, rec.judge_output_format,   # F8
-                                 {qc: QcJudgement(lbl, rec.qc_reasons.get(qc)) for qc, lbl in rec.qc_raw_labels.items()},
-                                 rec.evaluated_at_utc, rec.message_id)
+            raw = stored_raw
         else:
-            if e.config_version != new_scoring.config_version:         # 版の違う基準スコアとは比べない（D-33）
-                version_skipped += 1; continue
             content = contents.get(e.trace_id)                         # [P]
             if content is None:
                 skipped += 1; continue
@@ -943,9 +945,15 @@ def benchmark(kind, pool, evaluations, contents, judge, new_scoring: ScoringConf
                 skipped += 1; continue
         if e.product_id not in configs:
             configs[e.product_id] = resolve_product_config(new_scoring, e.product_id)  # [F]
-        outcome = score_one(raw, configs[e.product_id])                # [F]
+        cfg = configs[e.product_id]
+        outcome = score_one(raw, cfg)                                  # [F]
         if isinstance(outcome, ScoringError):
             errors += 1; continue
+        if kind is BenchmarkKind.JUDGE_CHANGE:
+            base = score_one(stored_raw, cfg)                          # [F] 基準も今の Config で計算し直す（D-42）
+            if isinstance(base, ScoringError):
+                errors += 1; continue
+            e = with_baseline(e, base)                                 # 基準スコアと版を差し替える（main の詰め替え）
         result = compare_with_baseline(e, outcome, ctx)                # [F]
         pool.save_run_result(result)                                   # [P]
         results.append(result)
@@ -953,7 +961,8 @@ def benchmark(kind, pool, evaluations, contents, judge, new_scoring: ScoringConf
     return BenchmarkReport(summaries, errors, skipped)
 ```
 
-* `judge_change` のときは `new_scoring` に今の Config を渡す（変えるのは Judge だけ）。基準スコアの `config_version` が今の Config と違う件は、差分に Config の変更分が混ざるので比べず、スキップとして数える（D-33）。
+* `judge_change` のときは `new_scoring` に今の Config を渡す（変えるのは Judge だけ）。**基準スコアも、保存済みの生評価を今の Config で計算し直してから比べる**（`with_baseline` で entry の基準スコアと `config_version` を差し替える）。こうすると差分は Judge を変えた影響だけになり、Config を変えた直後でも全件を比べられる（D-42）。
+* Config と Judge を同時に見直すときは、`config_change`（旧 Judge の生評価 × 新 Config）と `judge_change`（新 Judge × 新 Config、基準も新 Config）の両方を流すと、Config の影響と Judge の影響を分けて読める（D-42）。
 * まとめはプロダクトごとの行になり、コンソールにもプロダクトごとに並べる。「全体としてデグレか」の1行は出さない（D-33）。
 * `trace_ids` を渡すと、テストセットからその件だけを取り出す（期待値表の10件を確実に流すため。D-12・D-31）。渡さなければ新しい日付順に `sample_size` 件。指定した件がテストセットに無ければスキップとして数える。
 * 新スコアは集計用DB・テストセットには書かない（回帰結果にだけ保存する）。
