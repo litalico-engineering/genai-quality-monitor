@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
 **関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
-この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全105件）。
+この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全110件）。
 
 ---
 
@@ -16,7 +16,7 @@
 | `compare_with_baseline` | テストセット1件の基準スコアと新スコアを並べる | `entry: BenchmarkPoolEntry`、`scored: ScoredJudgement`、`ctx: RunContext` | `BenchmarkRunResult`（`diff` = 調整後の新 − 基準、`flat_diff` = フラットの新 − 基準。どちらも `diff_for_compare` で取る: D-30・D-32） |
 | `is_degraded` | 差分がデグレか | `diff: float`、`threshold: float`（−0.3） | `bool`（`round_for_compare(diff) <= threshold`） |
 | `summarize_runs` | 回帰結果を **`run_id` × `product_id`** ごとにまとめる（D-33） | `results: Sequence[BenchmarkRunResult]`、`threshold: float` | `tuple[BenchmarkSummary, ...]`（実行日時の新しい順 → `run_id` 昇順 → `product_id` 昇順） |
-| `build_thumbs_down_rows` | thumbs_down の付いた評価を一覧にする | `records: Sequence[EvaluationWithFeedback]`、`start: date`、`end: date` | `tuple[ThumbsDownRow, ...]`（調整後スコア降順 → 止める前の値降順・None は最後 → `trace_id` 昇順） |
+| `build_thumbs_down_rows` | thumbs_down の付いた評価を一覧にする | `records: Sequence[EvaluationWithFeedback]`、`start: date`、`end: date` | `tuple[ThumbsDownRow, ...]`（各行に同じ人間評価が付いた行数 `shared_feedback_rows` を持つ: D-37。並びは調整後スコア降順 → 止める前の値降順・None は最後 → `trace_id` 昇順） |
 | `build_daily_report` | 1プロダクト・1日分のレポートの中身を組み立てる | `inp: DailyReportInput` | `Report` |
 | `purge_cutoffs` | 保持期間の削除の基準日を出す | `today: date`、`cfg: DetectionConfig` | `PurgeCutoffs`（`evaluations` / `feedbacks` / `alerts` / `benchmark_pool`） |
 | `compute_idempotency_key`（実装済み） | 重複排除のキーを作る | `event_type: str`、`payload: Mapping[str, Any]` | `str`（`{event_type}#{trace_id}#{UTC の timestamp}`） |
@@ -50,7 +50,7 @@ flowchart LR
 flowchart TB
     inp["DailyReportInput"] --> c["① criteria<br/>基準①〜④"]
     inp --> t["② daily_trend<br/>直近14日・古い順<br/>その日のアラートを並べる"]
-    inp --> d["③ thumbs_down<br/>build_thumbs_down_rows の結果"]
+    inp --> d["③ thumbs_down<br/>build_thumbs_down_rows の結果<br/>同じ人間評価が付いた行数"]
     inp --> b["④ benchmark_runs<br/>summarize_runs（直近90日）<br/>judge_change の行の「注記」列に注記"]
     c & t & d & b --> rep["Report.tables（この順）"]
 ```
@@ -86,7 +86,7 @@ flowchart TB
 | `entry` | `BenchmarkPoolEntry(trace_id="t-001", product_id="product_a", base_adjusted_score=3.5, base_flat_score=3.6, config_version="v1", ...)` |
 | `scored` | `ScoredJudgement(trace_id="t-001", product_id="product_a", config_version="v2", result.adjusted_score=3.0, result.flat_score=3.4, ...)` |
 | `det` | `DetectionConfig` の既定値（`degrade_threshold=-0.3`、`pool_retention_days=90`、`retention_years=1`、`window_days=7`、`benchmark_report_days=90`） |
-| 評価 E(id, 日付, 調整後, 止める前, 人間評価…) | `EvaluationWithFeedback`（`product_id` は書いていなければ `product_a`）。人間評価は `FeedbackRecord(idempotency_key, rating, comment, timestamp_utc)` を並べて書く（日時は書いていなければすべて同じ） |
+| 評価 E(id, 日付, 調整後, 止める前, 人間評価…) | `EvaluationWithFeedback`（`product_id` は書いていなければ `product_a`。`msg m1` のように `message_id` を書いたもの以外は、評価ごとに別の `message_id`）。人間評価は `FeedbackRecord(idempotency_key, rating, comment, timestamp_utc)` を並べて書く（日時は書いていなければすべて同じ） |
 
 ---
 
@@ -230,6 +230,10 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | TD-15 | 正常系 | — | コメントは人間評価の日時の古い順に並ぶ（D-24） | E(t1, 11/26, …, [down(k1, 11/26 10:00) "B", down(k2, 11/25 09:00) "A"]) | 1行、`comments=("A", "B")` |
 | TD-16 | 異常系 | — | 1プロダクト分のはずのデータに複数のプロダクトが混ざっていたら誤り（P8） | E(t1, 11/26, …, [down], product_b)、E(t2, 11/26, …, [down], product_a) | `CoreInputError`、`code=MIXED_PRODUCTS`、`expected=None`、`actual=("product_a", "product_b")`、文言 `1プロダクト分のデータに複数の product_id が含まれています（product_a, product_b）` |
 | TD-17 | 正常系 | TD-15 | 人間評価の日時が同じなら、人間評価の `idempotency_key` の昇順に並ぶ（D-25 R4） | E(t1, 11/26, …, [down(k2, 11/26 10:00) "B", down(k1, 11/26 10:00) "A"]) | 1行、`comments=("A", "B")` |
+| TD-18 | 正常系 | TD-01 | 同じ 👎 が複数の評価に付いていれば、各行にその行数を出す（D-37） | E(t1, 11/26, msg m1, …, [down(k1)])、E(t2, 11/26, msg m1, …, [down(k1)]) | 2行、どちらも `shared_feedback_rows=2` |
+| TD-19 | 境界値 | TD-18 | 一覧に載らない行（期間の外）は数えない | E(t1, 11/26, msg m1, …, [down(k1)])、E(t2, 11/12, msg m1, …, [down(k1)]) | 1行（t1）、`shared_feedback_rows=1` |
+| TD-20 | 正常系 | TD-18 | 1行に 👎 が複数あるときは、そのうち最大の行数を出す（入力は組み立てたもの） | E(t1, 11/26, …, [down(k1), down(k2)])、E(t2, 11/26, …, [down(k1)]) | t1: `shared_feedback_rows=2`（k1 が2行・k2 が1行の最大）、t2: `shared_feedback_rows=2` |
+| TD-21 | 境界値 | TD-08 | 同じ行に同じ `idempotency_key` が重なっていても、数えるのは行数 | E(t1, 11/26, …, [down(k1) "A", down(k1) "A"]) | 1行、`shared_feedback_rows=1` |
 
 ### 5-6. `build_daily_report`
 
@@ -253,6 +257,7 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | RE-14 | 異常系 | — | 入力の `product_id` と集計の `product_id` が違えば誤り | `inp.product_id="product_a"`、`aggregate.product_id="product_b"`、`detection.product_id="product_a"` | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_b"`、文言 `product_id が一致しません（レポート: product_a, 集計: product_b）` |
 | RE-15 | 異常系 | RE-14 | 入力の `product_id` と検知結果の `product_id` が違っても同じ誤り（文言は「集計」のまま） | `inp.product_id="product_a"`、`aggregate.product_id="product_a"`、`detection.product_id="product_c"` | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_c"`、文言 `product_id が一致しません（レポート: product_a, 集計: product_c）` |
 | RE-16 | 異常系 | RE-14 | 集計と検知結果の両方が違えば、集計の値を報告する（集計を先に確かめる: D-25 R2） | `inp.product_id="product_a"`、`aggregate.product_id="product_b"`、`detection.product_id="product_c"` | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_b"`、文言 `product_id が一致しません（レポート: product_a, 集計: product_b）` |
+| RE-17 | 正常系 | RE-08 | `thumbs_down` の各行に、同じ人間評価が付いた行数が入る（D-37） | thumbs_down 2行（どちらも `shared_feedback_rows=2`） | 2行とも、同じ人間評価が付いた行数 = 2 |
 
 ### 5-7. `purge_cutoffs`
 
