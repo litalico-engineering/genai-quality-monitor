@@ -292,3 +292,73 @@ class DetectionConfig:
     pool_retention_days: int = 90
     retention_years: int = 1
     timezone: str = "Asia/Tokyo"
+
+
+# --- 日次集計（設計 3-3・3-7）---------------------------------------------------
+
+
+def _ratio(numerator: float, denominator: int) -> float | None:
+    """件数で割る。件数0なら None（P7）。"""
+    return numerator / denominator if denominator else None
+
+
+@dataclass(frozen=True)
+class DayStats:
+    """1日分の集計。人間評価は人間評価の日付で数える。"""
+
+    date: date
+    eval_count: int
+    score_sum: float
+    hard_gate_count: int
+    qc_score_sum: Mapping[str, float]
+    qc_count: Mapping[str, int]
+    feedback_count: int
+    thumbs_down_count: int
+    config_versions: tuple[str, ...]
+
+    @property
+    def daily_score(self) -> float | None:
+        """日次スコア（調整後スコアの平均）。"""
+        return _ratio(self.score_sum, self.eval_count)
+
+    @property
+    def hard_gate_rate(self) -> float | None:
+        """即0点率。"""
+        return _ratio(self.hard_gate_count, self.eval_count)
+
+    @property
+    def human_bad_rate(self) -> float | None:
+        """thumbs_down ÷（thumbs_up + thumbs_down）。人間評価が無ければ None（D-8）。"""
+        return _ratio(self.thumbs_down_count, self.feedback_count)
+
+    def qc_average(self, qc_id: str) -> float | None:
+        """その QC の平均（算出対象でスコアのある評価だけ）。"""
+        return _ratio(self.qc_score_sum.get(qc_id, 0.0), self.qc_count.get(qc_id, 0))
+
+
+@dataclass(frozen=True)
+class WindowStats:
+    """期間（両端を含む）の集計。"""
+
+    start: date
+    end: date
+    eval_count: int
+    score_sum: float
+
+    @property
+    def average(self) -> float | None:
+        """移動平均。合計 ÷ 件数（日ごとの平均の平均ではない）。"""
+        return _ratio(self.score_sum, self.eval_count)
+
+
+@dataclass(frozen=True)
+class DailyAggregate:
+    """日次単位集計の結果。days は直近 2×window 日・日付の古い順。"""
+
+    product_id: str
+    base_date: date
+    a: DayStats
+    b: WindowStats
+    c: WindowStats
+    d: WindowStats
+    days: tuple[DayStats, ...]
