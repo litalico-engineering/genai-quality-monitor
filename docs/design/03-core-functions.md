@@ -765,11 +765,16 @@ sequenceDiagram
             end
         end
     end
+    loop この実行で保存した人間評価
+        M->>R: EvaluationRepository.exists_for_message(product, message_id)（F11）
+        R-->>M: false なら feedback_without_evaluation を数える（D-34）
+    end
 ```
 
 ```python
 def ingest(source, ledger, contents, evaluations, feedbacks, pool, scoring: ScoringConfig) -> IngestSummary:
     configs: dict[str, ProductScoringConfig] = {}
+    saved_feedbacks: list[FeedbackRecord] = []
     for r in source.rejected():                                       # [P] 読めなかった件（D-28）
         summary.rejected[r.reason] += 1                                # 数えるだけで検証はしない
     for ev in source.read():                                          # [P] 詰め替え済み（F1）
@@ -778,6 +783,7 @@ def ingest(source, ledger, contents, evaluations, feedbacks, pool, scoring: Scor
             continue
         if isinstance(ev.record, FeedbackRecord):
             feedbacks.save(ev.record)                                  # [P]
+            saved_feedbacks.append(ev.record)
         else:
             raw = ev.record                                            # RawJudgeResult
             if raw.product_id not in configs:
@@ -798,8 +804,13 @@ def ingest(source, ledger, contents, evaluations, feedbacks, pool, scoring: Scor
             evaluations.save(record)                                   # [P]
             pool.save_pool_entry(BenchmarkPoolEntry(...))              # [P]
         ledger.mark_ingested(ev.idempotency_key, ev.event_type)       # [P] 保存の後（F3）
+    for fb in saved_feedbacks:                                        # 生評価を全部保存した後に見る（同じ実行で後から来た評価にも結合できるため）
+        if not evaluations.exists_for_message(fb.product_id, fb.message_id):  # [P]（F11）
+            summary.feedback_without_evaluation += 1                   # 集計・レポートには出ない件（D-34）
     return summary
 ```
+
+* 対応する評価が無い人間評価は `feedback_without_evaluation` として数え、取り込みのまとめに出す（D-34）。日次集計は評価に人間評価を結合するので、この件は集計・レポートに出ない。それが正しい挙動で、件数だけで気づけるようにする。数えるのは「この実行の終わりの時点で評価が無い件」で、後の実行で評価が届けば、その日からは集計に入る。
 
 `EvaluationRecord` と `BenchmarkPoolEntry` への詰め替えは、業務ルールの無い値の受け渡しなので main に書く（日付の計算だけ `target_date_jst` を呼ぶ）。
 
@@ -1042,6 +1053,7 @@ flowchart TB
 | F8 | `EvaluationRecord`（`evaluations` テーブル）に Judge の出力形式（`judge_output_format`）を保存する。`config_change` は保存済みの生ラベル・判定理由・出力形式から `RawJudgeResult` を組み直して `score_one` に渡す | 出力形式を保存していない | 組み直すのに出力形式が要る。新 Config で形式を変えたときは `FORMAT_MISMATCH` として正しく見つかる |
 | F9 | `AlertRepository` ポートと `alerts`・`alert_runs` テーブルを作る（D-18・D-36 の追記、主キーと最新の実行の決め方は D-44）。F6 と合わせて行う | ポート・テーブルが無い | daily とレポートの「アラート多発」で使う（DoD-5）。2章・3章の流れにあるのに TODO から漏れていた（D-39） |
 | F10 | `IngestLedger` に `purge_before` を足し、purge の対象に入れる（保持1年） | `purge_before` が無い | 保持1年としているのに削除されない（D-39） |
+| F11 | `EvaluationRepository` に `exists_for_message(product_id, message_id)` を足し、ingest のまとめに `feedback_without_evaluation` を足す | 対応する評価が無い 👎 を数える処理が無い | 集計・レポートに出ない 👎 の件数を取り込みのまとめで見せるため（D-34） |
 
 **単体テストで固定する挙動**（仕様どおりだが直感と違うもの。後から「バグでは」と直されないようにする: D-39）
 
