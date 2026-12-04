@@ -113,6 +113,7 @@ flowchart LR
 | P6 | 閾値の比較は丸めてから | スコアの有効桁は小数第2位までなので、閾値と比べる値は **小数第3位を四捨五入して小数第2位にしてから** 比べる（`round_for_compare`: 3-12）。例: `3.5 - 3.8` は `-0.2999999999999998` になるが、丸めると `-0.30` でデグレと判定される。率（④ 即0点率）は **百分率にしてから** 同じく丸める（1/29 = 3.448…% → 3.45% で、3% を超えるので発火。0.03448… をそのまま小数第2位にすると 0.03 になり、発火しなくなるため）。保存する値は丸めない **差と閾値を比べるもの（②③・デグレ判定）は、差を取る前に2つの値をそれぞれ `Decimal(str(値))` にしてから引き、その差を丸める**（float で引いてから丸めると、10進でちょうど −0.295 の差が値の組み合わせしだいで −0.30 にも −0.29 にもなるため。例: 3.01 − 3.305 は float で −0.29500…04、3.205 − 3.5 は −0.29499…93。D-32）。 |
 | P7 | 割る数が0なら値なし | 平均・率は件数0なら `None`。0 で割らない |
 | P8 | 1プロダクト分だけ受け取る | 集計・検知・レポートの関数は1プロダクトのデータだけを受け取る。混ざっていたら `ValueError`（D-14） |
+| P9 | 前提を確かめる場所は1か所 | 入力の前提（算出対象の QC がある、窓の `start` ≤ `end`、値が有限の数など）を呼び出し元の関数や Config の検証が保証しているときは、呼ばれる側では確かめない。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（テストもしない）。そうした関数は「エラー」の行に「なし」と、前提を保証する場所を書く（D-48） |
 
 ---
 
@@ -371,6 +372,7 @@ def is_hard_gate(scores: Mapping[str, float], eligible: Mapping[str, bool]) -> b
 |---|---|
 | 役割 | 算出対象の QC に 0.0 があるか |
 | 規則 | 算出対象外の QC が 0.0 でも即0点にしない。0.0 との比較は P6 の丸めをしてから行う |
+| エラー | なし。前提「算出対象の QC が1つ以上あり、そのスコアがすべてある」は呼び出し元の `score_one` が保証する（`NO_ELIGIBLE_QC`・`MISSING_QC`）。「スコア・重みが有限の数」は Config の検証が保証する（D-47）。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48） |
 
 ### `penalty_score`（⑤）
 
@@ -384,6 +386,7 @@ def penalty_score(
 |---|---|
 | 役割 | `4.0 - 0.5 × Σ{重み × (4.0 - スコア)^2}` を算出対象の QC だけで計算する |
 | 規則 | 下限で止めない（負の値も返す）。上限は式の形から 4.0 |
+| エラー | なし（前提は `is_hard_gate` と同じ。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48）） |
 | 例 | 重み 1.0 で 1軸 2.0 → `4.0 - 0.5 × 4 = 2.0`／2軸 1.0 → `4.0 - 0.5 × 18 = -5.0` |
 
 ### `compute_total_score`
@@ -398,6 +401,7 @@ def compute_total_score(
 |---|---|
 | 役割 | 即0点の判定と減点合算をまとめ、調整後スコアとフラットスコアを出す |
 | 規則 | ・即0点 → 調整後・フラットとも 0.0、`*_unclamped` は `None`<br/>・それ以外 → `penalty_score` を Config の重みで1回、全部 1.0 で1回呼び、それぞれ `max(0.0, 値)` にする<br/>・フラットスコア専用の関数は作らない（式を1か所にする） |
+| エラー | なし（前提は `is_hard_gate` と同じ。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48）） |
 
 境界値（全 QC 算出対象・重み 1.0）:
 
@@ -459,6 +463,7 @@ def discover_products(records: Sequence[EvaluationWithFeedback]) -> tuple[str, .
 |---|---|
 | 役割 | データに含まれる `product_id` を重複なく返す（プロダクトの一覧を設定に持たない: D-14） |
 | 並び順 | 文字列の昇順 |
+| エラー | なし（受け付けない入力が無い。0件なら空を返す） |
 
 ### `daily_stats`
 
@@ -481,6 +486,7 @@ def window_stats(days: Sequence[DayStats], start: date, end: date) -> WindowStat
 |---|---|
 | 役割 | 期間（両端を含む）の合計と件数を足し、移動平均を出す |
 | 規則 | 平均は **合計 ÷ 件数**（日ごとの平均の平均ではない）。件数0なら `None` |
+| エラー | なし。前提「`start` ≤ `end`」は、呼び出し元の `aggregate_daily` が検証済みの `window_days`（1 以上）から窓を作るので保証される。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48） |
 
 ### `aggregate_daily`
 
@@ -532,6 +538,7 @@ flowchart LR
 | | |
 |---|---|
 | `detect` の規則 | ・①〜④を必ず全部呼び、`criteria` に①〜④の順で4つ入れる（スキップも結果として残す）<br/>・`FIRED` のものだけ `Alert(kind, target_date=base_date, value, threshold, product_id, message)` にする<br/>・比較は P6 の丸めをしてから。②③の差は `diff_for_compare` で取る（D-32）（④は **件数から `Decimal` で** 百分率を出して丸め、`3.00` と比べる。`Decimal(即0点件数) × 100 ÷ Decimal(有効件数)`。小数の率に 100 を掛けない: D-24）。`value` は丸めずに持つ<br/>・最小件数による判定スキップは設けない（D-5） |
+| エラー（`check_*` ×4・`detect`） | なし。入力は `aggregate_daily` の出力と検証済みの異常検知 Config だけ（閾値が有限の数であることは D-47）。窓が空のときは誤りではなく `SKIPPED`。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48） |
 | 例 | [B] 平均 3.15・[D] 平均 3.50・[A] 0件 → ① FIRED、② FIRED（−0.35）、③④ SKIPPED |
 
 ---
@@ -561,6 +568,7 @@ def is_degraded(diff: float, threshold: float) -> bool
 |---|---|
 | 役割 | 1件・1回分の差分がデグレか |
 | 規則 | 判定は **調整後スコアの差 `diff`** で行う（`flat_diff` は判定に使わない。D-30）。`round_for_compare(diff) <= threshold`（−0.3）。テストセットの「ちょうど −0.3」の件は **デグレ**、「−0.29」の件は **デグレでない**（D-12 の偽陽性・偽陰性の境界ケース） |
+| エラー | なし。`diff` は `diff_for_compare` の出力、`threshold` は検証済みの `degrade_threshold`（正なら Config エラー）。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48） |
 
 ### `summarize_runs`
 
@@ -625,9 +633,9 @@ def build_daily_report(inp: DailyReportInput) -> Report
 |---|---|---|---|
 | `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。`feedback` で `trace_id` が無い（null）ときは、捨てずに **`feedback#{product_id}/{message_id}#{UTC に正規化した timestamp}`** を使う（ADR 0001 6章・8章の暫定。本番の形は U11 で確認する。D-29）。それでも必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み |
 | `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。タイムゾーンの無い日時は `ValueError`（文言は 3-15、D-25 R1） | 🟧 実装済み（文言は実装のときに 3-15 の形へ直す） |
-| `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **カレンダーで `retention_years` 年前の同じ日付**（閏年を考える。2/29 の1年前は 2/28 にする。標準ライブラリの `date.replace(year=...)` で求め、外部パッケージは使わない）。テストセットは `today − pool_retention_days`（90日。日数で数える）。各リポジトリの `purge_before` は「この日より前」を消す | これから |
-| `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（②③・回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32） | これから |
-| `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30） | これから |
+| `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **カレンダーで `retention_years` 年前の同じ日付**（閏年を考える。2/29 の1年前は 2/28 にする。標準ライブラリの `date.replace(year=...)` で求め、外部パッケージは使わない）。テストセットは `today − pool_retention_days`（90日。日数で数える）。各リポジトリの `purge_before` は「この日より前」を消す。エラーはなし（`today` は cli が決める日付、日数・年数は検証済み: D-48） | これから |
+| `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（②③・回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32）。エラーはなし（前提「有限の数」は `round_for_compare` と同じ: D-48） | これから |
+| `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30）。エラーはなし。前提「有限の数」は、スコアがマッピングの値からしか作られず、マッピング・閾値の `nan`・`inf` を Config の検証で弾く（D-47）ので保証される（D-48） | これから |
 
 `diff_for_compare`・`round_for_compare` は `core/rounding.py` に置く。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ（`alert_runs` は `alerts` の日付で一緒に消す: D-44）。
 
