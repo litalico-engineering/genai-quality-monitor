@@ -38,3 +38,21 @@ class ScoringError:
     trace_id: str
     qc_id: str | None
     detail: str
+
+
+class CoreInputErrorCode(StrEnum):
+    PRODUCT_MISMATCH = "product_mismatch"
+    MIXED_PRODUCTS = "mixed_products"
+    TRACE_ID_MISMATCH = "trace_id_mismatch"
+    KIND_CONTEXT_MISMATCH = "kind_context_mismatch"
+    MIXED_RUN = "mixed_run"
+
+
+class CoreInputError(ValueError):
+    """呼び出し側の誤り（P5）。文言は起きる関数ごとに 3-15 で決まっているので、呼び出し側が渡す。"""
+
+    def __init__(self, code: CoreInputErrorCode, expected: object, actual: object, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.expected = expected
+        self.actual = actual
