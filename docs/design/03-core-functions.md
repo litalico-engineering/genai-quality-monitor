@@ -633,7 +633,7 @@ def build_daily_report(inp: DailyReportInput) -> Report
 |---|---|---|---|
 | `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。`feedback` で `trace_id` が無い（null）ときは、捨てずに **`feedback#{product_id}/{message_id}#{UTC に正規化した timestamp}`** を使う（ADR 0001 6章・8章の暫定。本番の形は U11 で確認する。D-29）。それでも必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み |
 | `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。タイムゾーンの無い日時は `ValueError`（文言は 3-15、D-25 R1） | 🟧 実装済み（文言は実装のときに 3-15 の形へ直す） |
-| `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **カレンダーで `retention_years` 年前の同じ日付**（閏年を考える。2/29 の1年前は 2/28 にする。標準ライブラリの `date.replace(year=...)` で求め、外部パッケージは使わない）。テストセットは `today − pool_retention_days`（90日。日数で数える）。各リポジトリの `purge_before` は「この日より前」を消す。エラーはなし（`today` は cli が決める日付、日数・年数は検証済み: D-48） | これから |
+| `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **カレンダーで `retention_years` 年前の同じ日付**（閏年を考える。2/29 の1年前は 2/28 にする。標準ライブラリの `date.replace(year=...)` で求め、外部パッケージは使わない）。テストセットは `today − pool_retention_days`（90日。日数で数える）。各リポジトリの `purge_before` は「この日より前」を消す。`IngestLedger.purge_before` には `evaluations` の日付を渡し、台帳に記録した基準日で消す（F10・D-52）。エラーはなし（`today` は cli が決める日付、日数・年数は検証済み: D-48） | これから |
 | `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（②③・回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32）。エラーはなし（前提「有限の数」は `round_for_compare` と同じ: D-48） | これから |
 | `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30）。エラーはなし。前提「有限の数」は、スコアがマッピングの値からしか作られず、マッピング・閾値の `nan`・`inf` を Config の検証で弾く（D-47）ので保証される（D-48） | これから |
 
@@ -747,7 +747,7 @@ sequenceDiagram
             L-->>M: true → 数えて次へ
         else 人間評価（FeedbackRecord）
             M->>R: FeedbackRepository.save
-            M->>L: mark_ingested(key)
+            M->>L: mark_ingested(key, 人間評価の日付)（D-52）
         else Judge 生評価（RawJudgeResult）
             rect rgb(255, 237, 213)
                 M->>CV: resolve_product_config（プロダクトごとに1回。F4）
@@ -769,7 +769,7 @@ sequenceDiagram
                 end
                 M->>R: EvaluationRepository.save
                 M->>R: BenchmarkRepository.save_pool_entry
-                M->>L: mark_ingested(key)（保存の後。F3）
+                M->>L: mark_ingested(key, 評価の基準日)（保存の後。F3・D-52）
             end
         end
     end
@@ -791,6 +791,7 @@ def ingest(source, ledger, contents, evaluations, feedbacks, pool, scoring: Scor
             continue
         if isinstance(ev.record, FeedbackRecord):
             feedbacks.save(ev.record)                                  # [P]
+            day = ev.record.target_date_jst                            # 台帳の基準日は人間評価の日付（D-52）
             saved_feedbacks.append(ev.record)
         else:
             raw = ev.record                                            # RawJudgeResult
@@ -804,14 +805,15 @@ def ingest(source, ledger, contents, evaluations, feedbacks, pool, scoring: Scor
             if content is None:
                 summary.missing_content += 1                           # 評価日時で代えた件（D-27）
             answered_at = content.timestamp_utc if content else raw.evaluated_at_utc
+            day = target_date_jst(answered_at)                         # [F] 評価の基準日。台帳にも記録する（D-52）
             if evaluations.exists(raw.trace_id):                       # [P] 1つの trace_id に評価は1件（D-37）
                 summary.errors["DUPLICATE_EVALUATION"] += 1            # 再評価は数えて台帳に記録する
-                ledger.mark_ingested(ev.idempotency_key, ev.event_type)
+                ledger.mark_ingested(ev.idempotency_key, ev.event_type, day)
                 continue
-            record = EvaluationRecord(..., target_date_jst=target_date_jst(answered_at))  # [F] で日付
+            record = EvaluationRecord(..., target_date_jst=day)
             evaluations.save(record)                                   # [P]
             pool.save_pool_entry(BenchmarkPoolEntry(...))              # [P]
-        ledger.mark_ingested(ev.idempotency_key, ev.event_type)       # [P] 保存の後（F3）
+        ledger.mark_ingested(ev.idempotency_key, ev.event_type, day)  # [P] 保存の後（F3）。基準日は purge のため（D-52）
     for pid in sorted(scoring.product_overrides.keys() - configs.keys()):  # データに出てこないプロダクトの上書き（K13・D-38）
         summary.warnings.append(f"Config の上書きにあるプロダクト {pid} が、今回のデータにありません（打ち間違いではありませんか）")
     for fb in saved_feedbacks:                                        # 生評価を全部保存した後に見る（同じ実行で後から来た評価にも結合できるため）
@@ -1063,7 +1065,7 @@ flowchart TB
 | F7 | 現在時刻・基準日・`run_id`・実行日時は cli が決めて main に渡す | `mock_smoke` の中で `datetime.now()` を呼んでいる | 純粋でない値を main とコアから追い出し、テストで固定できるようにするため |
 | F8 | `EvaluationRecord`（`evaluations` テーブル）に Judge の出力形式（`judge_output_format`）を保存する。`config_change` は保存済みの生ラベル・判定理由・出力形式から `RawJudgeResult` を組み直して `score_one` に渡す | 出力形式を保存していない | 組み直すのに出力形式が要る。新 Config で形式を変えたときは `FORMAT_MISMATCH` として正しく見つかる |
 | F9 | `AlertRepository` ポートと `alerts`・`alert_runs` テーブルを作る（D-18・D-36 の追記、主キーと最新の実行の決め方は D-44）。F6 と合わせて行う | ポート・テーブルが無い | daily とレポートの「アラート多発」で使う（DoD-5）。2章・3章の流れにあるのに TODO から漏れていた（D-39） |
-| F10 | `IngestLedger` に `purge_before` を足し、purge の対象に入れる（保持1年） | `purge_before` が無い | 保持1年としているのに削除されない（D-39） |
+| F10 | `IngestLedger` に `purge_before` を足し、purge の対象に入れる（保持1年）。台帳に基準日の列を足し、`mark_ingested(key, event_type, target_date_jst)` で main が渡す（評価は評価の基準日、人間評価は人間評価の日付）。purge は `PurgeCutoffs.evaluations` を渡し、基準日がそれより前の行を消す（D-52） | `purge_before` が無い | 保持1年としているのに削除されない（D-39） |
 | F11 | `EvaluationRepository` に `exists_for_message(product_id, message_id)` を足し、ingest のまとめに `feedback_without_evaluation` を足す | 対応する評価が無い 👎 を数える処理が無い | 集計・レポートに出ない 👎 の件数を取り込みのまとめで見せるため（D-34） |
 
 **単体テストで固定する挙動**（仕様どおりだが直感と違うもの。後から「バグでは」と直されないようにする: D-39）
