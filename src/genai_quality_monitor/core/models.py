@@ -244,6 +244,32 @@ class ProductScoringConfig:
             object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
 
 
+# --- スコア化の結果（設計 3-3・3-6）-------------------------------------------
+
+
+@dataclass(frozen=True)
+class ScoreResult:
+    """総合品質スコア化の結果。即0点なら *_unclamped は None。"""
+
+    adjusted_score: float
+    flat_score: float
+    hard_gate_triggered: bool
+    adjusted_score_unclamped: float | None
+    flat_score_unclamped: float | None
+
+
+@dataclass(frozen=True)
+class ScoredJudgement:
+    """1件スコア化の成功。qc_scores・qc_eligible は Config の全 QC 分（qc_scores は None を含みうる）。"""
+
+    trace_id: str
+    product_id: str
+    config_version: str
+    result: ScoreResult
+    qc_scores: Mapping[str, float | None]
+    qc_eligible: Mapping[str, bool]
+
+
 @dataclass(frozen=True)
 class DetectionConfig:
     """異常検知 Config ファイル1つ分（検証済み）。既定値は設計 3-3 の値。"""
