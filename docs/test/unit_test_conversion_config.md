@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-4 Config の検証](../design/03-core-functions.md#3-4-config-の検証coreconfig_validationpy)、[3-5 変換ステップ](../design/03-core-functions.md#3-5-変換ステップcoreconversionpy)、[3-6 `score_one`](../design/03-core-functions.md#3-6-総合品質スコア化corescoringpy)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md)、[設計検討メモ D-10・D-14・D-20・D-22・D-23・D-24](../design/design-notes.md)
 **関連**: [単体テスト要件: 総合品質スコア化（正常系・ハードゲート）](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)、[要件定義 前準備④ 設定ファイル](../requirements/mock_prep_requirements.md)
 
-この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全125件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
+この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全129件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
 
 ---
 
@@ -149,6 +149,7 @@ flowchart TD
 | VS-44 | 境界値 | VS-02 | 五段階のマッピングも 4.0 を超えれば弾く（D-34） | YAML-S5 のうち `5: 4.1` | `ConfigError`、problems = [(`normalization.5`, `0.0〜4.0 で指定してください（値: 4.1）`)] |
 | VS-45 | 境界値 | VS-02 | 五段階のマッピングも 0.0 を下回れば弾く（D-34） | YAML-S5 のうち `1: -0.1` | `ConfigError`、problems = [(`normalization.1`, `0.0〜4.0 で指定してください（値: -0.1）`)] |
 | VS-46 | 異常系 | — | 五段階のマッピングも小数第2位があれば弾く（D-34・D-22） | YAML-S5 のうち `3: 2.05` | `ConfigError`、problems = [(`normalization.3`, `小数第1位までで指定してください（値: 2.05）`)] |
+| VS-47 | 正常系 | — | データに出てこない（打ち間違えた）プロダクト名の上書きもエラーにしない。コアはプロダクトの一覧を知らず、警告は main の仕事（D-38 K13） | `products.product_a` のキーを `Product_A` に変える | `ScoringConfig`（`product_overrides` のキー = `Product_A`）。`ConfigError` にならない |
 
 ### 5-2. `validate_detection_config`
 
@@ -176,13 +177,14 @@ flowchart TD
 | VD-20 | 異常系 | — | `timezone` は `Asia/Tokyo` だけ | `timezone: UTC` | `ConfigError`、problems = [(`timezone`, `Asia/Tokyo だけ指定できます（値: 'UTC'）`)] |
 | VD-21 | 境界値 | VD-22 | 閾値は小数第2位までなら通る | `floor: 3.25` | `DetectionConfig`（`floor` = 3.25） |
 | VD-22 | 境界値 | VD-21 | 小数第3位がある閾値は弾く（D-24） | `floor: 3.255` | `ConfigError`、problems = [(`floor`, `小数第2位までで指定してください（値: 3.255）`)] |
-| VD-23 | 異常系 | — | 率の閾値も小数第3位があれば弾く（範囲内でも） | `hard_gate_rate_threshold: 0.035` | `ConfigError`、problems = [(`hard_gate_rate_threshold`, `小数第2位までで指定してください（値: 0.035）`)] |
+| VD-23 | 境界値 | VD-30 | 率の閾値も小数第3位があれば弾く。2.5%（`0.025`）は書けず、プロトタイプでは整数パーセントにする（D-38 K14） | `hard_gate_rate_threshold: 0.025` | `ConfigError`、problems = [(`hard_gate_rate_threshold`, `小数第2位までで指定してください（値: 0.025）`)] |
 | VD-24 | 異常系 | — | 必須のキーが無ければ弾く | `floor` を消す | `ConfigError`、problems = [(`floor`, `必須の項目がありません`)] |
 | VD-25 | 異常系 | — | 年数も整数でなければ弾く | `retention_years: 1.5` | `ConfigError`、problems = [(`retention_years`, `1 以上の整数を指定してください（値: 1.5）`)] |
 | VD-26 | 正常系 | — | 閾値は整数でも受け付け、float になる（D-25 U3） | `floor: 3`（整数） | `DetectionConfig`（`floor` = 3.0、型は float） |
 | VD-27 | 異常系 | — | 閾値に真偽値は受け付けない（D-25 U3） | `floor: true` | `ConfigError`、problems = [(`floor`, `数を指定してください（値: True）`)] |
 | VD-28 | 異常系 | — | 日数にも真偽値は受け付けない（Python では `True` が整数 1 として扱えてしまうため: D-25 U3） | `window_days: true` | `ConfigError`、problems = [(`window_days`, `数を指定してください（値: True）`)] |
 | VD-29 | 異常系 | — | 範囲外かつ小数第3位がある閾値は、範囲の問題1件だけ（D-25 U2） | `floor: 4.155` | `ConfigError`、problems = [(`floor`, `0.0〜4.0 で指定してください（値: 4.155）`)] |
+| VD-30 | 境界値 | VD-23 | 整数パーセント（2% = `0.02`）の率の閾値は通る（D-38 K14） | `hard_gate_rate_threshold: 0.02` | `DetectionConfig`（`hard_gate_rate_threshold` = 0.02） |
 
 ### 5-3. `resolve_product_config`
 
@@ -194,6 +196,7 @@ flowchart TD
 | RP-04 | 正常系 | あるプロダクトの上書きは、他のプロダクトに影響しない | `product_a` で合成した後に `product_b` で合成 | `product_b` は QC-03 = 1.0、QC-04 = `true` |
 | RP-05 | 正常系 | 正規化マッピングと `config_version` は全プロダクト共通 | `product_a` と `product_b` で合成 | 両方とも `normalization` と `config_version`（"v1"）が同じ |
 | RP-06 | 正常系 | 合成結果に `product_id` が入る | `product_a` | `product_id` = "product_a" |
+| RP-07 | 正常系 | プロダクト名は大文字・小文字を区別し、打ち間違えた上書きは効かずに既定値で動く（D-38 K13） | VS-47 の `ScoringConfig`、`product_a` | 全 QC が算出対象・重み 1.0（QC-04 = `true`、QC-03 = 1.0） |
 
 ### 5-4. `normalize`（①）
 
@@ -216,7 +219,7 @@ flowchart TD
 | NM-15 | 異常系 | — | ラベルの誤りが複数あれば、QC ID の昇順で最初の1つを返す | Config-B、QC-04 = `"bad"`、QC-02 = `"good"` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-02")`、`detail` = `QC-02 のラベル「good」は正規化マッピングにありません（形式: ternary）` |
 | NM-16 | 異常系 | — | ラベルの大文字・小文字は区別する | Config-B、QC-01 = `"ok"` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-01")`、`detail` = `QC-01 のラベル「ok」は正規化マッピングにありません（形式: ternary）` |
 | NM-17 | 境界値 | — | 五段階の範囲外の数は `UNKNOWN_LABEL` | Config-B5、`output_format: "five_level"`、QC-01 = `6` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-01")`、`detail` = `QC-01 のラベル「6」は正規化マッピングにありません（形式: five_level）` |
-| NM-18 | 異常系 | NM-03 | 小数のラベル `5.0` は `"5.0"` になり、`5` とは別物 | Config-B5、`output_format: "five_level"`、QC-01 = `5.0` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-01")`、`detail` = `QC-01 のラベル「5.0」は正規化マッピングにありません（形式: five_level）` |
+| NM-18 | 異常系 | NM-03 | 小数のラベル `5.0` は `"5.0"` になり、`5` とは別物。今のままエラーにし、T1 で見直す（D-38 K12・U24） | Config-B5、`output_format: "five_level"`、QC-01 = `5.0` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-01")`、`detail` = `QC-01 のラベル「5.0」は正規化マッピングにありません（形式: five_level）` |
 | NM-19 | 異常系 | — | 真偽値のラベルは `"True"` になり、マッピングに無い | Config-B5、`output_format: "five_level"`、QC-01 = `True` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-01")`、`detail` = `QC-01 のラベル「True」は正規化マッピングにありません（形式: five_level）` |
 | NM-20 | 異常系 | — | エラーには生評価の `trace_id` が入る | NM-14 と同じ | `ScoringError.trace_id` = "t-001" |
 | NM-21 | 異常系 | NM-06 | 未定義の QC は、値が null でもキーがあれば `UNKNOWN_QC`（D-24） | Config-B、QC-06 = `None` を足す | `ScoringError(UNKNOWN_QC, qc_id="QC-06")`、`detail` = `QC-06 は Config に定義がありません` |
@@ -292,3 +295,6 @@ flowchart TD
 | 決定 | 中身 | ケース |
 |---|---|---|
 | D-34 | 五段階は通しのテストに入れず、①正規化・1件スコア化・Config 検証の単体テストだけで保証する（形式が効くのは①だけ） | NM-22・NM-23・VS-44〜VS-46、[スコア化の文書](unit_test_scoring.md) の SO-09 |
+| D-38 K12 | float のラベル（`5.0`）は `"5.0"` で引くので `UNKNOWN_LABEL`。今のままエラーにし、T1 で見直す（U24） | NM-18 |
+| D-38 K13 | 上書きのプロダクト名を打ち間違えてもエラーにせず、そのプロダクトは既定値で動く（警告は main） | VS-47・RP-07 |
+| D-38 K14 | ④の閾値は小数第2位までなので、2.5% は書けない。プロトタイプでは整数パーセントにする | VD-23・VD-30 |
