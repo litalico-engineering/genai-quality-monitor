@@ -293,9 +293,10 @@ sequenceDiagram
     M->>BR: sample_pool(件数, since, trace_ids)
     BR-->>M: テストセット（基準スコア）
     loop テストセットの1件ずつ
+        M->>ER: get(trace_id)
+        ER-->>M: 保存済みの Judge 生評価
         alt config_change（回帰の本体）
-            M->>ER: get(trace_id)
-            ER-->>M: 保存済みの Judge 生評価
+            M->>M: 保存済みの生評価をそのまま使う
         else judge_change（経路の確認だけ）
             M->>CS: get(trace_id)
             CS-->>M: 本文（TTL 切れならスキップ）
@@ -304,6 +305,9 @@ sequenceDiagram
         end
         rect rgb(255, 237, 213)
             M->>C: 1件スコア化（新 Config）
+            opt judge_change
+                M->>C: 保存済みの生評価を今の Config でスコア化し直す（基準スコア。D-42）
+            end
             M->>C: ベンチマーク検証（基準スコアとの差分）
             C-->>M: BenchmarkRunResult（差分 ≤ −0.3 ならデグレ）
         end
