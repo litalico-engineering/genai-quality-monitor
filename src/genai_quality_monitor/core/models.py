@@ -222,6 +222,19 @@ class ScoringConfig:
 
 
 @dataclass(frozen=True)
+class ProductScoringConfig:
+    """既定値に上書きを重ねた、1プロダクト用の Config。eligible・weights は全 QC 分そろっている。"""
+
+    product_id: str
+    config_version: str
+    judge_output_format: str
+    normalization: Mapping[str, float]
+    qc_ids: tuple[str, ...]
+    eligible: Mapping[str, bool]
+    weights: Mapping[str, float]
+
+
+@dataclass(frozen=True)
 class DetectionConfig:
     """異常検知 Config ファイル1つ分（検証済み）。既定値は設計 3-3 の値。"""
 
