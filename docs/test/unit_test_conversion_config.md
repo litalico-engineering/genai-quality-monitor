@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-4 Config の検証](../design/03-core-functions.md#3-4-config-の検証coreconfig_validationpy)、[3-5 変換ステップ](../design/03-core-functions.md#3-5-変換ステップcoreconversionpy)、[3-6 `score_one`](../design/03-core-functions.md#3-6-総合品質スコア化corescoringpy)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md)、[設計検討メモ D-10・D-14・D-20・D-22・D-23・D-24](../design/design-notes.md)
 **関連**: [単体テスト要件: 総合品質スコア化（正常系・ハードゲート）](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)、[要件定義 前準備④ 設定ファイル](../requirements/mock_prep_requirements.md)
 
-この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全112件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。
+この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全120件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
 
 ---
 
@@ -241,6 +241,27 @@ flowchart TD
 | SE-10 | 異常系 | — | 生評価と Config の `product_id` が違えば例外（値で返さない） | Config-A、Raw-B（`product_id: "product_b"`） | `CoreInputError`（`ValueError` を継承）、`code` = `PRODUCT_MISMATCH`、`expected` = "product_a"、`actual` = "product_b"、`str(e)` = `product_id が Config と一致しません（生評価: product_b, Config: product_a）` |
 | SE-11 | 異常系 | — | `product_id` の不一致は、正規化のエラーより先に見つかる | Config-A、Raw-B のうち `output_format: "five_level"` | `CoreInputError`、`code` = `PRODUCT_MISMATCH`、`str(e)` = `product_id が Config と一致しません（生評価: product_b, Config: product_a）` |
 
+### 5-7. 評価軸（QC）の追加: DoD-1-b
+
+設計概要 4-3 の「評価軸は置き換えずに足していく」を、Config の検証から1件スコア化まで通して確かめる。新しい QC は、まず算出対象外で足して様子を見て（設計概要 3-2）、算出対象にするときに Config の版を上げる（3章 3-14 の N2）という運用を前提にする。
+
+| 名前 | 中身 |
+|---|---|
+| YAML-S6 | YAML-S に QC-06 を足したもの。`config_version: "v2"`、`defaults.eligible.QC-06: false`、`defaults.weights.QC-06: 1.0`（`products.product_a` の上書きは YAML-S のまま） |
+| YAML-S6e | YAML-S6 のうち `config_version: "v3"`、`defaults.eligible.QC-06: true`（新しい QC を算出対象にした版） |
+| Config-B6 / Config-B6e | YAML-S6 / YAML-S6e を検証して `product_b` 用にしたもの |
+
+| ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
+|---|---|---|---|---|---|
+| AX-01 | 正常系 | — | QC を足した Config も検証を通り、QC の一覧に新しい QC が入る | YAML-S6 を `validate_scoring_config` | `ConfigError` にならない。QC の一覧 = QC-01〜QC-06 |
+| AX-02 | 正常系 | — | 足した QC は全プロダクトにそろい、既存の上書きはそのまま残る | YAML-S6 を検証して `resolve_product_config(…, "product_a")` | QC-06 は算出対象外・重み 1.0。QC-04 は算出対象外、QC-03 の重みは 2.0（YAML-S と同じ） |
+| AX-03 | 正常系 | — | QC を足す前の生評価（新しい QC が無い）も正規化でき、新しい QC は `None` になる | Config-B6、Raw-B（QC-01〜QC-05 が `"OK"`、QC-06 なし） | `{QC-01〜QC-05: 4.0, QC-06: None}`。エラーにならない |
+| AX-04 | 正常系 | AX-05 | 新しい QC が算出対象外なら、QC を足す前の生評価も1件スコア化できる | Config-B6、Raw-B | `result` = 4.0 / 4.0 / false / 4.0 / 4.0、`config_version` = "v2"、`qc_scores.QC-06` = `None`、`qc_eligible.QC-06` = `false` |
+| AX-05 | 異常系 | AX-04 | 新しい QC を算出対象にした版では、QC の無い生評価は `MISSING_QC` になる（だから算出対象にするときに版を上げる） | Config-B6e、Raw-B | `ScoringError(MISSING_QC, qc_id="QC-06", trace_id="t-001")`、`detail` = MISSING 文言（`{qc_id}` = QC-06） |
+| AX-06 | 正常系 | — | 算出対象外の新しい QC は、0.0 でも即0点にも減点にも効かず、スコアだけは残る（様子見のデータがたまる） | Config-B6、Raw-B に QC-06 = `"critical"` を足す | `result` = 4.0 / 4.0 / false / 4.0 / 4.0、`qc_scores.QC-06` = 0.0 |
+| AX-07 | 正常系 | — | 新しい QC を算出対象にすると、調整後スコアとフラットスコアの両方に効く | Config-B6e、Raw-B に QC-06 = `"warning"` を足す | `result` = 2.0 / 2.0 / false / 2.0 / 2.0（`4.0 − 0.5 × 1.0 × (4.0 − 2.0)²`） |
+| AX-08 | 正常系 | SE-01 | 算出対象外の QC を足しても、既存の QC だけで出したスコアは変わらない（足す前後で比べられる） | Config-B6、Raw-B のうち QC-02 = `"warning"` | `result` = 2.0 / 2.0 / false / 2.0 / 2.0（SE-01 と同じ）。`config_version` だけが "v2" になる |
+
 ---
 
 ## 6. 補足
@@ -248,7 +269,8 @@ flowchart TD
 * 期待値の計算例: SE-02 は QC-03 = 2.0・重み 2.0 なので、調整後 `4.0 − 0.5 × 2.0 × 2.0² = 0.0`、フラット `4.0 − 0.5 × 1.0 × 2.0² = 2.0`。SE-03 は QC-04 が算出対象外なので減点なしの 4.0。
 * SE-01〜SE-03 の `result` の値は、計算の正しさではなく「成功の経路を通ったこと」を見るために書いている。計算そのものは関連文書で確かめる。
 * VS-08 の「余分」のラベルは文字列の昇順（大文字が先）なので `OK, critical, warning` になる。
-* ID は他の文書（HG・N・B・IH・PS・SO・EX・PN・FL・CL など）とかぶらないようにしている。
+* ID は他の文書（HG・N・B・IH・PS・SO・EX・PN・FL・CL など）とかぶらないようにしている。5-7 の AX は「評価軸（axis）の追加」。
+* 5-7 は Config の検証と1件スコア化までを見る。足した QC が日次集計の QC ごとの平均にどう出るか（算出対象外の評価やスコアが `None` の評価は数えないので、足す前の日は件数0で `None`）は、[集計・検知の文書](unit_test_aggregation_detection.md) の DS-04・DS-05 と同じ規則で決まる。
 * 以前ここに挙げていた未確認11点（`ConfigError` の持ち方、weights だけにある QC、`products` が無いとき、必須キーが無いとき、整数・真偽値、算出対象フラグの型、`timezone`、閾値の桁数、算出対象が無い上書き、null の未定義 QC、`detail` の文言）は、[設計検討メモ D-24](../design/design-notes.md) と [3章 3-15](../design/03-core-functions.md) で決まり、ケースに入れた。
 
 ### 決まったこと（D-25）
