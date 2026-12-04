@@ -3,7 +3,7 @@
 docs/test/unit_test_conversion_config.md 3章「共通の前提」の YAML-S・YAML-S5・YAML-D・
 ScoringConfig-S・Config-A/B/B5/K/N・Raw-B と、
 unit_test_scoring.md・unit_test_penalty_flat.md の「既定」（全 QC 算出対象・重み 1.0・スコア 4.0）と Config T・F、
-unit_test_aggregation_detection.md の ev・evs・fb・day・agg。
+unit_test_aggregation_detection.md の ev・evs・fb・day・agg、unit_test_benchmark_report.md の R(...)。
 前提は値で定義する。ScoringConfig-S・Config-A/B/B5 が YAML-S・YAML-S5 を検証・合成した結果と
 同じであることは test_conversion.py の CF-01〜CF-03 で確かめる。
 生評価で「値が null」の QC は、今のパーサーと同じく QcJudgement(label=None) で表す。
@@ -17,6 +17,8 @@ from typing import Any, Mapping, Sequence
 
 from genai_quality_monitor.core.errors import ScoringError, ScoringErrorKind
 from genai_quality_monitor.core.models import (
+    BenchmarkKind,
+    BenchmarkRunResult,
     DailyAggregate,
     DayStats,
     EvaluationRecord,
@@ -341,4 +343,56 @@ def agg(
         c=window(7, 1, c),
         d=window(13, 7, d_),
         days=(),
+    )
+
+
+# --- ベンチマーク（unit_test_benchmark_report.md 5-4 の R(...)）-------------------
+
+EXEC_0000 = datetime(2026, 11, 27, 0, 0, tzinfo=timezone.utc)
+EXEC_0100 = datetime(2026, 11, 27, 1, 0, tzinfo=timezone.utc)
+
+
+# R の diff（unit_test_benchmark_report.md 5-4 の表）。新 − 基準 を10進で引いた値を値で書く。
+# diff_for_compare を通さないので、丸めが未実装でも summarize_runs・build_daily_report まで届く。
+# 表に無い組は KeyError にして、要件の表と一緒に足すようにする。
+RUN_DIFFS: dict[tuple[float, float], float] = {
+    (3.5, 3.5): 0.0, (3.5, 3.6): 0.1, (3.5, 3.4): -0.1, (3.5, 3.3): -0.2, (3.5, 3.2): -0.3, (3.5, 3.1): -0.4,
+    (3.5, 3.11): -0.39, (3.5, 3.12): -0.38, (3.5, 3.205): -0.295, (3.5, 3.21): -0.29, (3.5, 3.2125): -0.2875,
+    (3.5, 3.0): -0.5, (4.0, 4.0): 0.0, (3.0, 2.8): -0.2, (3.8, 3.5): -0.3, (4.0, 3.6): -0.4, (3.5, 2.9): -0.6,
+    (3.5, 2.5): -1.0,
+}
+
+
+def run_result(
+    base: float,
+    new: float,
+    *,
+    run_id: str = "run-1",
+    executed_at: datetime = EXEC_0000,
+    kind: BenchmarkKind = BenchmarkKind.CONFIG_CHANGE,
+    base_version: str = "v1",
+    new_version: str = "v2",
+    product_id: str = "product_a",
+    flat_diff: float | None = None,
+    new_judge_model_id: str | None = None,
+    new_judge_prompt_version: str | None = None,
+) -> BenchmarkRunResult:
+    """回帰結果1件（設計 3-9 の形）。diff は RUN_DIFFS の値、flat_diff は書かなければ diff と同じ。"""
+    diff = RUN_DIFFS[(base, new)]
+    return BenchmarkRunResult(
+        run_id=run_id,
+        trace_id=f"t-{next(_serial):04d}",
+        product_id=product_id,
+        kind=kind,
+        executed_at_utc=executed_at,
+        base_adjusted_score=base,
+        new_adjusted_score=new,
+        base_flat_score=base,
+        new_flat_score=new,
+        diff=diff,
+        flat_diff=diff if flat_diff is None else flat_diff,
+        base_config_version=base_version,
+        new_config_version=new_version,
+        new_judge_model_id=new_judge_model_id,
+        new_judge_prompt_version=new_judge_prompt_version,
     )
