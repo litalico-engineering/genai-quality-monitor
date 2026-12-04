@@ -222,7 +222,7 @@ classDiagram
 | `CriterionResult` | `kind: AlertKind`, `status`, `value: float \| None`, `threshold: float`, `detail: str` | 基準1つ分 |
 | `DetectionResult` | `product_id`, `base_date`, `criteria: tuple[CriterionResult, ...]`（①〜④の順で必ず4つ）, `alerts: tuple[Alert, ...]` | 劣化検知の結果 |
 | `RunContext` | `run_id`, `kind: BenchmarkKind`, `executed_at_utc`, `new_config_version`, `new_judge_model_id`, `new_judge_prompt_version` | 回帰の実行1回分の情報（main が決める） |
-| `BenchmarkSummary` | `run_id`, `product_id`, `kind`, `executed_at_utc`, `base_config_versions: tuple[str, ...]`, `new_config_version`, `count`, `mean_diff: float \| None`, `degraded_count`, `run_degraded: bool` | 実行1回分のまとめ |
+| `BenchmarkSummary` | `run_id`, `product_id`, `kind`, `executed_at_utc`, `base_config_versions: tuple[str, ...]`, `new_config_version`, `count`, `mean_diff: float \| None`, `mean_flat_diff: float \| None`, `degraded_count`, `run_degraded: bool` | 実行1回分のまとめ（`mean_flat_diff` は判定に使わず、レポートで見せるだけ: D-40） |
 | `ThumbsDownRow` | `target_date`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]` | thumbs_down の付いた評価1件 |
 | `DailyReportInput` | `product_id`, `base_date`, `aggregate`, `detection`, `alert_history: tuple[Alert, ...]`, `benchmark_results: tuple[BenchmarkRunResult, ...]`, `thumbs_down_rows`, `detection_config` | レポート生成に渡すもの一式 |
 
@@ -573,7 +573,7 @@ def summarize_runs(
 | | |
 |---|---|
 | 役割 | 回帰結果を **`run_id` × `product_id`** ごとにまとめる（main が実行直後に1回分を渡しても、レポート用に90日分を渡しても、同じ実行・同じプロダクトなら同じ判定になる。プロダクトを混ぜない: D-14・D-33） |
-| 規則 | ・`mean_diff` = 差分の平均（件数0なら `None`）<br/>・`degraded_count` = `is_degraded` が true の件数<br/>・`run_degraded` = `mean_diff` があり、`is_degraded(mean_diff)` が true（D-7）<br/>・`base_config_versions` は出てきた版を重複なく昇順で<br/>・1つの `run_id` の中で `kind`・`new_config_version`・Judge の版のどれかが混ざっていたら `CoreInputError(MIXED_RUN)`（D-24） |
+| 規則 | ・`mean_diff` = 差分（調整後）の平均（件数0なら `None`）<br/>・`mean_flat_diff` = フラットの差分の平均（件数0なら `None`）。判定には使わない（D-40）<br/>・`degraded_count` = `is_degraded` が true の件数<br/>・`run_degraded` = `mean_diff` があり、`is_degraded(mean_diff)` が true（D-7）<br/>・`base_config_versions` は出てきた版を重複なく昇順で<br/>・1つの `run_id` の中で `kind`・`new_config_version`・Judge の版のどれかが混ざっていたら `CoreInputError(MIXED_RUN)`（D-24） |
 | 並び順 | 実行日時の新しい順、同じなら `run_id` の昇順、その中で `product_id` の昇順 |
 | 注意 | スコア化エラーの件数・本文切れでスキップした件数は回帰結果に保存されないので、ここでは数えない（実行直後に main がコンソールに出す） |
 
@@ -615,7 +615,7 @@ def build_daily_report(inp: DailyReportInput) -> Report
 | `criteria` | 基準①〜④ | 基準・判定（発火 / 発火しない / スキップ）・値・閾値 | — |
 | `daily_trend` | 直近14日（古い順） | 日付・日次スコア・有効件数・即0点率・人間bad率・人間評価の件数・QCごとの平均スコア・その日に発火したアラート（`alert_history` から。`AlertKind` の値で書き、複数あれば①〜④の順に「、」でつなぐ。例: `below_floor、sudden_drop`: D-24・D-25 R3） | 「スコアと人間評価が一緒に動いているか」「アラート多発 × 人間評価は変化なし」 |
 | `thumbs_down` | `build_thumbs_down_rows` の結果 | 日付・trace_id・調整後スコア・止める前の値・即0点・QCごとのスコアと判定理由・コメント・**同じ人間評価が付いた行数**（1つの `message_id` に評価が複数あるとき、同じ 👎 が何行に並んでいるか。D-37） | 「スコア高い × 人間評価は低い」 |
-| `benchmark_runs` | `summarize_runs`（直近90日） | 実行日時・run_id・種類（kind）・基準の版 → 新しい版・件数・平均差分・デグレ件数・デグレか・注記 | `judge_change` の行の「注記」列に「架空の Judge による経路確認で、値に意味はない」と書く（D-17・D-24）。`config_change` の行の注記は空 |
+| `benchmark_runs` | `summarize_runs`（直近90日） | 実行日時・run_id・種類（kind）・基準の版 → 新しい版・件数・平均差分（調整後）・**フラットの平均差分**・デグレ件数・デグレか・注記 | 判定は調整後の差で行うので、列名で「平均差分（調整後・判定に使う）」「フラットの平均差分（参考）」と分かるようにする。フラットの平均差分は、フラットスコアに影響しないはずの変更（重みだけの変更など）で実際に 0 になっているかを確かめるために見せる（D-40）。`judge_change` の行の「注記」列に「架空の Judge による経路確認で、値に意味はない」と書く（D-17・D-24）。`config_change` の行の注記は空 |
 
 ---
 
