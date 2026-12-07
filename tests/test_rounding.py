@@ -40,6 +40,22 @@ class RoundForCompareTest(unittest.TestCase):
         self.assertEqual(math.copysign(1.0, result), 1.0)
         self.assertEqual(f"{result:.2f}", "0.00")
 
+    def test_rc09_int_input_returns_float(self) -> None:
+        result = round_for_compare(4)
+        self.assertIsInstance(result, float)
+        self.assertEqual(result, 4.0)
+
+    def test_rc10_value_with_float_error_is_rounded_as_is(self) -> None:
+        # (3.0 + 3.03) / 2 は 3.0149999999999997。誤差を取り除くのは呼び出し側
+        self.assertEqual(round_for_compare(3.0149999999999997), 3.01)
+
+    def test_rc11_matches_integer_half_up_over_score_range(self) -> None:
+        for k in range(-4000, 4001):
+            sign = -1 if k < 0 else 1
+            expected = sign * ((abs(k) + 5) // 10) / 100 + 0.0
+            with self.subTest(k=k):
+                self.assertEqual(round_for_compare(k / 1000), expected)
+
 
 class DiffForCompareTest(unittest.TestCase):
     def test_df01_diff_is_new_minus_base(self) -> None:
@@ -61,6 +77,21 @@ class DiffForCompareTest(unittest.TestCase):
 
     def test_df06_same_values_give_zero(self) -> None:
         self.assertEqual(diff_for_compare(3.5, 3.5), 0.0)
+
+    def test_df07_int_inputs_return_float(self) -> None:
+        result = diff_for_compare(4, 3)
+        self.assertIsInstance(result, float)
+        self.assertEqual(result, 1.0)
+
+    def test_df08_matches_decimal_difference_over_score_range(self) -> None:
+        # 期待値は Decimal を使わず整数で出す（実装と同じ方法だと同じ誤りを見逃すため）
+        mismatches = [
+            (a, b)
+            for a in range(0, 4001, 5)
+            for b in range(0, 4001, 5)
+            if diff_for_compare(a / 1000, b / 1000) != (a - b) / 1000
+        ]
+        self.assertEqual(mismatches, [])
 
 
 if __name__ == "__main__":
