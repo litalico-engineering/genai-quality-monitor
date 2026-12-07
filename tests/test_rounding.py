@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import math
 import unittest
 
 from genai_quality_monitor.core.rounding import diff_for_compare, round_for_compare
@@ -33,6 +34,11 @@ class RoundForCompareTest(unittest.TestCase):
 
     def test_rc07_0_005_becomes_0_01(self) -> None:
         self.assertEqual(round_for_compare(0.005), 0.01)
+
+    def test_rc08_negative_value_rounding_to_zero_returns_positive_zero(self) -> None:
+        result = round_for_compare(-0.004)
+        self.assertEqual(math.copysign(1.0, result), 1.0)
+        self.assertEqual(f"{result:.2f}", "0.00")
 
 
 class DiffForCompareTest(unittest.TestCase):
