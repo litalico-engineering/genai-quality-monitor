@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-4 Config の検証](../design/03-core-functions.md#3-4-config-の検証coreconfig_validationpy)、[3-5 変換ステップ](../design/03-core-functions.md#3-5-変換ステップcoreconversionpy)、[3-6 `score_one`](../design/03-core-functions.md#3-6-総合品質スコア化corescoringpy)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md)、[設計検討メモ D-10・D-14・D-20・D-22・D-23・D-24・D-47](../design/design-notes.md)
 **関連**: [単体テスト要件: 総合品質スコア化（正常系・ハードゲート）](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)、[要件定義 前準備④ 設定ファイル](../requirements/mock_prep_requirements.md)
 
-この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全134件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
+この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全137件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
 
 ---
 
@@ -80,9 +80,10 @@ flowchart TD
 | YAML-S（三値） | `config_version: "v1"`、`judge_output_format: ternary`、`normalization: {OK: 4.0, warning: 2.0, critical: 0.0}`、`defaults.eligible`: QC-01〜QC-05 すべて `true`、`defaults.weights`: QC-01〜QC-05 すべて 1.0、`products.product_a`: `eligible: {QC-04: false}`、`weights: {QC-03: 2.0}` |
 | YAML-S5（五段階） | YAML-S のうち `judge_output_format: five_level`、`normalization: {5: 4.0, 4: 3.0, 3: 2.0, 2: 1.0, 1: 0.0}`（キーは YAML の整数） |
 | YAML-D | `floor: 3.2`、`gradual_threshold: -0.3`、`sudden_threshold: -0.3`、`hard_gate_rate_threshold: 0.03`、`degrade_threshold: -0.3`、`window_days: 7`、`benchmark_report_days: 90`、`pool_retention_days: 90`、`retention_years: 1`、`timezone: Asia/Tokyo` |
-| Config-B | YAML-S を検証して `resolve_product_config(…, "product_b")` したもの（上書きなし: 全 QC 算出対象・重み 1.0） |
-| Config-A | YAML-S を検証して `resolve_product_config(…, "product_a")` したもの（QC-04 算出対象外、QC-03 の重み 2.0） |
-| Config-B5 | YAML-S5 を検証して `product_b` 用にしたもの |
+| ScoringConfig-S | `ScoringConfig` を **値で作ったもの**: `config_version` "v1"、`judge_output_format` "ternary"、`normalization` {"OK": 4.0, "warning": 2.0, "critical": 0.0}、`qc_ids` = QC-01〜QC-05、`default_eligible` 全 QC `true`、`default_weights` 全 QC 1.0、`product_overrides` = {"product_a": `eligible` {QC-04: `false`}・`weights` {QC-03: 2.0}}。YAML-S を検証した結果と同じ値であることは CF-01 で確かめる |
+| Config-B | `ProductScoringConfig` を **値で作ったもの**: `product_id` "product_b"、`config_version` "v1"、三値のマッピング（YAML-S と同じ）、`qc_ids` = QC-01〜QC-05、全 QC 算出対象・重み 1.0。YAML-S を検証・合成した結果と同じ値であることは CF-02 で確かめる |
+| Config-A | Config-B のうち `product_id` "product_a"、QC-04 を算出対象外、QC-03 の重み 2.0。同じく CF-02 で確かめる |
+| Config-B5 | Config-B のうち `judge_output_format` "five_level"、マッピング {"5": 4.0, "4": 3.0, "3": 2.0, "2": 1.0, "1": 0.0}（キーは文字列）。YAML-S5 を検証・合成した結果と同じ値であることは CF-03 で確かめる |
 | Config-N | `ProductScoringConfig` を **直接作ったもの**（`product_id: "product_c"`、YAML-S と同じマッピング、全 QC 算出対象外）。算出対象が無い上書きは Config 検証で弾かれる（VS-39）ため、検証を通さずに作る |
 | Config-K | `ProductScoringConfig` を **直接作ったもの**（`product_id: "product_b"`、`config_version: "v1"`、YAML-S と同じ三値のマッピング、`qc_ids` = (`QC-10`, `QC-2`)、両方とも算出対象・重み 1.0）。桁のそろっていない QC ID は運用ルール（2桁にそろえる: D-39 K16）に反するので、検証を通さずに作る |
 | Raw-B | `trace_id: "t-001"`、`product_id: "product_b"`、`output_format: "ternary"`、QC-01〜QC-05 すべて `"OK"`（ケースで変えた所だけ書く） |
@@ -194,13 +195,23 @@ flowchart TD
 
 | ケースID | 区分 | 検証目的 | 入力値 | 期待される出力 |
 |---|---|---|---|---|
-| RP-01 | 正常系 | 上書きの無いプロダクトは既定値そのまま | YAML-S の `ScoringConfig`、`product_b` | 全 QC 算出対象 `true`、重み 1.0 |
-| RP-02 | 正常系 | 上書きの算出対象フラグは、書いた QC だけに効く | YAML-S の `ScoringConfig`、`product_a` | QC-04 = `false`、他の QC は `true` |
-| RP-03 | 正常系 | 上書きの重みは、書いた QC だけに効く | YAML-S の `ScoringConfig`、`product_a` | QC-03 = 2.0、他の QC は 1.0 |
-| RP-04 | 正常系 | あるプロダクトの上書きは、他のプロダクトに影響しない | `product_a` で合成した後に `product_b` で合成 | `product_b` は QC-03 = 1.0、QC-04 = `true` |
-| RP-05 | 正常系 | 正規化マッピングと `config_version` は全プロダクト共通 | `product_a` と `product_b` で合成 | 両方とも `normalization` と `config_version`（"v1"）が同じ |
-| RP-06 | 正常系 | 合成結果に `product_id` が入る | `product_a` | `product_id` = "product_a" |
-| RP-07 | 正常系 | プロダクト名は大文字・小文字を区別し、打ち間違えた上書きは効かずに既定値で動く（D-38 K13） | VS-47 の `ScoringConfig`、`product_a` | 全 QC が算出対象・重み 1.0（QC-04 = `true`、QC-03 = 1.0） |
+| RP-01 | 正常系 | 上書きの無いプロダクトは既定値そのまま | ScoringConfig-S、`product_b` | 全 QC 算出対象 `true`、重み 1.0 |
+| RP-02 | 正常系 | 上書きの算出対象フラグは、書いた QC だけに効く | ScoringConfig-S、`product_a` | QC-04 = `false`、他の QC は `true` |
+| RP-03 | 正常系 | 上書きの重みは、書いた QC だけに効く | ScoringConfig-S、`product_a` | QC-03 = 2.0、他の QC は 1.0 |
+| RP-04 | 正常系 | あるプロダクトの上書きは、他のプロダクトに影響しない | ScoringConfig-S を `product_a` で合成した後に `product_b` で合成 | `product_b` は QC-03 = 1.0、QC-04 = `true` |
+| RP-05 | 正常系 | 正規化マッピングと `config_version` は全プロダクト共通 | ScoringConfig-S を `product_a` と `product_b` で合成 | 両方とも `normalization` と `config_version`（"v1"）が同じ |
+| RP-06 | 正常系 | 合成結果に `product_id` が入る | ScoringConfig-S、`product_a` | `product_id` = "product_a" |
+| RP-07 | 正常系 | プロダクト名は大文字・小文字を区別し、打ち間違えた上書きは効かずに既定値で動く（D-38 K13） | ScoringConfig-S のうち `product_overrides` のキーを `Product_A` にしたもの（VS-47 の出力と同じ形）、`product_a` | 全 QC が算出対象・重み 1.0（QC-04 = `true`、QC-03 = 1.0） |
+
+### 5-3b. 共通の前提と、検証・合成の出力のつながり
+
+共通の前提（ScoringConfig-S・Config-A/B/B5）は値で定義しているので、他のケースは検証・合成の関数に頼らずに確かめられる。その値が、本物の Config ファイル（YAML-S・YAML-S5）を検証・合成した結果と同じであることを、ここで1回だけ確かめる。前提を値で書き写し間違えても、他のケースが誤った前提のまま通ることを防ぐ。
+
+| ケースID | 区分 | 検証目的 | 入力値 | 期待される出力 |
+|---|---|---|---|---|
+| CF-01 | 正常系 | YAML-S を検証した結果が ScoringConfig-S と同じ | YAML-S を `validate_scoring_config` | ScoringConfig-S と等しい |
+| CF-02 | 正常系 | YAML-S を検証・合成した結果が Config-A・Config-B と同じ | YAML-S を検証し、`resolve_product_config(…, "product_a")`・`(…, "product_b")` | それぞれ Config-A・Config-B と等しい |
+| CF-03 | 正常系 | YAML-S5 を検証・合成した結果が Config-B5 と同じ（五段階のキーが文字列になっていることも含む） | YAML-S5 を検証し、`resolve_product_config(…, "product_b")` | Config-B5 と等しい |
 
 ### 5-4. `normalize`（①）
 
@@ -284,7 +295,7 @@ flowchart TD
 * 期待値の計算例: SE-02 は QC-03 = 2.0・重み 2.0 なので、調整後 `4.0 − 0.5 × 2.0 × 2.0² = 0.0`、フラット `4.0 − 0.5 × 1.0 × 2.0² = 2.0`。SE-03 は QC-04 が算出対象外なので減点なしの 4.0。
 * SE-01〜SE-03 の `result` の値は、計算の正しさではなく「成功の経路を通ったこと」を見るために書いている。計算そのものは関連文書で確かめる。
 * VS-08 の「余分」のラベルは文字列の昇順（大文字が先）なので `OK, critical, warning` になる。
-* ID は他の文書（HG・N・B・IH・PS・SO・EX・PN・FL・CL など）とかぶらないようにしている。5-7 の AX は「評価軸（axis）の追加」。
+* ID は他の文書（HG・N・B・IH・PS・SO・EX・PN・FL・CL など）とかぶらないようにしている。5-7 の AX は「評価軸（axis）の追加」、5-3b の CF は「共通の前提（fixture）」。
 * 5-7 は Config の検証と1件スコア化までを見る。足した QC が日次集計の QC ごとの平均にどう出るか（算出対象外の評価やスコアが `None` の評価は数えないので、足す前の日は件数0で `None`）は、[集計・検知の文書](unit_test_aggregation_detection.md) の DS-04・DS-05 と同じ規則で決まる。
 * 以前ここに挙げていた未確認11点（`ConfigError` の持ち方、weights だけにある QC、`products` が無いとき、必須キーが無いとき、整数・真偽値、算出対象フラグの型、`timezone`、閾値の桁数、算出対象が無い上書き、null の未定義 QC、`detail` の文言）は、[設計検討メモ D-24](../design/design-notes.md) と [3章 3-15](../design/03-core-functions.md) で決まり、ケースに入れた。
 
