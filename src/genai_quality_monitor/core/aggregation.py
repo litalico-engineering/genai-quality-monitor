@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Iterable, Sequence
 
@@ -21,7 +21,7 @@ def daily_stats(records: Sequence[EvaluationWithFeedback], day: date) -> DayStat
     """1日分を数える。プロダクトが混ざっていたら CoreInputError(MIXED_PRODUCTS)。
 
     評価は評価の日付で、人間評価は人間評価の日付で数える。人間評価は渡された評価に
-    結合されたものだけを数え、同じ人間評価が複数の評価に付いていれば idempotency_key で1回にする。
+    結合されたものだけを数え、同じ回答への人間評価は1件だけ数える（D-64。_unique_feedbacks）。
     """
     _ensure_single_product(records)
     evaluations = [r.evaluation for r in records if r.evaluation.target_date_jst == day]
@@ -116,9 +116,21 @@ def _ensure_single_product(records: Sequence[EvaluationWithFeedback]) -> tuple[s
 
 
 def _unique_feedbacks(records: Sequence[EvaluationWithFeedback], day: date) -> list[FeedbackRecord]:
-    seen: dict[str, FeedbackRecord] = {}
+    """day に数える人間評価。同じ回答（product_id・message_id）ごとに1件だけ選ぶ（D-64）。
+
+    最初の日の中で timestamp_utc が最も新しいもの（同じなら idempotency_key の大きいもの）を採る。
+    日をまたいだ付け直しは数えない。同じ人間評価が複数の評価に付いていても1件になる。
+    """
+    chosen: dict[tuple[str, str], FeedbackRecord] = {}
     for record in records:
         for feedback in record.feedbacks:
-            if feedback.target_date_jst == day:
-                seen.setdefault(feedback.idempotency_key, feedback)
-    return list(seen.values())
+            answer = (feedback.product_id, feedback.message_id)
+            current = chosen.get(answer)
+            if current is None or _feedback_order(feedback) > _feedback_order(current):
+                chosen[answer] = feedback
+    return [feedback for feedback in chosen.values() if feedback.target_date_jst == day]
+
+
+def _feedback_order(feedback: FeedbackRecord) -> tuple[int, datetime, str]:
+    """大きいほうを採る並び。日付は早いほうを優先するので、序数の符号を逆にして比べる。"""
+    return (-feedback.target_date_jst.toordinal(), feedback.timestamp_utc, feedback.idempotency_key)
