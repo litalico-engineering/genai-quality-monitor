@@ -48,6 +48,7 @@ class EvaluationRepositoryTest(unittest.TestCase):
     def test_round_trip_keeps_all_fields(self) -> None:
         rec = evaluation(
             adjusted_score=0.0,
+            flat_score=0.0,
             hard_gate_triggered=True,
             adjusted_score_unclamped=None,
             flat_score_unclamped=None,
@@ -72,6 +73,28 @@ class EvaluationRepositoryTest(unittest.TestCase):
         self.assertTrue(self.repo.save(rec))
         self.assertFalse(self.repo.save(replace(rec, idempotency_key="other")))
         self.assertFalse(self.repo.save(replace(rec, trace_id="other-trace")))
+
+    def test_inconsistent_unclamped_scores_raise(self) -> None:
+        # 止める前の値と、調整後・即0点の印が食い違う行は保存できない（D-92）
+        cases = {
+            "即0点なのに止める前の値がある": dict(
+                adjusted_score=0.0, flat_score=0.0, hard_gate_triggered=True,
+                adjusted_score_unclamped=-1.0, flat_score_unclamped=None),
+            "即0点でないのに止める前の値が無い": dict(adjusted_score_unclamped=None, flat_score_unclamped=None),
+            "フラットだけ止める前の値が無い": dict(flat_score_unclamped=None),
+            "即0点なのに調整後が 0.0 でない": dict(
+                adjusted_score=1.0, flat_score=0.0, hard_gate_triggered=True,
+                adjusted_score_unclamped=None, flat_score_unclamped=None),
+            "止める前の値が 4.0 を超える": dict(adjusted_score_unclamped=4.5),
+            "0.0 で止めても調整後にならない": dict(adjusted_score=3.0, adjusted_score_unclamped=3.5),
+            "負の値を止めても 0.0 にならない": dict(adjusted_score=0.5, adjusted_score_unclamped=-2.0),
+            "フラットの止める前の値が食い違う": dict(flat_score=4.0, flat_score_unclamped=3.0),
+            "止める前の値が NaN（SQLite では NULL になる）": dict(adjusted_score_unclamped=float("nan")),
+        }
+        for i, (name, overrides) in enumerate(cases.items()):
+            with self.subTest(name):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    self.repo.save(evaluation(f"trace-{i}", **overrides))
 
     def test_out_of_range_score_raises(self) -> None:
         with self.assertRaises(sqlite3.IntegrityError):
