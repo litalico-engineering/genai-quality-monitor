@@ -656,7 +656,7 @@ def build_daily_report(inp: DailyReportInput) -> Report
 |---|---|---|---|
 | `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。`feedback` で `trace_id` が無い（null）ときは、捨てずに **`feedback#{product_id}/{message_id}#{UTC に正規化した timestamp}`** を使う（ADR 0001 6章・8章の暫定。本番の形は U11 で確認する。D-29）。それでも必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み |
 | `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。タイムゾーンの無い日時は `ValueError`（文言は 3-15、D-25 R1） | 🟧 実装済み（文言は実装のときに 3-15 の形へ直す） |
-| `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **カレンダーで `retention_years` 年前の同じ日付**（閏年を考える。2/29 の1年前は 2/28 にする。標準ライブラリの `date.replace(year=...)` で求め、外部パッケージは使わない）。テストセットは `today − pool_retention_days`（90日。日数で数える）。各リポジトリの `purge_before` は「この日より前」を消す。`IngestLedger.purge_before` には `evaluations` の日付を渡し、台帳に記録した基準日で消す（F10・D-52）。エラーはなし（`today` は cli が決める日付、日数・年数は検証済み: D-48） | 🟧 実装済み |
+| `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **`today − 366 × retention_years` 日**、テストセットは `today − pool_retention_days`（90日）。どちらも日数で数える。各リポジトリの `purge_before` は「この日より前」を消すので、前日（基準日）から数えて、評価・人間評価・アラートは 366 × `retention_years` 日分、テストセットは `pool_retention_days` 日分が残る。1年を 366 日で数えるのは、2/29 をまたいでも1年分を必ず残すため（閏日をまたがなければ1年と1日が残る: D-81）。`IngestLedger.purge_before` には `evaluations` の日付を渡し、台帳に記録した基準日で消す（F10・D-52）。エラーはなし（`today` は cli が決める日付、日数・年数は検証済み: D-48） | 🟧 実装済み |
 | `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32）。エラーはなし（前提「有限の数」は `round_for_compare` と同じ: D-48） | 済 |
 | `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30）。丸めた結果が 0 のときは `0.0` を返す（`−0.0` にしない。丸めた差はレポートにも出すので、`−0.004` が `-0.00` と表示されないようにする: PR #7 R1）。エラーはなし。前提「有限の数」は、スコアがマッピングの値からしか作られず、マッピング・閾値の `nan`・`inf` を Config の検証で弾く（D-47）ので保証される（D-48） | 済 |
 | `round_decimal_for_compare` | `(x: Decimal) -> Decimal` | `round_for_compare` の `Decimal` 版。`Decimal` のまま出した平均や差を、float に戻さずに丸める（検知の①〜④・回帰の実行の判定: D-67・D-68）。結果が 0 なら符号を落とす | 🟧 実装済み |
@@ -1022,7 +1022,7 @@ def benchmark(kind, pool, evaluations, contents, judge, new_scoring: ScoringConf
 ```mermaid
 flowchart LR
     m["🟢 main purge"] --> c["🟠 purge_cutoffs(今日, DetectionConfig)"]
-    c --> d1["1年前の同じ日付<br/>（閏年を考える）"] --> r1{{"Evaluation・Feedback・Alert<br/>Repository・IngestLedger<br/>.purge_before"}}
+    c --> d1["366日前<br/>（2/29 をまたいでも1年分を残す）"] --> r1{{"Evaluation・Feedback・Alert<br/>Repository・IngestLedger<br/>.purge_before"}}
     c --> d2["90日前"] --> r2{{"BenchmarkRepository.purge_before"}}
     classDef co fill:#ffedd5,stroke:#ea580c,color:#1f2937
     classDef po fill:#dbeafe,stroke:#2563eb,color:#1f2937
@@ -1118,7 +1118,7 @@ flowchart TB
 | N5 | 人間評価は人間評価の日付で数え、`idempotency_key` で重複を除く | 評価と人間評価の結合で同じ人間評価が複数回出るため |
 | N6 | QCごとの日別平均には即0点の評価も含める | どの軸が 0.0 だったかを推移で見せるため |
 | N7 | thumbs_down の一覧は直近14日分 | 日別推移表と期間をそろえ、追加でデータを読まずに作るため |
-| N8 | 「1年」はカレンダーで1年前の同じ日付（閏年を考える。2/29 → 2/28）。90日は日数で数える | 閏年でも「1年」がずれないようにするため |
+| N8 | 「1年」は 366 日、90日は 90 日で、どちらも日数で数える（D-81 で「カレンダーで1年前の同じ日付」から変えた） | 2/29 をまたいでも1年分を必ず残すため |
 | N9 | Config の検証は `core/config_validation.py` に置く。`resolve_product_config` は検証ではないので `core/conversion.py` に置く | `config.py` だと「設定そのもの」に読めるため。ファイル名に「検証」を入れる |
 
 ---
