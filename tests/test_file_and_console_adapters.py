@@ -5,7 +5,8 @@ import io
 import json
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 
 from genai_quality_monitor.adapters.mock import (
@@ -161,13 +162,24 @@ class ConsoleNotifierTest(unittest.TestCase):
         self.assertEqual(empty.getvalue(), "")
 
 
+def _write_one_table(directory: str | Path, columns: tuple[str, ...], row: dict, product_id: str | None = "product-a"):
+    """1つの表を書き、Markdown の本文と CSV の行（見出しを含む）を返す。"""
+    table = ReportTable(name="cells", title="セル", columns=columns, rows=(row,))
+    report = Report("r", date(2026, 11, 23), tables=(table,), product_id=product_id)
+    paths = MarkdownCsvReportWriter(directory).write(report)
+    md = Path(paths[0]).read_text(encoding="utf-8")
+    with open(paths[1], encoding="utf-8", newline="") as f:
+        csv_rows = list(csv.reader(f))
+    return md, csv_rows
+
+
 class MarkdownCsvReportWriterTest(unittest.TestCase):
     def test_writes_markdown_and_csv(self) -> None:
         table = ReportTable(
             name="qc_scores",
             title="QCごとのスコア",
             columns=("date", "QC-01", "comment"),
-            rows=({"date": "2026-11-23", "QC-01": 3.25, "comment": "a|b"}, {"date": "2026-11-22"}),
+            rows=({"date": "2026-11-23", "QC-01": Decimal("3.25"), "comment": "a|b"}, {"date": "2026-11-22"}),
         )
         report = Report(
             title="品質レポート",
@@ -186,8 +198,8 @@ class MarkdownCsvReportWriterTest(unittest.TestCase):
                  "empty_product-a_2026-11-23.csv"],
             )
             md = Path(paths[0]).read_text(encoding="utf-8")
-            self.assertIn("| ① 最低許容ライン割れ | 3.100 | 3.200 |  |", md)
-            self.assertIn("| 2026-11-23 | 3.250 | a\\|b |", md)
+            self.assertIn("| ① 最低許容ライン割れ | 3.10 | 3.20 |  |", md)
+            self.assertIn("| 2026-11-23 | 3.25 | a\\|b |", md)
             self.assertIn("データなし", md)
             with open(paths[1], encoding="utf-8", newline="") as f:
                 rows = list(csv.DictReader(f))
@@ -201,6 +213,78 @@ class MarkdownCsvReportWriterTest(unittest.TestCase):
             self.assertIn("## 発火したアラート\n\nなし", md)
             with self.assertRaises(ValueError):
                 writer.write(Report("r", date(2026, 11, 23), tables=(ReportTable("../x", "t", ("a",), ()),)))
+
+    def test_rw01_csv_formula_strings_are_quoted(self) -> None:
+        values = ["=1+1", "+1", "-1", "@SUM(A1)", "\tx", "\rx", "ok"]
+        columns = tuple(f"c{i}" for i in range(len(values)))
+        with tempfile.TemporaryDirectory() as d:
+            _, csv_rows = _write_one_table(d, columns, dict(zip(columns, values)))
+        self.assertEqual(csv_rows[1], ["'=1+1", "'+1", "'-1", "'@SUM(A1)", "'\tx", "'\rx", "ok"])
+
+    def test_rw02_negative_numbers_stay_numbers(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            _, csv_rows = _write_one_table(
+                d, ("a", "b", "c"), {"a": Decimal("-0.30"), "b": -3, "c": "-0.30"}
+            )
+        self.assertEqual(csv_rows[1], ["-0.30", "-3", "'-0.30"])
+
+    def test_rw03_csv_formula_header_is_quoted(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            _, csv_rows = _write_one_table(d, ("=QC", "b"), {"=QC": Decimal("1.5"), "b": 2})
+        self.assertEqual(csv_rows, [["'=QC", "b"], ["1.50", "2"]])
+
+    def test_rw04_markdown_pipes_and_newlines(self) -> None:
+        values = ["a|b", "a\r\nb", "a\nb", "a\rb"]
+        columns = ("c0", "c1", "c2", "c|3")
+        with tempfile.TemporaryDirectory() as d:
+            md, _ = _write_one_table(d, columns, dict(zip(columns, values)))
+        self.assertIn("| c0 | c1 | c2 | c\\|3 |", md)
+        self.assertIn("| a\\|b | a b | a b | a b |", md)
+        self.assertNotIn("\r", md)
+
+    def test_rw05_unsafe_product_id_is_rejected_before_writing(self) -> None:
+        for product_id in ("../x", "a/b", "a.b", "a b", "", "x\n"):
+            with self.subTest(product_id=product_id), tempfile.TemporaryDirectory() as d:
+                out = Path(d) / "out"
+                with self.assertRaises(ValueError):
+                    MarkdownCsvReportWriter(out).write(
+                        Report("r", date(2026, 11, 23), tables=(ReportTable("t", "t", ("a",), ()),),
+                               product_id=product_id)
+                    )
+                self.assertEqual(list(Path(d).rglob("*")), [])
+
+    def test_rw06_safe_product_id_is_used_as_is(self) -> None:
+        for product_id in ("product-a", "product_c"):
+            with self.subTest(product_id=product_id), tempfile.TemporaryDirectory() as d:
+                paths = MarkdownCsvReportWriter(d).write(Report("r", date(2026, 11, 23), product_id=product_id))
+                self.assertEqual([Path(p).name for p in paths], [f"report_{product_id}_2026-11-23.md"])
+
+    def test_rw07_table_name_is_checked_as_a_whole(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "out"
+            with self.assertRaises(ValueError):
+                MarkdownCsvReportWriter(out).write(
+                    Report("r", date(2026, 11, 23), tables=(ReportTable("x\n", "t", ("a",), ()),))
+                )
+            self.assertEqual(list(Path(d).rglob("*")), [])
+
+    def test_rw08_decimal_two_places_same_in_markdown_and_csv(self) -> None:
+        values = [Decimal("3.5"), Decimal("3.50"), Decimal("-0.30"), Decimal("0.00"), Decimal("-0.001")]
+        expected = ["3.50", "3.50", "-0.30", "0.00", "0.00"]
+        columns = tuple(f"c{i}" for i in range(len(values)))
+        with tempfile.TemporaryDirectory() as d:
+            md, csv_rows = _write_one_table(d, columns, dict(zip(columns, values)))
+        self.assertEqual(csv_rows[1], expected)
+        self.assertIn("| " + " | ".join(expected) + " |", md)
+
+    def test_rw09_other_types(self) -> None:
+        values = [12, 3.1, True, False, datetime(2026, 11, 23, 1, 0, tzinfo=timezone.utc), date(2026, 11, 23), None]
+        expected = ["12", "3.10", "true", "false", "2026-11-23T01:00:00+00:00", "2026-11-23", ""]
+        columns = tuple(f"c{i}" for i in range(len(values)))
+        with tempfile.TemporaryDirectory() as d:
+            md, csv_rows = _write_one_table(d, columns, dict(zip(columns, values)))
+        self.assertEqual(csv_rows[1], expected)
+        self.assertIn("| " + " | ".join(expected) + " |", md)
 
 
 if __name__ == "__main__":

@@ -4,21 +4,49 @@ from __future__ import annotations
 
 import csv
 import re
+from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Sequence
 
 from ...core.models import Report, ReportTable
+from ...core.rounding import round_decimal_for_compare, round_for_compare
 from .console_notifier import ALERT_LABELS
 
-_SAFE_NAME = re.compile(r"^[A-Za-z0-9_]+$")
+# ファイル名に入れる文字。fullmatch で全体を確かめる（`$` は末尾の改行を通すため: D-79）
+_SAFE_NAME = re.compile(r"[A-Za-z0-9_]+")
+_SAFE_PRODUCT_ID = re.compile(r"[A-Za-z0-9_-]+")
+# 表計算ソフトが式として読む先頭の文字（D-78）
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _format(value: Any) -> str:
+    """セルの値を、Markdown と CSV で同じ文字列にする（D-53・D-72・D-80）。"""
+    if value is None:
+        return ""
+    if isinstance(value, bool):  # int より先に見る（bool は int の一種）
+        return "true" if value else "false"
+    if isinstance(value, Decimal):
+        return f"{round_decimal_for_compare(value):.2f}"
+    if isinstance(value, float):
+        return f"{round_for_compare(value):.2f}"
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    return str(value)
 
 
 def _cell(value: Any) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, float):
-        return f"{value:.3f}"
-    return str(value).replace("|", "\\|").replace("\n", " ")
+    """Markdown の表のセル。`|` と改行（CRLF・LF・CR）で表が崩れないようにする（D-78）。"""
+    text = _format(value).replace("|", "\\|")
+    return text.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+
+
+def _csv_cell(value: Any) -> str:
+    """CSV のセル。式になりうる文字列の先頭に `'` を付ける。数は数のまま書く（D-78）。"""
+    text = _format(value)
+    if isinstance(value, (int, float, Decimal)):  # bool も int の一種で、true・false は式にならない
+        return text
+    return "'" + text if text.startswith(_FORMULA_PREFIXES) else text
 
 
 class MarkdownCsvReportWriter:
@@ -26,12 +54,15 @@ class MarkdownCsvReportWriter:
         self._dir = Path(output_dir)
 
     def write(self, report: Report) -> Sequence[str]:
+        # 1つも書く前に確かめる。書き換え・置き換えはしない（別のプロダクトと同じ名前になりうるため: D-79）
+        if report.product_id is not None and not _SAFE_PRODUCT_ID.fullmatch(report.product_id):
+            raise ValueError(f"product_id は英数字・アンダースコア・ハイフンのみ: {report.product_id!r}")
         for table in report.tables:
-            if not _SAFE_NAME.match(table.name):
+            if not _SAFE_NAME.fullmatch(table.name):
                 raise ValueError(f"テーブル名は英数字とアンダースコアのみ: {table.name!r}")
         self._dir.mkdir(parents=True, exist_ok=True)
         suffix = report.target_date.isoformat()
-        if report.product_id:
+        if report.product_id is not None:
             suffix = f"{report.product_id}_{suffix}"
 
         written: list[Path] = []
@@ -66,7 +97,7 @@ class MarkdownCsvReportWriter:
             if not table.rows:
                 lines += ["データなし", ""]
                 continue
-            lines.append("| " + " | ".join(table.columns) + " |")
+            lines.append("| " + " | ".join(_cell(c) for c in table.columns) + " |")
             lines.append("| " + " | ".join("---" for _ in table.columns) + " |")
             for row in table.rows:
                 lines.append("| " + " | ".join(_cell(row.get(c)) for c in table.columns) + " |")
@@ -76,7 +107,7 @@ class MarkdownCsvReportWriter:
     @staticmethod
     def _write_csv(path: Path, table: ReportTable) -> None:
         with path.open("w", encoding="utf-8", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=list(table.columns), extrasaction="ignore")
-            writer.writeheader()
+            writer = csv.writer(f)
+            writer.writerow([_csv_cell(c) for c in table.columns])
             for row in table.rows:
-                writer.writerow({c: row.get(c) for c in table.columns})
+                writer.writerow([_csv_cell(row.get(c)) for c in table.columns])

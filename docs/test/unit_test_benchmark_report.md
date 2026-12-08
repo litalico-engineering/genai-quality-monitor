@@ -97,6 +97,19 @@ flowchart TB
 * 回帰結果を期間・プロダクトで読むこと（F6）→ リポジトリ（アダプタ）のテスト
 * （基準日, プロダクト）ごとに最新の実行のアラートを選ぶこと（D-36・D-44）→ `AlertRepository` のテスト。`build_daily_report` は渡された `alert_history` をそのまま並べる
 * `ReportWriter` が Markdown・CSV にする形 → アダプタのテスト。数を小数第2位まで書くこと（`Decimal("3.50")` → `3.50`、D-53・D-72）も、アダプタのテストで確かめる。どの表をどの形で載せるか（D-76）も表示側の仕事
+  * アダプタのテスト（`MarkdownCsvReportWriter`、`tests/test_file_and_console_adapters.py`）で確かめること（設計 3-11「`ReportWriter`（アダプタ）が守ること」）:
+
+    | ID | 確かめること | 入力 | 期待 |
+    |---|---|---|---|
+    | RW-01 | CSV で、式になりうる文字列のセルに `'` を付ける（D-78） | コメントのセルに `=1+1`・`+1`・`-1`・`@SUM(A1)`・`\tx`・`\rx` | CSV のセルが `'=1+1`・`'+1`・`'-1`・`'@SUM(A1)`・`'\tx`・`'\rx` |
+    | RW-02 | CSV で、数の負の値には付けない。判断は型で行う（D-78） | `Decimal("-0.30")`・`-3`（`int`）・文字列の `"-0.30"` | `-0.30`・`-3`・`'-0.30` |
+    | RW-03 | CSV で、式になりうる列見出しにも付ける（D-78） | 列見出し `=QC` | 見出しが `'=QC`。行の値はその列に並ぶ |
+    | RW-04 | Markdown で、`\|` と改行（`\r\n`・`\n`・`\r`）で表が崩れない（D-78） | `a\|b`・`a\r\nb`・`a\nb`・`a\rb` | `a\\|b`・`a b`・`a b`・`a b`（1行に収まる） |
+    | RW-05 | 安全でない `product_id` は書かずに誤りにする（D-79） | `product_id` が `../x`・`a/b`・`a.b`・`a b`・`""`・`x\n` | `ValueError`。出力先にファイルが1つも無い |
+    | RW-06 | 英数字・`_`・`-` の `product_id` はそのままファイル名に使う（D-79） | `product-a`・`product_c` | `report_product-a_2026-11-23.md` など |
+    | RW-07 | 表の名前は全体で確かめる（D-79） | 表の名前 `x\n` | `ValueError`。出力先にファイルが1つも無い |
+    | RW-08 | `Decimal` を小数第2位まで、Markdown と CSV で同じに書く（D-53・D-72・D-80） | `Decimal("3.5")`・`Decimal("3.50")`・`Decimal("-0.30")`・`Decimal("0.00")`・`Decimal("-0.001")` | Markdown・CSV とも `3.50`・`3.50`・`-0.30`・`0.00`・`0.00` |
+    | RW-09 | `int`・`float`・真偽・日時・日付・`None` の書式（D-80） | `12`・`3.1`（アラートの値）・`True`・`False`・`datetime(2026, 11, 23, 1, 0, tzinfo=UTC)`・`date(2026, 11, 23)`・`None` | `12`・`3.10`・`true`・`false`・`2026-11-23T01:00:00+00:00`・`2026-11-23`・空 |
 * 台帳（`IngestLedger`）を `PurgeCutoffs.evaluations` の日付と、台帳に記録した基準日で消すこと（F10・D-52）→ リポジトリ（アダプタ）のテスト。main が `evaluations` の日付を渡すことは結合のテスト。コアの `purge_cutoffs` は変わらず、`evaluations` の日付は PC-01・PC-03 で確かめる
 
 ---
