@@ -46,6 +46,8 @@ class CoreInputErrorCode(StrEnum):
     TRACE_ID_MISMATCH = "trace_id_mismatch"
     KIND_CONTEXT_MISMATCH = "kind_context_mismatch"
     MIXED_RUN = "mixed_run"
+    BASE_DATE_MISMATCH = "base_date_mismatch"
+    OUT_OF_WINDOW = "out_of_window"
 
 
 class CoreInputError(ValueError):

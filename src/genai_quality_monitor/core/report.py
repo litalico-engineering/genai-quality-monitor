@@ -10,8 +10,9 @@ round_decimal_for_compare で丸めた平均、daily_trend は検知と同じ式
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from decimal import Decimal
-from typing import Any, Sequence
+from typing import Any, Iterable, Sequence
 
 from .benchmark import summarize_runs
 from .errors import CoreInputError, CoreInputErrorCode
@@ -29,6 +30,7 @@ from .models import (
     ThumbsDownRow,
 )
 from .rounding import decimal_mean, decimal_percent, round_decimal_for_compare
+from .timeutil import target_date_jst
 
 DECIDING_HEADER = "平均差分（調整後・判定に使う）"
 REFERENCE_HEADER = "フラットの平均差分（参考）"
@@ -53,6 +55,8 @@ _JUDGEMENTS = {
 def build_daily_report(inp: DailyReportInput) -> Report:
     """1プロダクト・1日分のレポートの中身を組み立てる。"""
     _ensure_same_product(inp)
+    _ensure_same_base_date(inp)
+    _ensure_in_windows(inp)
     agg = inp.aggregate
     fired = sum(1 for c in inp.detection.criteria if c.status is CriterionStatus.FIRED)
     summaries = summarize_runs(inp.benchmark_results, inp.detection_config.degrade_threshold)
@@ -76,15 +80,72 @@ def build_daily_report(inp: DailyReportInput) -> Report:
 
 
 def _ensure_same_product(inp: DailyReportInput) -> None:
-    """集計を先に確かめる。文言は検知結果が違うときも「集計」のまま（D-25 R2）。"""
-    for actual in (inp.aggregate.product_id, inp.detection.product_id):
-        if actual != inp.product_id:
+    """すべての入力が同じプロダクトか。呼び出し側は保証しない（P8・D-74）。
+
+    集計 → 検知結果 → アラート履歴 → thumbs_down → 回帰結果 の順に、最初に違ったものを投げる
+    （集計を先に見るのは D-25 R2 のまま）。文言には違った入力の名前を書く。
+    """
+    sources: tuple[tuple[str, Iterable[str | None]], ...] = (
+        ("集計", (inp.aggregate.product_id,)),
+        ("検知結果", (inp.detection.product_id,)),
+        ("アラート履歴", (a.product_id for a in inp.alert_history)),
+        ("thumbs_down", (r.product_id for r in inp.thumbs_down_rows)),
+        ("回帰結果", (r.product_id for r in inp.benchmark_results)),
+    )
+    for name, actuals in sources:
+        for actual in actuals:
+            if actual != inp.product_id:
+                raise CoreInputError(
+                    CoreInputErrorCode.PRODUCT_MISMATCH,
+                    expected=inp.product_id,
+                    actual=actual,
+                    message=f"product_id が一致しません（レポート: {inp.product_id}, {name}: {actual}）",
+                )
+
+
+def _ensure_same_base_date(inp: DailyReportInput) -> None:
+    """集計 → 検知結果 の基準日が、レポートの基準日と同じか（D-74）。"""
+    for name, actual in (("集計", inp.aggregate.base_date), ("検知結果", inp.detection.base_date)):
+        if actual != inp.base_date:
             raise CoreInputError(
-                CoreInputErrorCode.PRODUCT_MISMATCH,
-                expected=inp.product_id,
+                CoreInputErrorCode.BASE_DATE_MISMATCH,
+                expected=inp.base_date,
                 actual=actual,
-                message=f"product_id が一致しません（レポート: {inp.product_id}, 集計: {actual}）",
+                message=f"基準日が一致しません（レポート: {inp.base_date.isoformat()}, {name}: {actual.isoformat()}）",
             )
+
+
+def _ensure_in_windows(inp: DailyReportInput) -> None:
+    """複数日にまたがる入力の日付が、main が読む期間（3-13-4）の中か（D-74）。
+
+    アラート履歴・thumbs_down は日別推移の期間、回帰結果は実行日時の JST の日付が回帰の期間。
+    アラート履歴 → thumbs_down → 回帰結果 の順に、最初に外れたものを投げる。
+    """
+    cfg = inp.detection_config
+    trend = _window(inp.base_date, 2 * cfg.window_days)
+    runs = _window(inp.base_date, cfg.benchmark_report_days)
+    sources: tuple[tuple[str, tuple[date, date], Iterable[date]], ...] = (
+        ("アラート履歴", trend, (a.target_date for a in inp.alert_history)),
+        ("thumbs_down", trend, (r.target_date for r in inp.thumbs_down_rows)),
+        ("回帰結果", runs, (target_date_jst(r.executed_at_utc) for r in inp.benchmark_results)),
+    )
+    for name, (first, last), days in sources:
+        for day in days:
+            if not first <= day <= last:
+                raise CoreInputError(
+                    CoreInputErrorCode.OUT_OF_WINDOW,
+                    expected=(first, last),
+                    actual=day,
+                    message=(
+                        f"{name}の日付が期間の外です"
+                        f"（期間: {first.isoformat()}〜{last.isoformat()}, 日付: {day.isoformat()}）"
+                    ),
+                )
+
+
+def _window(base_date: date, days: int) -> tuple[date, date]:
+    """基準日を含めて days 日の期間（両端を含む）。"""
+    return base_date - timedelta(days=days - 1), base_date
 
 
 def _criteria_table(criteria: Sequence[CriterionResult]) -> ReportTable:

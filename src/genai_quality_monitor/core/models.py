@@ -469,9 +469,13 @@ class BenchmarkSummary:
 
 @dataclass(frozen=True)
 class ThumbsDownRow:
-    """thumbs_down の付いた評価1件。shared_feedback_rows は同じ人間評価が付いた行数（D-37）。"""
+    """thumbs_down の付いた評価1件。shared_feedback_rows は同じ人間評価が付いた行数（D-37）。
+
+    product_id は評価の product_id（レポート生成がほかの入力と同じプロダクトかを確かめる: D-74）。
+    """
 
     target_date: date
+    product_id: str
     trace_id: str
     message_id: str | None
     adjusted_score: float

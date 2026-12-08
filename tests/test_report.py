@@ -62,8 +62,10 @@ TD_SHARED = -1
 ) = range(11)
 
 
-def alert(kind: AlertKind, day: date, value: float = 3.1, threshold: float = 3.2) -> Alert:
-    return Alert(kind=kind, target_date=day, value=value, threshold=threshold, product_id="product_a")
+def alert(
+    kind: AlertKind, day: date, value: float = 3.1, threshold: float = 3.2, product_id: str = "product_a"
+) -> Alert:
+    return Alert(kind=kind, target_date=day, value=value, threshold=threshold, product_id=product_id)
 
 
 def criterion(
@@ -88,28 +90,41 @@ def criteria() -> tuple[CriterionResult, ...]:
     )
 
 
-def aggregate(days: tuple[DayStats, ...] | None = None, product_id: str = "product_a") -> DailyAggregate:
+def aggregate(
+    days: tuple[DayStats, ...] | None = None, product_id: str = "product_a", base_date: date = BASE_DATE
+) -> DailyAggregate:
     if days is None:
         days = tuple(day_stats(day, 1, 4.0, config_versions=("v1",)) for day in DAYS)
     window = WindowStats(start=d(11, 20), end=BASE_DATE, eval_count=1, score_sum=4.0)
     return DailyAggregate(
-        product_id=product_id, base_date=BASE_DATE, a=days[-1], b=window, c=window, d=window, days=days
+        product_id=product_id, base_date=base_date, a=days[-1], b=window, c=window, d=window, days=days
     )
 
 
-def detection(crit: tuple[CriterionResult, ...] | None = None, product_id: str = "product_a") -> DetectionResult:
+def detection(
+    crit: tuple[CriterionResult, ...] | None = None, product_id: str = "product_a", base_date: date = BASE_DATE
+) -> DetectionResult:
     crit = crit if crit is not None else criteria()
     return DetectionResult(
         product_id=product_id,
-        base_date=BASE_DATE,
+        base_date=base_date,
         criteria=crit,
         alerts=(alert(AlertKind.BELOW_FLOOR, BASE_DATE),),
     )
 
 
-def td_row(trace_id: str, shared: int = 1, score: float = 3.9, unclamped: float | None = 3.9) -> ThumbsDownRow:
+def td_row(
+    trace_id: str,
+    shared: int = 1,
+    score: float = 3.9,
+    unclamped: float | None = 3.9,
+    *,
+    target_date: date = BASE_DATE,
+    product_id: str = "product_a",
+) -> ThumbsDownRow:
     return ThumbsDownRow(
-        target_date=BASE_DATE,
+        target_date=target_date,
+        product_id=product_id,
         trace_id=trace_id,
         message_id=f"m-{trace_id}",
         adjusted_score=score,
@@ -436,27 +451,123 @@ class BenchmarkRunsTableTest(unittest.TestCase):
                     self.assertEqual(cell(row, RUN_MEAN) <= threshold, cell(row, RUN_DEGRADED))
 
 
-class ProductMismatchTest(unittest.TestCase):
-    def _mismatch(self, aggregate_product: str, detection_product: str, actual: str) -> None:
-        inp = report_input(
-            aggregate=aggregate(product_id=aggregate_product), detection=detection(product_id=detection_product)
-        )
+class InputErrorAssertions(unittest.TestCase):
+    def assertInputError(
+        self, inp: DailyReportInput, code: CoreInputErrorCode, expected: object, actual: object, message: str
+    ) -> None:
         with self.assertRaises(CoreInputError) as cm:
             build_daily_report(inp)
         error = cm.exception
-        self.assertEqual(error.code, CoreInputErrorCode.PRODUCT_MISMATCH)
-        self.assertEqual(error.expected, "product_a")
+        self.assertEqual(error.code, code)
+        self.assertEqual(error.expected, expected)
         self.assertEqual(error.actual, actual)
-        self.assertEqual(str(error), f"product_id が一致しません（レポート: product_a, 集計: {actual}）")
+        self.assertEqual(str(error), message)
+
+    def assertProductMismatch(self, inp: DailyReportInput, source: str, actual: str) -> None:
+        self.assertInputError(
+            inp, CoreInputErrorCode.PRODUCT_MISMATCH, "product_a", actual,
+            f"product_id が一致しません（レポート: product_a, {source}: {actual}）",
+        )
+
+
+class ProductMismatchTest(InputErrorAssertions):
+    def _inp(self, aggregate_product: str, detection_product: str) -> DailyReportInput:
+        return report_input(
+            aggregate=aggregate(product_id=aggregate_product), detection=detection(product_id=detection_product)
+        )
 
     def test_re14_aggregate_product_mismatch(self) -> None:
-        self._mismatch("product_b", "product_a", "product_b")
+        self.assertProductMismatch(self._inp("product_b", "product_a"), "集計", "product_b")
 
-    def test_re15_detection_product_mismatch_uses_same_message(self) -> None:
-        self._mismatch("product_a", "product_c", "product_c")
+    def test_re15_detection_product_mismatch_names_detection(self) -> None:
+        self.assertProductMismatch(self._inp("product_a", "product_c"), "検知結果", "product_c")
 
     def test_re16_aggregate_is_checked_first(self) -> None:
-        self._mismatch("product_b", "product_c", "product_b")
+        self.assertProductMismatch(self._inp("product_b", "product_c"), "集計", "product_b")
+
+    def test_re34_alert_history_product_mismatch(self) -> None:
+        history = (alert(AlertKind.SUDDEN_DROP, d(11, 20)), alert(AlertKind.BELOW_FLOOR, BASE_DATE, product_id="product_b"))
+        self.assertProductMismatch(report_input(alert_history=history), "アラート履歴", "product_b")
+
+    def test_re35_thumbs_down_product_mismatch(self) -> None:
+        rows = (td_row("td-1"), td_row("td-2", product_id="product_b"))
+        self.assertProductMismatch(report_input(thumbs_down_rows=rows), "thumbs_down", "product_b")
+
+    def test_re36_benchmark_result_product_mismatch(self) -> None:
+        inp = report_input(benchmark_results=(run1(3.5, 3.3, product_id="product_b"),))
+        self.assertProductMismatch(inp, "回帰結果", "product_b")
+
+    def test_re39_product_is_checked_before_date(self) -> None:
+        history = (alert(AlertKind.BELOW_FLOOR, BASE_DATE, product_id="product_b"),)
+        inp = report_input(aggregate=aggregate(base_date=d(11, 25)), alert_history=history)
+        self.assertProductMismatch(inp, "アラート履歴", "product_b")
+
+
+class BaseDateMismatchTest(InputErrorAssertions):
+    def test_re37_aggregate_base_date_mismatch(self) -> None:
+        self.assertInputError(
+            report_input(aggregate=aggregate(base_date=d(11, 25))),
+            CoreInputErrorCode.BASE_DATE_MISMATCH, BASE_DATE, d(11, 25),
+            "基準日が一致しません（レポート: 2026-11-26, 集計: 2026-11-25）",
+        )
+
+    def test_re38_detection_base_date_mismatch(self) -> None:
+        self.assertInputError(
+            report_input(detection=detection(base_date=d(11, 27))),
+            CoreInputErrorCode.BASE_DATE_MISMATCH, BASE_DATE, d(11, 27),
+            "基準日が一致しません（レポート: 2026-11-26, 検知結果: 2026-11-27）",
+        )
+
+
+TREND_WINDOW = (d(11, 13), BASE_DATE)
+RUN_WINDOW = (d(8, 29), BASE_DATE)  # 基準日 − 89日 〜 基準日
+
+
+class OutOfWindowTest(InputErrorAssertions):
+    def assertOutOfWindow(self, inp: DailyReportInput, source: str, window: tuple[date, date], actual: date) -> None:
+        self.assertInputError(
+            inp, CoreInputErrorCode.OUT_OF_WINDOW, window, actual,
+            f"{source}の日付が期間の外です（期間: {window[0].isoformat()}〜{window[1].isoformat()}, "
+            f"日付: {actual.isoformat()}）",
+        )
+
+    def test_re40_first_day_of_trend_window_is_accepted(self) -> None:
+        inp = report_input(
+            alert_history=(alert(AlertKind.BELOW_FLOOR, d(11, 13)),),
+            thumbs_down_rows=(td_row("td-1", target_date=d(11, 13)),),
+        )
+        rows = rows_of(inp, "daily_trend")
+        self.assertEqual(cell(rows[0], TREND_ALERTS), "below_floor")
+
+    def test_re41_alert_before_trend_window(self) -> None:
+        inp = report_input(alert_history=(alert(AlertKind.BELOW_FLOOR, d(11, 12)),))
+        self.assertOutOfWindow(inp, "アラート履歴", TREND_WINDOW, d(11, 12))
+
+    def test_re42_thumbs_down_after_trend_window(self) -> None:
+        inp = report_input(thumbs_down_rows=(td_row("td-1", target_date=d(11, 27)),))
+        self.assertOutOfWindow(inp, "thumbs_down", TREND_WINDOW, d(11, 27))
+
+    def test_re43_first_jst_day_of_run_window_is_accepted(self) -> None:
+        at = datetime(2026, 8, 28, 15, 0, tzinfo=timezone.utc)  # JST 08/29 00:00
+        rows = rows_of(report_input(benchmark_results=(run_result(3.5, 3.3, executed_at=at),)), "benchmark_runs")
+        self.assertEqual(len(rows), 1)
+
+    def test_re44_run_before_window_uses_jst_date(self) -> None:
+        at = datetime(2026, 8, 28, 14, 59, 59, tzinfo=timezone.utc)  # JST 08/28 23:59:59
+        inp = report_input(benchmark_results=(run_result(3.5, 3.3, executed_at=at),))
+        self.assertOutOfWindow(inp, "回帰結果", RUN_WINDOW, d(8, 28))
+
+    def test_re45_run_after_base_date_in_jst(self) -> None:
+        at = datetime(2026, 11, 26, 15, 0, tzinfo=timezone.utc)  # JST 11/27 00:00
+        inp = report_input(benchmark_results=(run_result(3.5, 3.3, executed_at=at),))
+        self.assertOutOfWindow(inp, "回帰結果", RUN_WINDOW, d(11, 27))
+
+    def test_re46_alert_history_is_checked_first(self) -> None:
+        inp = report_input(
+            thumbs_down_rows=(td_row("td-1", target_date=d(11, 27)),),
+            alert_history=(alert(AlertKind.BELOW_FLOOR, d(11, 12)),),
+        )
+        self.assertOutOfWindow(inp, "アラート履歴", TREND_WINDOW, d(11, 12))
 
 
 if __name__ == "__main__":
