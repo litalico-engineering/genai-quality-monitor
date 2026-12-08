@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-7 日次集計](../design/03-core-functions.md#3-7-日次集計coreaggregationpy)、[3-8 劣化検知](../design/03-core-functions.md#3-8-劣化検知coredetectionpy)、[3-2 共通の約束（P6・P7・P8）](../design/03-core-functions.md#3-2-全関数に共通する約束)
 **関連**: [設計検討メモ D-1・D-2・D-3・D-5・D-8・D-14・D-20・D-24・D-32・D-38・D-39・D-54・D-59・D-65・D-66・D-67](../design/design-notes.md)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)
 
-この文書は、日次集計（`core/aggregation.py`）と劣化検知（`core/detection.py`）の単体テストケースを並べたもの（全69件: `discover_products` 2・`daily_stats` 15・`window_stats` 5・`aggregate_daily` 15・書き換えられないこと 2・検知 30）。
+この文書は、日次集計（`core/aggregation.py`）と劣化検知（`core/detection.py`）の単体テストケースを並べたもの（全73件: `discover_products` 2・`daily_stats` 15・`window_stats` 5・`aggregate_daily` 15・書き換えられないこと 2・検知 34）。
 
 ---
 
@@ -226,6 +226,10 @@ flowchart LR
 | DT-43 | 正常系 | — | ③のアラートに、丸める前の差と閾値が入る | DT-26 と同じ（[A] 日次スコア 3.205、[C] 平均 3.5） | `alerts` は1件。`Alert(kind=sudden_drop, target_date=2026-11-26, value=−0.295, threshold=−0.3, product_id="p1")` |
 | DT-44 | 正常系 | — | ④のアラートの値と閾値は、どちらも **率** で入る（判定に使った百分率ではない） | DT-13 と同じ（[A] 件数 29・即0点 1） | `alerts` は1件。`Alert(kind=hard_gate_spike, target_date=2026-11-26, value=1/29（0.0344…）, threshold=0.03, product_id="p1")` |
 | DT-45 | 正常系 | — | アラートが無くても、結果にプロダクトと基準日が入る（引数の `DailyAggregate` から取る） | `product_id = p2`、基準日 2026-11-27、すべての窓が0件 | `product_id = "p2"`、`base_date = 2026-11-27`、`alerts` = () |
+| DT-46 | 境界値 | DT-01 | ①の結果に、判定で比べた値（丸めた `Decimal` の平均）と閾値が入る（D-72） | [B] 件数 27・合計 86.26499999999999（10進で 3.19499…96: D-67） | `compared_value == Decimal("3.19")`、`compared_threshold == Decimal("3.20")`、FIRED |
+| DT-47 | 境界値 | DT-25 | ②の結果に、判定で比べた差（丸めた `Decimal`）が入る（D-72） | DT-25 と同じ（[B] 平均 3.205、[D] 平均 3.5） | `compared_value == Decimal("-0.30")`、`compared_threshold == Decimal("-0.30")`、`value` は −0.295（丸めない） |
+| DT-48 | 境界値 | DT-13 | ④の比べた値と閾値は **百分率**（`value`・`threshold` は率のまま: DT-44）（D-72） | DT-13 と同じ（[A] 件数 29・即0点 1） | `compared_value == Decimal("3.45")`、`compared_threshold == Decimal("3.00")` |
+| DT-49 | 境界値 | DT-17 | スキップした基準は、比べた値が None で、比べた閾値は持つ（D-72） | DT-17 と同じ（[A] 件数 0） | ④: `compared_value is None`、`compared_threshold == Decimal("3.00")` |
 
 ### 5-9b. 既定以外の閾値
 
