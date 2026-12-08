@@ -160,6 +160,15 @@ class ValidateScoringConfigKeysTest(ConfigErrorAssertions):
             ],
         )
 
+    def test_vs51_non_string_format_is_rejected_without_crashing(self) -> None:
+        raw = yaml_s()
+        raw["judge_output_format"] = ["ternary"]
+        self.assertProblems(
+            validate_scoring_config,
+            raw,
+            [("judge_output_format", "ternary か five_level を指定してください（値: ['ternary']）")],
+        )
+
 
 class ValidateScoringConfigMappingValueTest(ConfigErrorAssertions):
     def test_vs09_mapping_upper_bound_4_0_passes(self) -> None:

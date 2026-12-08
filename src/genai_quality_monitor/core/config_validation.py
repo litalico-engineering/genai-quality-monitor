@@ -166,7 +166,8 @@ def _judge_output_format(problems: _Problems, raw: Mapping[str, Any]) -> str | N
         problems.add("judge_output_format", REQUIRED)
         return None
     value = raw["judge_output_format"]
-    if value not in FORMAT_LABELS:
+    # リストなどハッシュできない値で `in` が TypeError にならないよう、先に文字列か確かめる。
+    if not isinstance(value, str) or value not in FORMAT_LABELS:
         problems.add("judge_output_format", f"ternary か five_level を指定してください（値: {value!r}）")
         return None
     return value
