@@ -167,7 +167,7 @@ class BenchmarkRepositoryTest(unittest.TestCase):
             run_id="run-1", trace_id="t000", product_id="product-a",
             kind=BenchmarkKind.JUDGE_CHANGE, executed_at_utc=now,
             base_adjusted_score=3.5, new_adjusted_score=3.0, base_flat_score=3.6, new_flat_score=3.4,
-            diff=-0.5, flat_diff=-0.2, base_config_version="v1", new_config_version="v1",
+            diff=-0.5, flat_diff=-0.2, base_config_version="v0", new_config_version="v1",
             new_judge_model_id="new-model", new_judge_prompt_version="p2",
         )
         self.repo.save_run_result(r)
@@ -175,6 +175,17 @@ class BenchmarkRepositoryTest(unittest.TestCase):
         got = self.repo.list_run_results("run-1")
         self.assertEqual(got, [replace(r, new_adjusted_score=2.5, diff=-1.0)])
         self.assertEqual(self.repo.list_run_results("run-x"), [])
+
+    def test_config_change_run_result_keeps_null_judge_versions(self) -> None:
+        now = datetime(2026, 11, 24, 1, tzinfo=timezone.utc)
+        r = BenchmarkRunResult(
+            run_id="run-2", trace_id="t001", product_id="product-a",
+            kind=BenchmarkKind.CONFIG_CHANGE, executed_at_utc=now,
+            base_adjusted_score=3.5, new_adjusted_score=3.2, base_flat_score=3.6, new_flat_score=3.6,
+            diff=-0.3, flat_diff=0.0, base_config_version="v1", new_config_version="v2",
+        )
+        self.repo.save_run_result(r)
+        self.assertEqual(self.repo.list_run_results("run-2"), [r])
 
 
 class RetentionTest(unittest.TestCase):
