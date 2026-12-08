@@ -17,6 +17,8 @@ from .models import (
     DetectionConfig,
     DetectionResult,
 )
+from .rounding import decimal_mean as _mean
+from .rounding import decimal_percent
 from .rounding import round_decimal_for_compare as _round
 
 
@@ -76,7 +78,7 @@ def check_hard_gate_spike(agg: DailyAggregate, cfg: DetectionConfig) -> Criterio
     value = agg.a.hard_gate_rate
     if value is None:
         return _skipped(kind, threshold, "[A] の評価がありません")
-    percent = _round(Decimal(agg.a.hard_gate_count) * 100 / Decimal(agg.a.eval_count))
+    percent = _round(decimal_percent(agg.a.hard_gate_count, agg.a.eval_count))
     fired = percent > _decimal(threshold) * 100
     return _judged(kind, fired, value, threshold, f"[A] の即0点率 {percent}%（閾値 {threshold * 100:.2f}%）")
 
@@ -107,11 +109,6 @@ def detect(agg: DailyAggregate, cfg: DetectionConfig) -> DetectionResult:
 def _decimal(x: float) -> Decimal:
     """float を、str() で表した10進の値の Decimal にする（Decimal(x) だと2進の誤差まで写すため）。"""
     return Decimal(str(x))
-
-
-def _mean(total: float, count: int) -> Decimal:
-    """合計 ÷ 件数を Decimal のまま出す（float に戻さない: D-54・D-67）。count ≥ 1 は呼び出し元が保証する。"""
-    return _decimal(total) / Decimal(count)
 
 
 def _skipped(kind: AlertKind, threshold: float, detail: str) -> CriterionResult:
