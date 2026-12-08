@@ -14,6 +14,8 @@ from ...core.rounding import round_decimal_for_compare, round_for_compare
 from .console_notifier import ALERT_LABELS
 
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9_]+$")
+# 表計算ソフトが式として読む先頭の文字（D-78）
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 
 def _format(value: Any) -> str:
@@ -32,7 +34,17 @@ def _format(value: Any) -> str:
 
 
 def _cell(value: Any) -> str:
-    return _format(value).replace("|", "\\|").replace("\n", " ")
+    """Markdown の表のセル。`|` と改行（CRLF・LF・CR）で表が崩れないようにする（D-78）。"""
+    text = _format(value).replace("|", "\\|")
+    return text.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+
+
+def _csv_cell(value: Any) -> str:
+    """CSV のセル。式になりうる文字列の先頭に `'` を付ける。数は数のまま書く（D-78）。"""
+    text = _format(value)
+    if isinstance(value, (int, float, Decimal)):  # bool も int の一種で、true・false は式にならない
+        return text
+    return "'" + text if text.startswith(_FORMULA_PREFIXES) else text
 
 
 class MarkdownCsvReportWriter:
@@ -80,7 +92,7 @@ class MarkdownCsvReportWriter:
             if not table.rows:
                 lines += ["データなし", ""]
                 continue
-            lines.append("| " + " | ".join(table.columns) + " |")
+            lines.append("| " + " | ".join(_cell(c) for c in table.columns) + " |")
             lines.append("| " + " | ".join("---" for _ in table.columns) + " |")
             for row in table.rows:
                 lines.append("| " + " | ".join(_cell(row.get(c)) for c in table.columns) + " |")
@@ -91,6 +103,6 @@ class MarkdownCsvReportWriter:
     def _write_csv(path: Path, table: ReportTable) -> None:
         with path.open("w", encoding="utf-8", newline="") as f:
             writer = csv.writer(f)
-            writer.writerow(table.columns)
+            writer.writerow([_csv_cell(c) for c in table.columns])
             for row in table.rows:
-                writer.writerow([_format(row.get(c)) for c in table.columns])
+                writer.writerow([_csv_cell(row.get(c)) for c in table.columns])

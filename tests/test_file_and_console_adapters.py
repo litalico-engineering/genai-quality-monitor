@@ -214,6 +214,34 @@ class MarkdownCsvReportWriterTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 writer.write(Report("r", date(2026, 11, 23), tables=(ReportTable("../x", "t", ("a",), ()),)))
 
+    def test_rw01_csv_formula_strings_are_quoted(self) -> None:
+        values = ["=1+1", "+1", "-1", "@SUM(A1)", "\tx", "\rx", "ok"]
+        columns = tuple(f"c{i}" for i in range(len(values)))
+        with tempfile.TemporaryDirectory() as d:
+            _, csv_rows = _write_one_table(d, columns, dict(zip(columns, values)))
+        self.assertEqual(csv_rows[1], ["'=1+1", "'+1", "'-1", "'@SUM(A1)", "'\tx", "'\rx", "ok"])
+
+    def test_rw02_negative_numbers_stay_numbers(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            _, csv_rows = _write_one_table(
+                d, ("a", "b", "c"), {"a": Decimal("-0.30"), "b": -3, "c": "-0.30"}
+            )
+        self.assertEqual(csv_rows[1], ["-0.30", "-3", "'-0.30"])
+
+    def test_rw03_csv_formula_header_is_quoted(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            _, csv_rows = _write_one_table(d, ("=QC", "b"), {"=QC": Decimal("1.5"), "b": 2})
+        self.assertEqual(csv_rows, [["'=QC", "b"], ["1.50", "2"]])
+
+    def test_rw04_markdown_pipes_and_newlines(self) -> None:
+        values = ["a|b", "a\r\nb", "a\nb", "a\rb"]
+        columns = ("c0", "c1", "c2", "c|3")
+        with tempfile.TemporaryDirectory() as d:
+            md, _ = _write_one_table(d, columns, dict(zip(columns, values)))
+        self.assertIn("| c0 | c1 | c2 | c\\|3 |", md)
+        self.assertIn("| a\\|b | a b | a b | a b |", md)
+        self.assertNotIn("\r", md)
+
     def test_rw08_decimal_two_places_same_in_markdown_and_csv(self) -> None:
         values = [Decimal("3.5"), Decimal("3.50"), Decimal("-0.30"), Decimal("0.00"), Decimal("-0.001")]
         expected = ["3.50", "3.50", "-0.30", "0.00", "0.00"]
