@@ -201,38 +201,38 @@ class WindowStatsTest(unittest.TestCase):
 
 class AggregateDailyWindowTest(unittest.TestCase):
     def test_ag01_a_is_base_date_only(self) -> None:
-        result = aggregate_daily([ev(BASE_DATE, 2.0), ev(d(11, 25), 4.0)], BASE_DATE, 7)
+        result = aggregate_daily([ev(BASE_DATE, 2.0), ev(d(11, 25), 4.0)], "p1", BASE_DATE, 7)
         self.assertEqual(result.a.eval_count, 1)
         self.assertAlmostEqual(result.a.daily_score, 2.0, places=9)
 
     def test_ag02_b_includes_6_days_before(self) -> None:
-        self.assertEqual(aggregate_daily([ev(d(11, 20), 3.0)], BASE_DATE, 7).b.eval_count, 1)
+        self.assertEqual(aggregate_daily([ev(d(11, 20), 3.0)], "p1", BASE_DATE, 7).b.eval_count, 1)
 
     def test_ag03_b_excludes_7_days_before(self) -> None:
-        self.assertEqual(aggregate_daily([ev(d(11, 19), 3.0)], BASE_DATE, 7).b.eval_count, 0)
+        self.assertEqual(aggregate_daily([ev(d(11, 19), 3.0)], "p1", BASE_DATE, 7).b.eval_count, 0)
 
     def test_ag04_c_includes_1_and_7_days_before_but_not_base_date(self) -> None:
         records = [ev(d(11, 19), 3.0), ev(d(11, 25), 1.0), ev(BASE_DATE, 4.0)]
-        result = aggregate_daily(records, BASE_DATE, 7)
+        result = aggregate_daily(records, "p1", BASE_DATE, 7)
         self.assertEqual(result.c.eval_count, 2)
         self.assertAlmostEqual(result.c.average, 2.0, places=9)
 
     def test_ag05_c_excludes_8_days_before(self) -> None:
-        self.assertEqual(aggregate_daily([ev(d(11, 18), 3.0)], BASE_DATE, 7).c.eval_count, 0)
+        self.assertEqual(aggregate_daily([ev(d(11, 18), 3.0)], "p1", BASE_DATE, 7).c.eval_count, 0)
 
     def test_ag06_d_includes_7_and_13_days_before_but_not_6(self) -> None:
         records = [ev(d(11, 13), 3.0), ev(d(11, 19), 2.0), ev(d(11, 20), 4.0)]
-        result = aggregate_daily(records, BASE_DATE, 7)
+        result = aggregate_daily(records, "p1", BASE_DATE, 7)
         self.assertEqual(result.d.eval_count, 2)
         self.assertAlmostEqual(result.d.average, 2.5, places=9)
 
     def test_ag07_d_excludes_14_days_before(self) -> None:
-        self.assertEqual(aggregate_daily([ev(d(11, 12), 3.0)], BASE_DATE, 7).d.eval_count, 0)
+        self.assertEqual(aggregate_daily([ev(d(11, 12), 3.0)], "p1", BASE_DATE, 7).d.eval_count, 0)
 
 
 class AggregateDailyDaysAndInputTest(MixedProductsAssertions):
     def test_ag08_days_are_14_oldest_first_including_empty_days(self) -> None:
-        result = aggregate_daily([ev(BASE_DATE, 4.0)], BASE_DATE, 7)
+        result = aggregate_daily([ev(BASE_DATE, 4.0)], "p1", BASE_DATE, 7)
         self.assertEqual(len(result.days), 14)
         self.assertEqual(result.days[0].date, d(11, 13))
         self.assertEqual(result.days[0].eval_count, 0)
@@ -240,7 +240,7 @@ class AggregateDailyDaysAndInputTest(MixedProductsAssertions):
         self.assertEqual(result.days[-1].eval_count, 1)
 
     def test_ag09_evaluations_outside_windows_are_ignored(self) -> None:
-        result = aggregate_daily([ev(d(11, 12), 1.0), ev(d(11, 27), 1.0)], BASE_DATE, 7)
+        result = aggregate_daily([ev(d(11, 12), 1.0), ev(d(11, 27), 1.0)], "p1", BASE_DATE, 7)
         self.assertEqual(
             [result.a.eval_count, result.b.eval_count, result.c.eval_count, result.d.eval_count],
             [0, 0, 0, 0],
@@ -249,7 +249,7 @@ class AggregateDailyDaysAndInputTest(MixedProductsAssertions):
 
     def test_ag10_window_follows_window_days(self) -> None:
         records = [ev(d(11, 21), 4.0), ev(d(11, 23), 4.0), ev(d(11, 24), 4.0)]
-        result = aggregate_daily(records, BASE_DATE, 3)
+        result = aggregate_daily(records, "p1", BASE_DATE, 3)
         self.assertEqual((result.b.start, result.b.end, result.b.eval_count), (d(11, 24), BASE_DATE, 1))
         self.assertEqual((result.c.start, result.c.end, result.c.eval_count), (d(11, 23), d(11, 25), 2))
         self.assertEqual((result.d.start, result.d.end, result.d.eval_count), (d(11, 21), d(11, 23), 2))
@@ -258,7 +258,7 @@ class AggregateDailyDaysAndInputTest(MixedProductsAssertions):
     def test_ag11_mixed_products_are_rejected_in_ascending_order(self) -> None:
         records = [ev(BASE_DATE, 4.0, product_id="p2"), ev(BASE_DATE, 4.0, product_id="p1")]
         with self.assertRaises(CoreInputError) as cm:
-            aggregate_daily(records, BASE_DATE, 7)
+            aggregate_daily(records, "p1", BASE_DATE, 7)
         self.assertMixedProducts(cm)
 
     def test_ag12_feedback_on_evaluation_outside_window_is_not_counted(self) -> None:
@@ -266,10 +266,29 @@ class AggregateDailyDaysAndInputTest(MixedProductsAssertions):
             ev(d(11, 12), 4.0, feedbacks=[fb("f1", BASE_DATE, "thumbs_down")]),
             ev(BASE_DATE, 4.0),
         ]
-        last_day = aggregate_daily(records, BASE_DATE, 7).days[-1]
+        last_day = aggregate_daily(records, "p1", BASE_DATE, 7).days[-1]
         self.assertEqual(last_day.eval_count, 1)
         self.assertEqual(last_day.feedback_count, 0)
         self.assertIsNone(last_day.human_bad_rate)
+
+    def test_ag13_no_evaluations_gives_given_product_and_zero_counts(self) -> None:
+        result = aggregate_daily([], "p1", BASE_DATE, 7)
+        self.assertEqual(result.product_id, "p1")
+        for window in (result.b, result.c, result.d):
+            self.assertEqual(window.eval_count, 0)
+            self.assertIsNone(window.average)
+        self.assertEqual(result.a.eval_count, 0)
+        self.assertIsNone(result.a.daily_score)
+        self.assertEqual(len(result.days), 14)
+        self.assertEqual(sum(stats.eval_count for stats in result.days), 0)
+
+    def test_ag14_other_product_than_given_is_rejected(self) -> None:
+        with self.assertRaises(CoreInputError) as cm:
+            aggregate_daily([ev(BASE_DATE, 4.0, product_id="p2")], "p1", BASE_DATE, 7)
+        self.assertEqual(cm.exception.code, CoreInputErrorCode.PRODUCT_MISMATCH)
+        self.assertEqual(cm.exception.expected, "p1")
+        self.assertEqual(cm.exception.actual, "p2")
+        self.assertEqual(str(cm.exception), "product_id が一致しません（指定: p1, データ: p2）")
 
 
 

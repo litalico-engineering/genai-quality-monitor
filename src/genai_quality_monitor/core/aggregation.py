@@ -63,13 +63,22 @@ def window_stats(days: Sequence[DayStats], start: date, end: date) -> WindowStat
 
 
 def aggregate_daily(
-    records: Sequence[EvaluationWithFeedback], base_date: date, window_days: int
+    records: Sequence[EvaluationWithFeedback], product_id: str, base_date: date, window_days: int
 ) -> DailyAggregate:
     """[A][B][C][D] と、直近 2×window_days 日の日別集計を作る。
 
     窓の外の評価は無視する。その評価に付いた人間評価も数えない（日付が窓の中でも）。
+    評価が0件でも product_id は引数の値になる。データが引数と違うプロダクトなら
+    CoreInputError(PRODUCT_MISMATCH)。混在（MIXED_PRODUCTS）を先に確かめる（D-66）。
     """
     products = _ensure_single_product(records)
+    if products and products[0] != product_id:
+        raise CoreInputError(
+            CoreInputErrorCode.PRODUCT_MISMATCH,
+            expected=product_id,
+            actual=products[0],
+            message=f"product_id が一致しません（指定: {product_id}, データ: {products[0]}）",
+        )
     first_day = base_date - timedelta(days=2 * window_days - 1)
     in_window = [r for r in records if first_day <= r.evaluation.target_date_jst <= base_date]
     days = tuple(daily_stats(in_window, first_day + timedelta(days=i)) for i in range(2 * window_days))
@@ -78,8 +87,7 @@ def aggregate_daily(
         return base_date - timedelta(days=n)
 
     return DailyAggregate(
-        # 評価が0件なら product_id は分からない。main はデータから見つけたプロダクトごとに呼ぶ。
-        product_id=products[0] if products else "",
+        product_id=product_id,
         base_date=base_date,
         a=days[-1],
         b=window_stats(days, back(window_days - 1), base_date),
