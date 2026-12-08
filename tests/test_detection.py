@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import unittest
 from datetime import timedelta
+from decimal import Decimal
 
 from genai_quality_monitor.core.aggregation import aggregate_daily
 from genai_quality_monitor.core.detection import (
@@ -228,6 +229,40 @@ class DetectTest(CriterionAssertions):
         result = detect(agg(product_id="p2", base_date=other_day), CFG)
         self.assertEqual((result.product_id, result.base_date), ("p2", other_day))
         self.assertEqual(result.alerts, ())
+
+
+# --- 判定で比べた値（D-72）----------------------------------------------------
+# レポートはこの値をそのまま出すので、丸めた Decimal で持つことを確かめる。
+
+
+class ComparedValueTest(unittest.TestCase):
+    def assertCompared(self, result: CriterionResult, value: str | None, threshold: str) -> None:
+        if value is None:
+            self.assertIsNone(result.compared_value)
+        else:
+            self.assertIsInstance(result.compared_value, Decimal)
+            self.assertEqual(str(result.compared_value), value)
+        self.assertIsInstance(result.compared_threshold, Decimal)
+        self.assertEqual(str(result.compared_threshold), threshold)
+
+    def test_dt46_below_floor_carries_rounded_decimal_average(self) -> None:
+        result = check_below_floor(agg(b=(27, 86.26499999999999)), CFG)
+        self.assertEqual(result.status, FIRED)
+        self.assertCompared(result, "3.19", "3.20")
+
+    def test_dt47_gradual_decline_carries_rounded_decimal_diff(self) -> None:
+        result = check_gradual_decline(agg(b=(200, 641.0), d_=(10, 35.0)), CFG)
+        self.assertCompared(result, "-0.30", "-0.30")
+        self.assertAlmostEqual(result.value, -0.295, places=9)
+
+    def test_dt48_hard_gate_spike_compares_percentages(self) -> None:
+        result = check_hard_gate_spike(agg(a=(29, 0.0, 1)), CFG)
+        self.assertCompared(result, "3.45", "3.00")
+
+    def test_dt49_skipped_has_no_compared_value_but_has_threshold(self) -> None:
+        result = check_hard_gate_spike(agg(a=(0, 0.0, 0)), CFG)
+        self.assertEqual(result.status, SKIPPED)
+        self.assertCompared(result, None, "3.00")
 
 
 # --- 5-9b. 既定以外の閾値 ------------------------------------------------------

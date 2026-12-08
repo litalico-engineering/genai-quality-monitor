@@ -402,13 +402,19 @@ class CriterionStatus(StrEnum):
 
 @dataclass(frozen=True)
 class CriterionResult:
-    """基準1つ分。value は丸める前の値（スキップなら None）。"""
+    """基準1つ分。value・threshold は丸める前の値（スキップなら value は None）。
+
+    compared_value・compared_threshold は判定で実際に比べた値（小数第2位に丸めた Decimal。
+    ④は百分率）。レポートはこの2つを出す（D-72）。スキップなら compared_value は None。
+    """
 
     kind: AlertKind
     status: CriterionStatus
     value: float | None
     threshold: float
+    compared_threshold: Decimal
     detail: str = ""
+    compared_value: Decimal | None = None
 
 
 @dataclass(frozen=True)

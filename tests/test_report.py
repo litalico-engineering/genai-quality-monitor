@@ -13,6 +13,7 @@ from __future__ import annotations
 import unittest
 from dataclasses import replace
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any, Mapping
 
 from genai_quality_monitor.core.errors import CoreInputError, CoreInputErrorCode
@@ -53,7 +54,7 @@ def criteria(
     kinds = (AlertKind.BELOW_FLOOR, AlertKind.GRADUAL_DECLINE, AlertKind.SUDDEN_DROP, AlertKind.HARD_GATE_SPIKE)
     thresholds = (3.2, -0.3, -0.3, 0.03)
     return tuple(
-        CriterionResult(kind=k, status=s, value=v, threshold=t)
+        CriterionResult(kind=k, status=s, value=v, threshold=t, compared_threshold=Decimal(str(t)))
         for k, s, v, t in zip(kinds, statuses, values, thresholds, strict=True)
     )
 
