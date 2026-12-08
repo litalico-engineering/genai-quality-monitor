@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-4 Config の検証](../design/03-core-functions.md#3-4-config-の検証coreconfig_validationpy)、[3-5 変換ステップ](../design/03-core-functions.md#3-5-変換ステップcoreconversionpy)、[3-6 `score_one`](../design/03-core-functions.md#3-6-総合品質スコア化corescoringpy)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md)、[設計検討メモ D-10・D-14・D-20・D-22・D-23・D-24・D-47](../design/design-notes.md)
 **関連**: [単体テスト要件: 総合品質スコア化（正常系・ハードゲート）](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)、[要件定義 前準備④ 設定ファイル](../requirements/mock_prep_requirements.md)
 
-この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全137件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
+この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全139件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
 
 ---
 
@@ -154,6 +154,8 @@ flowchart TD
 | VS-47 | 正常系 | — | データに出てこない（打ち間違えた）プロダクト名の上書きもエラーにしない。コアはプロダクトの一覧を知らず、警告は main の仕事（D-38 K13） | `products.product_a` のキーを `Product_A` に変える | `ScoringConfig`（`product_overrides` のキー = `Product_A`）。`ConfigError` にならない |
 | VS-48 | 異常系 | — | マッピングの値に `.nan` は受け付けない。YAML では float になるが、比較がすべて偽になり範囲の確かめをすり抜けうるので「数でない」として弾く（D-47） | `warning: .nan` | `ConfigError`、problems = [(`normalization.warning`, `数を指定してください（値: nan）`)] |
 | VS-49 | 異常系 | — | 重みに `.inf` は受け付けない。重みには上限が無いので、範囲ではなく「数でない」として弾く（D-47） | `defaults.weights.QC-01: .inf` | `ConfigError`、problems = [(`defaults.weights.QC-01`, `数を指定してください（値: inf）`)] |
+| VS-50 | 異常系 | — | `defaults` が空の対応表でも、`eligible`・`weights` が無いことをそれぞれ弾く。`defaults` 自体が無い（VS-37 の親）ときと違い、対応表としては読めているので中を確かめる | `defaults: {}`、`products` を消す（QC の一覧が決まらず、上書きの QC がすべて「無い QC」になるため） | `ConfigError`、problems = [(`defaults.eligible`, `必須の項目がありません`), (`defaults.weights`, `必須の項目がありません`)] |
+| VS-51 | 異常系 | — | 出力形式に文字列でない値（リスト）を書いても、途中で落ちずに形式の誤りとして弾く（誤りは全部 `ConfigError` に集める: P5）。マッピングのキーは確かめない（D-25 U1） | `judge_output_format: [ternary]` | `ConfigError`、problems = [(`judge_output_format`, `ternary か five_level を指定してください（値: ['ternary']）`)] |
 
 ### 5-2. `validate_detection_config`
 
