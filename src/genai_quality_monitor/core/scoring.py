@@ -52,7 +52,6 @@ def compute_total_score(
     """即0点の判定と減点合算をまとめ、調整後スコアとフラットスコアを出す。
 
     フラットスコアは、同じ penalty_score を重みを全部 1.0 にして呼んだもの（式を1か所にする）。
-    penalty_score はモジュールの名前で引く（テストで呼び出しを確かめるため: CL）。
     """
     if is_hard_gate(scores, eligible):
         return ScoreResult(

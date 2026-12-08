@@ -1,16 +1,14 @@
 """減点合算計算・フラットスコアの単体テスト。
 
 ケースは docs/test/unit_test_penalty_flat.md の 5-1〜5-6（PN・FL・CL・DC）。
-CL は本物の penalty_score を mock.patch(wraps=...) で包み、呼び出しを確かめる
-（compute_total_score は penalty_score を scoring モジュールの名前で呼ぶ約束）。
+CL は compute_total_score の止める前の値が penalty_score を直接呼んだ値と一致するかで、
+調整後とフラットが同じ式から出ていることを確かめる（呼び出しの回数や引数は見ない）。
 """
 
 from __future__ import annotations
 
 import unittest
-from unittest import mock
 
-from genai_quality_monitor.core import scoring
 from genai_quality_monitor.core.rounding import round_for_compare
 from genai_quality_monitor.core.scoring import compute_total_score, penalty_score
 
@@ -156,43 +154,41 @@ class FlatScoreTest(unittest.TestCase):
         self.assertFour(result, 0.795, 0.0, 0.795, -0.205)
 
 
-class PenaltyScoreCallTest(unittest.TestCase):
-    def _call(self, s: dict, e: dict, w: dict) -> tuple[object, mock.MagicMock]:
-        with mock.patch.object(scoring, "penalty_score", wraps=scoring.penalty_score) as spy:
-            result = compute_total_score(s, e, w)
-        return result, spy
+# --- 5-5. 調整後とフラットが同じ式から出ること -------------------------------
 
-    def test_cl01_called_exactly_twice_without_hard_gate(self) -> None:
-        _, spy = self._call(scores({"QC-01": 3.0}), eligible(), weights({"QC-01": 2.0}))
-        self.assertEqual(spy.call_count, 2)
 
-    def test_cl02_one_call_gets_config_weights(self) -> None:
-        w = weights({"QC-01": 2.0, "QC-02": 0.5})
-        s, e = scores({"QC-01": 3.0}), eligible()
-        _, spy = self._call(s, e, w)
-        spy.assert_has_calls([mock.call(s, e, w)], any_order=True)
+class SameFormulaTest(unittest.TestCase):
+    """compute_total_score の止める前の値が、penalty_score を直接呼んだ値と一致する。
 
-    def test_cl03_other_call_gets_all_ones(self) -> None:
-        s, e = scores({"QC-01": 3.0}), eligible()
-        _, spy = self._call(s, e, weights({"QC-01": 2.0, "QC-02": 0.5}))
-        spy.assert_has_calls([mock.call(s, e, weights())], any_order=True)
+    調整後は Config の重み、フラットは全部 1.0 で呼んだ値。式が2か所に分かれて片方だけ直されると、
+    ここで食い違いが見つかる。値の正しさそのものは PN・FL が手で書いた期待値で確かめる。
+    """
 
-    def test_cl04_both_calls_get_same_scores_and_eligibility(self) -> None:
-        s, e = scores({"QC-01": 3.0, "QC-02": 2.0}), eligible(("QC-02",))
-        _, spy = self._call(s, e, weights())
-        self.assertEqual(spy.call_count, 2)
-        for call in spy.call_args_list:
-            args = call.args + tuple(call.kwargs.values())
-            self.assertEqual(args[0], s)
-            self.assertEqual(args[1], e)
+    def assertSameFormula(self, s: dict, e: dict, w: dict) -> None:
+        result = compute_total_score(s, e, w)
+        adjusted = penalty_score(s, e, w)
+        flat = penalty_score(s, e, {qc: 1.0 for qc in w})
+        self.assertIs(result.hard_gate_triggered, False)
+        self.assertEqual(result.adjusted_score_unclamped, adjusted)
+        self.assertEqual(result.flat_score_unclamped, flat)
+        self.assertEqual(result.adjusted_score, max(0.0, adjusted))
+        self.assertEqual(result.flat_score, max(0.0, flat))
 
-    def test_cl05_flat_unclamped_is_return_value_of_all_ones_call(self) -> None:
-        result, _ = self._call(scores({"QC-01": 2.0}), eligible(), weights({"QC-01": 0.5}))
-        self.assertAlmostEqual(result.flat_score_unclamped, 2.0, places=9)
+    def test_cl01_all_weights_one(self) -> None:
+        self.assertSameFormula(scores({"QC-02": 2.3}), eligible(), weights())
 
-    def test_cl06_not_called_on_hard_gate(self) -> None:
-        _, spy = self._call(scores({"QC-01": 0.0}), eligible(), weights())
-        self.assertEqual(spy.call_count, 0)
+    def test_cl02_config_weights_differ_from_one(self) -> None:
+        self.assertSameFormula(
+            scores({"QC-02": 2.3, "QC-03": 3.1}), eligible(), weights({"QC-02": 3.0, "QC-03": 0.5})
+        )
+
+    def test_cl03_ineligible_qc_is_present(self) -> None:
+        self.assertSameFormula(
+            scores({"QC-01": 1.0, "QC-05": 0.0}), eligible(("QC-05",)), weights({"QC-01": 0.5})
+        )
+
+    def test_cl04_below_lower_bound(self) -> None:
+        self.assertSameFormula(scores({"QC-01": 1.0, "QC-02": 1.0}), eligible(), weights({"QC-01": 2.0}))
 
 
 # --- 5-6. 10進で正確に計算する（D-62）-----------------------------------------
