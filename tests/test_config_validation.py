@@ -522,6 +522,21 @@ class ValidateScoringConfigShapeTest(ConfigErrorAssertions):
             [("（ファイル全体）", "キーと値の組で指定してください（値: None）")],
         )
 
+    def test_vs61_validated_mappings_cannot_be_rewritten(self) -> None:
+        """D-56: 検証を通った Config の対応表は書き換えられない。"""
+        config = validate_scoring_config(yaml_s())
+        override = config.product_overrides["product_a"]
+        targets: list[tuple[str, Any, Any]] = [
+            ("normalization", config.normalization, "OK"),
+            ("default_eligible", config.default_eligible, "QC-01"),
+            ("default_weights", config.default_weights, "QC-01"),
+            ("product_overrides", config.product_overrides, "product_a"),
+            ("product_overrides.product_a.weights", override.weights, "QC-03"),
+        ]
+        for name, mapping, key in targets:
+            with self.subTest(name), self.assertRaises(TypeError):
+                mapping[key] = 0.0
+
 
 # --- 5-2. validate_detection_config -------------------------------------------
 

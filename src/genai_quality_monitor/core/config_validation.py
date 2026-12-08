@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from decimal import Decimal
+from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
 from .errors import ConfigError, ConfigProblem
@@ -298,7 +299,9 @@ def validate_scoring_config(raw: Mapping[str, Any]) -> ScoringConfig:
             problems, _optional_mapping(problems, override_raw, "weights", f"{path}.weights"), f"{path}.weights"
         )
         weights = _weights(problems, weights_raw, f"{path}.weights", qc_ids)
-        product_overrides[product_id] = QcOverride(eligible=eligible, weights=weights)
+        product_overrides[product_id] = QcOverride(
+            eligible=MappingProxyType(eligible), weights=MappingProxyType(weights)
+        )
         # 上書きの無いプロダクトは既定値と同じなので、既定値の確かめで足りる。
         if eligible_raw and len(default_eligible) == len(qc_ids) and len(eligible) == len(known_eligible):
             merged = default_eligible | eligible
@@ -307,14 +310,15 @@ def validate_scoring_config(raw: Mapping[str, Any]) -> ScoringConfig:
 
     problems.raise_if_any()
     assert fmt is not None  # 不明なら problems に入っている
+    # 検証を通った値があとから変わらないよう、対応表は読むだけの形で返す（D-56）。
     return ScoringConfig(
         config_version=config_version,
         judge_output_format=fmt,
-        normalization=normalization,
+        normalization=MappingProxyType(normalization),
         qc_ids=qc_ids,
-        default_eligible=default_eligible,
-        default_weights=default_weights,
-        product_overrides=product_overrides,
+        default_eligible=MappingProxyType(default_eligible),
+        default_weights=MappingProxyType(default_weights),
+        product_overrides=MappingProxyType(product_overrides),
     )
 
 
