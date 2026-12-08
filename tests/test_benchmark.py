@@ -1,7 +1,7 @@
 """compare_with_baseline・is_degraded・summarize_runs の単体テスト。
 
 ケースは docs/test/unit_test_benchmark_report.md の 5-2（CB）・5-3（DG）・5-4（SR）。
-回帰結果 R(...) は tests/core_fixtures.py の run_result()（diff は RUN_DIFFS の値で、diff_for_compare を通さない）。
+回帰結果 R(...) は tests/core_fixtures.py の run_result()（diff・flat_diff は diff_for_compare で取る）。
 """
 
 from __future__ import annotations
@@ -336,7 +336,7 @@ class SummarizeRunsValuesTest(unittest.TestCase):
         self.assertEqual(summarize_runs(results, THRESHOLD)[0].base_config_versions, ("v0", "v1"))
 
     def test_sr23_mean_flat_diff_is_average_of_flat_diffs(self) -> None:
-        results = [run_result(3.5, 3.3, flat_diff=-0.2), run_result(3.5, 3.5, flat_diff=0.0)]
+        results = [run_result(3.5, 3.3, flat=(3.5, 3.3)), run_result(3.5, 3.5, flat=(3.5, 3.5))]
         summary = summarize_runs(results, THRESHOLD)[0]
         self.assertEqual(summary.mean_flat_diff, Decimal("-0.1"))
         self.assertEqual(summary.mean_diff, Decimal("-0.1"))
@@ -354,7 +354,7 @@ class SummarizeRunsValuesTest(unittest.TestCase):
         self.assertIs(summarize_runs(results, THRESHOLD)[0].run_degraded, False)
 
     def test_sr24_flat_diff_is_not_used_for_judgement(self) -> None:
-        results = [run_result(3.5, 3.5, flat_diff=-0.5) for _ in range(2)]
+        results = [run_result(3.5, 3.5, flat=(3.5, 3.0)) for _ in range(2)]
         summary = summarize_runs(results, THRESHOLD)[0]
         self.assertEqual(summary.mean_flat_diff, Decimal("-0.5"))
         self.assertEqual(summary.mean_diff, Decimal("0"))

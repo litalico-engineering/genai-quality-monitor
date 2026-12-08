@@ -5,7 +5,7 @@
 含まれるか」で確かめる。固定の文言（benchmark_runs の2つの列見出し: D-50、注記、「版の境目」、
 判定の「発火 / 発火しない / スキップ」）だけは文言で確かめる。
 回帰結果を使わないケースは benchmark_results=() で組み立てる（0件でも表が残ることは RE-12 で確かめる）。
-回帰結果の diff は run_result() が値で入れる（diff_for_compare を通さない）。
+回帰結果の diff・flat_diff は run_result() が diff_for_compare で取る。
 """
 
 from __future__ import annotations
@@ -317,7 +317,7 @@ class BenchmarkRunsTableTest(unittest.TestCase):
         self.assertEqual(table(report, "benchmark_runs").rows, ())
 
     def test_re23_row_has_summary_values(self) -> None:
-        results = [run_result(3.5, 3.3, flat_diff=0.0), run_result(3.5, 3.3, flat_diff=0.0)]
+        results = [run_result(3.5, 3.3, flat=(3.5, 3.5)), run_result(3.5, 3.3, flat=(3.5, 3.5))]
         row = self._rows(results)[0]
         cells = values(row)
         self.assertTrue(has_datetime(row, EXEC_0000))
@@ -338,7 +338,7 @@ class BenchmarkRunsTableTest(unittest.TestCase):
         self.assertTrue(has_identical(row, True))
 
     def test_re28_fixed_headers_hold_adjusted_and_flat_means(self) -> None:
-        results = [run_result(3.5, 3.3, flat_diff=0.0), run_result(3.5, 3.3, flat_diff=0.0)]
+        results = [run_result(3.5, 3.3, flat=(3.5, 3.5)), run_result(3.5, 3.3, flat=(3.5, 3.5))]
         report = build_daily_report(report_input(benchmark_results=tuple(results)))
         bench = table(report, "benchmark_runs")
         columns = list(bench.columns)
