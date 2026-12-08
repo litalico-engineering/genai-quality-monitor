@@ -255,6 +255,17 @@ class AggregateDailyDaysAndInputTest(MixedProductsAssertions):
         self.assertEqual((result.d.start, result.d.end, result.d.eval_count), (d(11, 21), d(11, 23), 2))
         self.assertEqual(len(result.days), 6)
 
+    def test_ag15_window_of_one_day_makes_b_equal_a_and_d_equal_c(self) -> None:
+        result = aggregate_daily([ev(d(11, 25), 3.0), ev(BASE_DATE, 4.0)], "p1", BASE_DATE, 1)
+        self.assertEqual(result.a.eval_count, 1)
+        bw = result.b
+        self.assertEqual((bw.start, bw.end, bw.eval_count, bw.average), (BASE_DATE, BASE_DATE, 1, 4.0))
+        cw = result.c
+        self.assertEqual((cw.start, cw.end, cw.eval_count, cw.average), (d(11, 25), d(11, 25), 1, 3.0))
+        dw = result.d
+        self.assertEqual((dw.start, dw.end, dw.eval_count, dw.average), (d(11, 25), d(11, 25), 1, 3.0))
+        self.assertEqual([stats.date for stats in result.days], [d(11, 25), BASE_DATE])
+
     def test_ag11_mixed_products_are_rejected_in_ascending_order(self) -> None:
         records = [ev(BASE_DATE, 4.0, product_id="p2"), ev(BASE_DATE, 4.0, product_id="p1")]
         with self.assertRaises(CoreInputError) as cm:

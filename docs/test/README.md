@@ -11,9 +11,9 @@
 | [unit_test_conversion_config.md](unit_test_conversion_config.md) | Config の検証（3-4）、変換ステップ（3-5）、`score_one` のエラー（3-6）、評価軸の追加、共通の前提とのつながり | 158 | 41 | 40 | 77 | — |
 | [unit_test_scoring.md](unit_test_scoring.md) | 総合品質スコア化の正常系・ハードゲート（3-6） | 42 | 16 | 17 | — | 9 |
 | [unit_test_penalty_flat.md](unit_test_penalty_flat.md) | 減点合算・フラットスコア（3-6） | 31 | 23 | 7 | — | 1 |
-| [unit_test_aggregation_detection.md](unit_test_aggregation_detection.md) | 日次集計（3-7）、劣化検知（3-8） | 68 | 21 | 43 | 4 | — |
+| [unit_test_aggregation_detection.md](unit_test_aggregation_detection.md) | 日次集計（3-7）、劣化検知（3-8） | 69 | 21 | 44 | 4 | — |
 | [unit_test_benchmark_report.md](unit_test_benchmark_report.md) | ベンチマーク検証（3-9）、キャリブレーション（3-10）、レポート生成（3-11）、その他（3-12） | 139 | 87 | 32 | 20 | — |
-| **合計** | | **438** | 188 | 139 | 101 | 10 |
+| **合計** | | **439** | 188 | 140 | 101 | 10 |
 
 「ハードゲート」は即0点になるかどうかを見るケースで、即0点にならない側（「ハードゲート（非該当）」）も含む。
 
