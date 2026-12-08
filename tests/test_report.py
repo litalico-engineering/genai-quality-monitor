@@ -57,9 +57,9 @@ TREND_VERSIONS, TREND_BOUNDARY, TREND_ALERTS = -3, -2, -1
 TD_DATE, TD_TRACE, TD_SCORE, TD_UNCLAMPED, TD_HARD_GATE = range(5)
 TD_SHARED = -1
 (
-    RUN_AT, RUN_ID, RUN_KIND, RUN_VERSIONS, RUN_COUNT, RUN_MEAN, RUN_FLAT_MEAN, RUN_DEGRADED_COUNT,
+    RUN_AT, RUN_ID, RUN_KIND, RUN_VERSIONS, RUN_JUDGE, RUN_COUNT, RUN_MEAN, RUN_FLAT_MEAN, RUN_DEGRADED_COUNT,
     RUN_DEGRADED, RUN_NOTE,
-) = range(10)
+) = range(11)
 
 
 def alert(kind: AlertKind, day: date, value: float = 3.1, threshold: float = 3.2) -> Alert:
@@ -380,6 +380,12 @@ class BenchmarkRunsTableTest(unittest.TestCase):
     def test_re11_config_change_row_has_empty_note(self) -> None:
         self.assertEqual(cell(self._rows(two_runs())[1], RUN_NOTE), "")
 
+    def test_re32_judge_change_row_has_judge_version(self) -> None:
+        self.assertEqual(cell(self._rows(two_runs())[0], RUN_JUDGE), "judge-x / p2")
+
+    def test_re33_config_change_row_has_empty_judge_version(self) -> None:
+        self.assertEqual(cell(self._rows(two_runs())[1], RUN_JUDGE), "")
+
     def test_re12_table_remains_without_results(self) -> None:
         report = build_daily_report(report_input(benchmark_results=()))
         self.assertEqual(len(report.tables), 4)
@@ -391,6 +397,7 @@ class BenchmarkRunsTableTest(unittest.TestCase):
         self.assertEqual(cell(row, RUN_ID), "run-1")
         self.assertEqual(cell(row, RUN_KIND), "config_change")
         self.assertEqual(cell(row, RUN_VERSIONS), "v1 → v2")
+        self.assertEqual(cell(row, RUN_JUDGE), "")
         self.assertEqual(cell(row, RUN_COUNT), 2)
         assertDecimal(self, cell(row, RUN_MEAN), "-0.20")
         assertDecimal(self, cell(row, RUN_FLAT_MEAN), "0.00")

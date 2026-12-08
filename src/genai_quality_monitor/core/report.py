@@ -167,7 +167,7 @@ def _thumbs_down_table(td_rows: Sequence[ThumbsDownRow]) -> ReportTable:
 
 def _benchmark_runs_table(summaries: Sequence[BenchmarkSummary]) -> ReportTable:
     columns = (
-        "実行日時", "run_id", "種類", "版", "件数",
+        "実行日時", "run_id", "種類", "版", "Judge の版", "件数",
         DECIDING_HEADER, REFERENCE_HEADER,
         "デグレ件数", "デグレか", "注記",
     )
@@ -177,6 +177,7 @@ def _benchmark_runs_table(summaries: Sequence[BenchmarkSummary]) -> ReportTable:
             "run_id": s.run_id,
             "種類": s.kind.value,
             "版": f"{_SEPARATOR.join(s.base_config_versions)} → {s.new_config_version}",
+            "Judge の版": _judge_version(s),
             "件数": s.count,
             DECIDING_HEADER: round_decimal_for_compare(s.mean_diff),  # run_degraded と同じ丸め
             REFERENCE_HEADER: round_decimal_for_compare(s.mean_flat_diff),
@@ -187,6 +188,13 @@ def _benchmark_runs_table(summaries: Sequence[BenchmarkSummary]) -> ReportTable:
         for s in summaries
     )
     return ReportTable(name="benchmark_runs", title="回帰の実行（直近90日）", columns=columns, rows=rows)
+
+
+def _judge_version(s: BenchmarkSummary) -> str:
+    """judge_change の行だけ「モデル / プロンプト版」。config_change は空（D-73）。"""
+    if s.kind is not BenchmarkKind.JUDGE_CHANGE:
+        return ""
+    return f"{s.new_judge_model_id} / {s.new_judge_prompt_version}"
 
 
 def _average(total: float, count: int) -> Decimal | None:
