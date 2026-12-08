@@ -1,7 +1,7 @@
 # 単体テスト要件: ベンチマーク検証・キャリブレーション・レポート生成・その他
 
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
-**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69・D-70・D-71・D-72・D-73・D-74・D-75・D-76・D-77・D-81・D-82](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
+**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69・D-70・D-71・D-72・D-73・D-74・D-75・D-76・D-77・D-81・D-82・D-83](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
 この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全169件）。
 
@@ -60,7 +60,7 @@ flowchart TB
 
 | 対象 | 基準日 |
 |---|---|
-| `evaluations` / `feedbacks` / `alerts`（`alert_runs` も `alerts` の日付で消す: D-44） | `today − 366 × retention_years`（1）日。基準日から数えて366日分が残る（2/29 をまたいでも1年分を残す: D-81） |
+| `evaluations` / `feedbacks` / `alerts`（`alerts`・`alert_runs` は発火した日 `target_date_jst` で数え、`alert_runs` も `alerts` の日付で消す: D-44・D-83） | `today − 366 × retention_years`（1）日。基準日から数えて366日分が残る（2/29 をまたいでも1年分を残す: D-81） |
 | `benchmark_pool` | `today − pool_retention_days`（90日。日数で数える） |
 
 * テストセットの90日は、`BenchmarkPoolEntry.target_date_jst`（評価の基準日）で数える（DoD-6-a-2・D-46。下の「決めたこと（D-46）」）。`BenchmarkRepository.purge_before(benchmark_pool)` は `target_date_jst < benchmark_pool` の件を消す。today = 2026-11-27 なら、基準日 2026-08-28 の件は消え、2026-08-29 の件は残る。
@@ -111,6 +111,7 @@ flowchart TB
     | RW-07 | 表の名前は全体で確かめる（D-79） | 表の名前 `x\n` | `ValueError`。出力先にファイルが1つも無い |
     | RW-08 | `Decimal` を小数第2位まで、Markdown と CSV で同じに書く（D-53・D-72・D-80） | `Decimal("3.5")`・`Decimal("3.50")`・`Decimal("-0.30")`・`Decimal("0.00")`・`Decimal("-0.001")` | Markdown・CSV とも `3.50`・`3.50`・`-0.30`・`0.00`・`0.00` |
     | RW-09 | `int`・`float`・真偽・日時・日付・`None` の書式（D-80） | `12`・`3.1`（アラートの値）・`True`・`False`・`datetime(2026, 11, 23, 1, 0, tzinfo=UTC)`・`date(2026, 11, 23)`・`None` | `12`・`3.10`・`true`・`false`・`2026-11-23T01:00:00+00:00`・`2026-11-23`・空 |
+* アラート（`alerts`・`alert_runs`）を `PurgeCutoffs.alerts` の日付と、発火した日（`target_date_jst`）で消すこと（F9・D-83）→ `AlertRepository` のテスト（ポートは F9 で作る）。コアの `alerts` の日付は PC-01・PC-08 で確かめる
 * 台帳（`IngestLedger`）を `PurgeCutoffs.evaluations` の日付と、台帳に記録した基準日で消すこと（F10・D-52）→ リポジトリ（アダプタ）のテスト。main が `evaluations` の日付を渡すことは結合のテスト。コアの `purge_cutoffs` は変わらず、`evaluations` の日付は PC-01・PC-03 で確かめる
 
 ---
