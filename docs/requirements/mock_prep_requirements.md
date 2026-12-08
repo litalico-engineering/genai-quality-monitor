@@ -300,7 +300,7 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 日次レポートに載せる回帰結果の期間 | 90日 |
 | 移動平均の窓幅 | 7日 |
 | ベンチマーク用DBの保持期間 | 90日 |
-| 評価・フィードバックの保持期間 | 1年（カレンダーで1年前の同じ日付。閏年を考える） |
+| 評価・フィードバックの保持期間 | 1年（基準日から数えて366日分を残す。2/29 をまたいでも1年分が必ず残る: D-81） |
 | 基準タイムゾーン | `Asia/Tokyo` |
 
 * キーは `floor`（①）/ `gradual_threshold`（②）/ `sudden_threshold`（③）/ `hard_gate_rate_threshold`（④）/ `degrade_threshold` / `benchmark_report_days` / `window_days` / `pool_retention_days` / `retention_years` / `timezone`（上の表の順）。

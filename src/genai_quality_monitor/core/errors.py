@@ -48,6 +48,7 @@ class CoreInputErrorCode(StrEnum):
     MIXED_RUN = "mixed_run"
     BASE_DATE_MISMATCH = "base_date_mismatch"
     OUT_OF_WINDOW = "out_of_window"
+    NOT_A_DATE = "not_a_date"
 
 
 class CoreInputError(ValueError):

@@ -323,7 +323,7 @@ flowchart LR
     now["🟣 cli: 今日の日付"] --> m["🟢 main purge"]
     m --> f["🟠 削除の基準日を計算"]
     f -.->|基準日| m
-    m -->|1年前| e{{"EvaluationRepository"}} & fb{{"FeedbackRepository"}} & a{{"AlertRepository"}} & l{{"IngestLedger"}}
+    m -->|366日前| e{{"EvaluationRepository"}} & fb{{"FeedbackRepository"}} & a{{"AlertRepository"}} & l{{"IngestLedger"}}
     m -->|90日前| b{{"BenchmarkRepository"}}
     classDef po fill:#dbeafe,stroke:#2563eb,color:#1f2937
     classDef co fill:#ffedd5,stroke:#ea580c,color:#1f2937

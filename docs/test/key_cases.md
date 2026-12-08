@@ -58,15 +58,15 @@ flowchart LR
 |---|---|---|
 | 正常系 | 仕様の中心の一文（式・並び・まとめ方）を確かめるもの | N-03 減点の合算、WS-01 平均は「合計 ÷ 件数」 |
 | 境界値 | 閾値の **含む側と含まない側をペアで**。丸めが効く値（.xx5）があればそれも | DT-01／DT-02／DT-03、DG-01／DG-02 |
-| 異常系 | 設計で誤りを決めている関数（12関数）は、値で返すエラー（`ScoringError`）か例外（`ConfigError`・`CoreInputError` など）の代表 | NM-09、SE-10、DS-12 |
+| 異常系 | 設計で誤りを決めている関数（13関数）は、値で返すエラー（`ScoringError`）か例外（`ConfigError`・`CoreInputError` など）の代表 | NM-09、SE-10、DS-12 |
 
 即0点（ハードゲート）は、即0点になる側とならない側（算出対象外・0.1）を両方入れた。
 
-**異常系のケースが無い関数（17関数）** は、その関数の節に「異常系のケースは無い」として、関数の中で確かめないと決めた誤りと、その前提を **どこが保証しているか（そのケース）** を書いた（[D-48](../design/design-notes.md)。[README 4章](README.md#4-関数とテスト要件の対応)）。前提を保証する場所は次の2つにまとまる。
+**異常系のケースが無い関数（16関数）** は、その関数の節に「異常系のケースは無い」として、関数の中で確かめないと決めた誤りと、その前提を **どこが保証しているか（そのケース）** を書いた（[D-48](../design/design-notes.md)。[README 4章](README.md#4-関数とテスト要件の対応)）。前提を保証する場所は次の2つにまとまる。
 
 | 保証する場所 | 何を保証するか | 頼っている関数 |
 |---|---|---|
-| Config の検証（起動時に1回） | 重み・算出対象フラグが全 QC にある。マッピングの値・重み・閾値が有限の数で範囲内（`nan`・`inf` も弾く: VS-48・VS-49・VD-31） | `resolve_product_config`、`decide_*`、スコア化の3関数、検知、`is_degraded`、丸め・差、`purge_cutoffs` |
+| Config の検証（起動時に1回） | 重み・算出対象フラグが全 QC にある。マッピングの値・重み・閾値が有限の数で範囲内（`nan`・`inf` も弾く: VS-48・VS-49・VD-31） | `resolve_product_config`、`decide_*`、スコア化の3関数、検知、`is_degraded`、丸め・差、`purge_cutoffs`（日数・年数） |
 | コアの木の根（3-13-7） | `score_one` が算出対象の有無とスコアの欠けを先に返す。`aggregate_daily` が正しい窓だけを作る | `is_hard_gate`・`penalty_score`・`compute_total_score`、`window_stats` |
 
 | 区分 | 件数 |
@@ -470,13 +470,13 @@ flowchart LR
 
 出典: [unit_test_benchmark_report.md](unit_test_benchmark_report.md)
 
-**異常系のケースは無い**: 誤りにしない。`today` は cli が決める日付、日数・年数は検証済み（VD-18・VD-19）。
+**異常系**: `today` が `date` でなければ（時刻付きの `datetime` も）`CoreInputError(NOT_A_DATE)`（PC-12。D-48 の例外: D-84）。日数・年数は検証済みなので誤りにしない（VD-18・VD-19）。
 
 | ケースID | 区分 | 検証目的 | 前提 | 入力 | 期待値 |
 |---|---|---|---|---|---|
-| PC-01 | 正常系 | 評価・人間評価・アラートは1年前の同じ日付 | `det` 既定値（`retention_years` 1、`pool_retention_days` 90） | today = 2026-11-27 | `evaluations` / `feedbacks` / `alerts` = 2025-11-27 |
-| PC-03 | 境界値 | 閏日（2/29）の1年前は 2/28 | `det` 既定値（`retention_years` 1、`pool_retention_days` 90） | today = 2028-02-29 | `evaluations` = 2027-02-28 |
-| PC-07 | 境界値 | テストセットの削除の基準日は、前日（基準日）から回帰の件を選ぶときの起点（基準日 − `pool_retention_days` + 1 日）と同じ日になる。消える件を回帰に使わず、使える件を消さないため（DoD-6-a-2・D-46） | `det` 既定値（`retention_years` 1、`pool_retention_days` 90） | today = 2026-11-27（基準日 2026-11-26）、`pool_retention_days` = 90 | `benchmark_pool` = 2026-08-29（= 2026-11-26 − 89日。3章 3-13-5 の `sample_pool(since=…)` と同じ日） |
+| PC-01 | 正常系 | 評価・人間評価・アラートは366日前（D-81） | `det` 既定値（`retention_years` 1、`pool_retention_days` 90） | today = 2026-11-27 | `evaluations` / `feedbacks` / `alerts` = 2025-11-26 |
+| PC-03 | 境界値 | 2/29 をまたぐと、残るのはちょうど1年（2/29 を含む366日） | `det` 既定値（`retention_years` 1、`pool_retention_days` 90） | today = 2028-03-01（基準日 2028-02-29） | `evaluations` = 2027-03-01 |
+| PC-07 | 境界値 | テストセットの削除の基準日は、前日（基準日）から回帰の件を選ぶときの起点 `pool_since(基準日)` と同じ日になる。消える件を回帰に使わず、使える件を消さないため（DoD-6-a-2・D-46・D-82） | `det` 既定値（`retention_years` 1、`pool_retention_days` 90） | today = 2026-11-27（基準日 2026-11-26）、`pool_retention_days` = 90 | `benchmark_pool` = `pool_since(2026-11-26)` = 2026-08-29 |
 
 ### `compute_idempotency_key`（実装済み）
 

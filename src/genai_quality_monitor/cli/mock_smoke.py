@@ -33,6 +33,7 @@ from ..core.models import (
     BenchmarkPoolEntry,
     BenchmarkRunResult,
     ContentRecord,
+    DetectionConfig,
     EvaluationRecord,
     EventType,
     FeedbackRecord,
@@ -40,6 +41,7 @@ from ..core.models import (
     Report,
     ReportTable,
 )
+from ..core.retention import pool_since, purge_cutoffs
 from ..core.rounding import diff_for_compare
 from ..core.timeutil import parse_utc, target_date_jst
 
@@ -141,7 +143,8 @@ def main(argv: list[str] | None = None) -> int:
     five = {5: 4.0, 4: 3.0, 3: 2.0, 2: 1.0, 1: 0.0}
     run_id = "smoke-run"
     executed_at = datetime.now(timezone.utc)  # 1回の実行で1つ（D-70）
-    for entry in benchmark.sample_pool(10, since=args.target_date - timedelta(days=89)):
+    det = DetectionConfig()
+    for entry in benchmark.sample_pool(10, since=pool_since(args.target_date, det)):
         content = contents.get(entry.trace_id)
         if content is None:
             print(f"[ContentStore] 本文が見つからない（TTL 切れ等）ためスキップ: {entry.trace_id}")
@@ -171,11 +174,11 @@ def main(argv: list[str] | None = None) -> int:
             new_judge_prompt_version=jr.judge_prompt_version,
         ))
     runs = benchmark.list_run_results(run_id)
+    cutoffs = purge_cutoffs(args.target_date + timedelta(days=1), det)  # 今日 = 基準日（JST の昨日）の翌日
     print(f"[Benchmark] 回帰結果 {len(runs)} 件 / 90日超の削除 "
-          f"{benchmark.purge_before(args.target_date - timedelta(days=89))} 件")
-    one_year_ago = args.target_date - timedelta(days=364)
-    print(f"[Retention] 1年超の削除: 評価 {evaluations.purge_before(one_year_ago)} 件 / "
-          f"フィードバック {feedbacks.purge_before(one_year_ago)} 件")
+          f"{benchmark.purge_before(cutoffs.benchmark_pool)} 件")
+    print(f"[Retention] 1年超の削除: 評価 {evaluations.purge_before(cutoffs.evaluations)} 件 / "
+          f"フィードバック {feedbacks.purge_before(cutoffs.feedbacks)} 件")
 
     # 3. Notifier: 固定のアラートで通知の見た目を確認
     joined = feedbacks.list_evaluations_with_feedback(args.target_date, args.target_date)

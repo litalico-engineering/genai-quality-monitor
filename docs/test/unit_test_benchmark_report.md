@@ -1,9 +1,9 @@
 # 単体テスト要件: ベンチマーク検証・キャリブレーション・レポート生成・その他
 
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
-**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69・D-70・D-71・D-72・D-73・D-74・D-75・D-76・D-77](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
+**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69・D-70・D-71・D-72・D-73・D-74・D-75・D-76・D-77・D-81・D-82・D-83・D-84](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
-この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全165件）。
+この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全170件）。
 
 ---
 
@@ -19,6 +19,7 @@
 | `build_thumbs_down_rows` | thumbs_down の付いた評価を一覧にする | `records: Sequence[EvaluationWithFeedback]`、`start: date`、`end: date` | `tuple[ThumbsDownRow, ...]`（各行に同じ人間評価が付いた行数 `shared_feedback_rows` を持つ: D-37。並びは調整後スコア降順 → 止める前の値降順・None は最後 → `trace_id` 昇順） |
 | `build_daily_report` | 1プロダクト・1日分のレポートの中身を組み立てる | `inp: DailyReportInput` | `Report` |
 | `purge_cutoffs` | 保持期間の削除の基準日を出す | `today: date`、`cfg: DetectionConfig` | `PurgeCutoffs`（`evaluations` / `feedbacks` / `alerts` / `benchmark_pool`） |
+| `pool_since` | 回帰の件を選ぶ起点を出す（D-82） | `base_date: date`、`cfg: DetectionConfig` | `date`（`base_date − (pool_retention_days − 1)`） |
 | `compute_idempotency_key`（実装済み） | 重複排除のキーを作る | `event_type: str`、`payload: Mapping[str, Any]` | `str`（`{event_type}#{trace_id}#{UTC の timestamp}`。`feedback` で `trace_id` が無い・null のときは `feedback#{product_id}/{message_id}#{UTC の timestamp}`: D-29） |
 | `target_date_jst`（実装済み） | UTC の日時を JST の日付にする | `dt: datetime`（タイムゾーン付き） | `date` |
 
@@ -59,11 +60,11 @@ flowchart TB
 
 | 対象 | 基準日 |
 |---|---|
-| `evaluations` / `feedbacks` / `alerts`（`alert_runs` も `alerts` の日付で消す: D-44） | カレンダーで `retention_years`（1）年前の同じ日付。2/29 の1年前は 2/28 |
+| `evaluations` / `feedbacks` / `alerts`（`alerts`・`alert_runs` は発火した日 `target_date_jst` で数え、`alert_runs` も `alerts` の日付で消す: D-44・D-83） | `today − 366 × retention_years`（1）日。基準日から数えて366日分が残る（2/29 をまたいでも1年分を残す: D-81） |
 | `benchmark_pool` | `today − pool_retention_days`（90日。日数で数える） |
 
 * テストセットの90日は、`BenchmarkPoolEntry.target_date_jst`（評価の基準日）で数える（DoD-6-a-2・D-46。下の「決めたこと（D-46）」）。`BenchmarkRepository.purge_before(benchmark_pool)` は `target_date_jst < benchmark_pool` の件を消す。today = 2026-11-27 なら、基準日 2026-08-28 の件は消え、2026-08-29 の件は残る。
-* 消すこと自体はリポジトリ（アダプタ）の仕事なので、ここでは基準日の値（PC-02・PC-06・PC-07）だけを確かめる。「08-28 は消え、08-29 は残る」はアダプタのテストで確かめる。
+* 消すこと自体はリポジトリ（アダプタ）の仕事なので、ここでは基準日の値（PC-02・PC-06・PC-07・PC-10）だけを確かめる。「08-28 は消え、08-29 は残る」はアダプタのテストで確かめる。
 
 ---
 
@@ -110,6 +111,7 @@ flowchart TB
     | RW-07 | 表の名前は全体で確かめる（D-79） | 表の名前 `x\n` | `ValueError`。出力先にファイルが1つも無い |
     | RW-08 | `Decimal` を小数第2位まで、Markdown と CSV で同じに書く（D-53・D-72・D-80） | `Decimal("3.5")`・`Decimal("3.50")`・`Decimal("-0.30")`・`Decimal("0.00")`・`Decimal("-0.001")` | Markdown・CSV とも `3.50`・`3.50`・`-0.30`・`0.00`・`0.00` |
     | RW-09 | `int`・`float`・真偽・日時・日付・`None` の書式（D-80） | `12`・`3.1`（アラートの値）・`True`・`False`・`datetime(2026, 11, 23, 1, 0, tzinfo=UTC)`・`date(2026, 11, 23)`・`None` | `12`・`3.10`・`true`・`false`・`2026-11-23T01:00:00+00:00`・`2026-11-23`・空 |
+* アラート（`alerts`・`alert_runs`）を `PurgeCutoffs.alerts` の日付と、発火した日（`target_date_jst`）で消すこと（F9・D-83）→ `AlertRepository` のテスト（ポートは F9 で作る）。コアの `alerts` の日付は PC-01・PC-08 で確かめる
 * 台帳（`IngestLedger`）を `PurgeCutoffs.evaluations` の日付と、台帳に記録した基準日で消すこと（F10・D-52）→ リポジトリ（アダプタ）のテスト。main が `evaluations` の日付を渡すことは結合のテスト。コアの `purge_cutoffs` は変わらず、`evaluations` の日付は PC-01・PC-03 で確かめる
 
 ---
@@ -339,17 +341,22 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | RE-49 | 境界値 | RE-21 | 日別推移の平均は合計と件数から `Decimal` のまま割って丸める（float で割ると 3.0149999999999997 → 3.01: D-54・D-72） | 11/26 の `DayStats`: 有効件数 2・合計 6.03、QC-01 の合計 6.03・件数 2 | 11/26 の行: 日次スコア 3.02、QC-01 の平均 3.02 |
 | RE-50 | 境界値 | RE-24 | 表に出す平均差分と「デグレか」は、どの入力でも食い違わない（同じ `Decimal` を同じ関数で丸める: D-72） | `diff` の組: SR-26 の3件（−0.2949999999999999・−0.295・−0.295）と、(3.5 → 3.2)・(3.5 → 3.205)・(3.5 → 3.21)・(3.5 → 3.2125) から2〜3件を選ぶすべての組 | すべての組で「平均差分 ≤ −0.30」と「デグレか」が一致する。SR-26 の組は −0.29・false |
 
-### 5-7. `purge_cutoffs`
+### 5-7. `purge_cutoffs`・`pool_since`
 
 | ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
 |---|---|---|---|---|---|
-| PC-01 | 正常系 | — | 評価・人間評価・アラートは1年前の同じ日付 | today = 2026-11-27 | `evaluations` / `feedbacks` / `alerts` = 2025-11-27 |
+| PC-01 | 正常系 | — | 評価・人間評価・アラートは366日前（D-81） | today = 2026-11-27 | `evaluations` / `feedbacks` / `alerts` = 2025-11-26 |
 | PC-02 | 正常系 | — | テストセットは90日前 | today = 2026-11-27 | `benchmark_pool` = 2026-08-29 |
-| PC-03 | 境界値 | PC-04 | 閏日（2/29）の1年前は 2/28 | today = 2028-02-29 | `evaluations` = 2027-02-28 |
-| PC-04 | 境界値 | PC-03 | 閏年の 3/1 の1年前は 3/1（2/29 の扱いが他の日に漏れない） | today = 2028-03-01 | `evaluations` = 2027-03-01 |
-| PC-05 | 境界値 | PC-03 | 1年前が閏年の 2/28 から数えても 2/28（365日で数えると 2/29 になってしまう） | today = 2029-02-28 | `evaluations` = 2028-02-28 |
+| PC-03 | 境界値 | PC-04 | 2/29 をまたぐと、残るのはちょうど1年（2/29 を含む366日。365日で数えると1日足りない） | today = 2028-03-01（基準日 2028-02-29） | `evaluations` = 2027-03-01（残るのは 2027-03-01〜2028-02-29） |
+| PC-04 | 境界値 | PC-03 | 2/29 をまたがないと、残るのは1年と1日 | today = 2027-03-01（基準日 2027-02-28） | `evaluations` = 2026-02-28（残るのは 2026-02-28〜2027-02-28） |
+| PC-05 | 境界値 | PC-03 | today が 2/29 でも日数どおり | today = 2028-02-29 | `evaluations` = 2027-02-28 |
 | PC-06 | 正常系 | — | 90日は日数で数える（閏年をまたいでも日数どおり） | today = 2028-03-01 | `benchmark_pool` = 2027-12-02 |
-| PC-07 | 境界値 | PC-02 | テストセットの削除の基準日は、前日（基準日）から回帰の件を選ぶときの起点（基準日 − `pool_retention_days` + 1 日）と同じ日になる。消える件を回帰に使わず、使える件を消さないため（DoD-6-a-2・D-46） | today = 2026-11-27（基準日 2026-11-26）、`pool_retention_days` = 90 | `benchmark_pool` = 2026-08-29（= 2026-11-26 − 89日。3章 3-13-5 の `sample_pool(since=…)` と同じ日） |
+| PC-07 | 境界値 | PC-02 | テストセットの削除の基準日は、前日（基準日）から回帰の件を選ぶときの起点 `pool_since(基準日)` と同じ日になる。消える件を回帰に使わず、使える件を消さないため（DoD-6-a-2・D-46・D-82）。式を写さず、2つの関数を呼んで比べる | today = 2026-11-27（基準日 2026-11-26）、`pool_retention_days` = 90。加えて `pool_retention_days` 1・30・90・365 × today 2026-11-27・2028-03-01・2029-01-01 | `benchmark_pool` = `pool_since(2026-11-26)` = 2026-08-29。ほかの組み合わせでも `purge_cutoffs(today).benchmark_pool` = `pool_since(today − 1日)` |
+| PC-08 | 境界値 | PC-03 | 閏日を2回含む6年分の毎日で、評価・人間評価・アラートは基準日から数えて必ず366日分が残る（365日を下回らない: D-81） | today = 2027-01-01〜2032-12-31 の毎日 | どの日も（基準日 − `evaluations`）+ 1 = 366。`feedbacks`・`alerts` も同じ |
+| PC-09 | 正常系 | PC-01 | 年数は Config の `retention_years` を使う（既定値の1年に決め打ちしない） | today = 2026-11-27、`retention_years` = 2 | `evaluations` / `feedbacks` / `alerts` = 2024-11-25（366 × 2 = 732日前） |
+| PC-10 | 正常系 | PC-02 | 日数は Config の `pool_retention_days` を使う（既定値の90日に決め打ちしない） | today = 2026-11-27、`pool_retention_days` = 30 | `benchmark_pool` = 2026-10-28 |
+| PC-11 | 正常系 | PC-07 | `pool_since` は基準日を含めて `pool_retention_days` 日分の起点 | base_date = 2028-03-01、`pool_retention_days` = 1・30・90 | （base_date − 起点）+ 1 = 1・30・90。既定値（90）なら 2027-12-03 |
+| PC-12 | 異常系 | — | 時刻付きの日時（`datetime` は `date` の子クラス）は誤りにする。リポジトリが文字列で比べると、残すはずの基準日の行まで消えるため（D-84） | today = `datetime(2026, 11, 27, 9, 30, tzinfo=UTC)` | `CoreInputError`、code = `NOT_A_DATE`、expected = None、actual = 渡した値、文言 = `today は時刻の無い日付（date）で渡してください（値: datetime.datetime(2026, 11, 27, 9, 30, tzinfo=datetime.timezone.utc)）` |
 
 ### 5-8. `compute_idempotency_key`・`target_date_jst`（実装済み）
 
