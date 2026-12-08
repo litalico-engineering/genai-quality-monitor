@@ -80,6 +80,15 @@ class DailyStatsCountTest(MixedProductsAssertions):
     def test_ds14_day_without_evaluations_has_no_config_versions(self) -> None:
         self.assertEqual(daily_stats([ev(d(11, 25), 4.0)], BASE_DATE).config_versions, ())
 
+    def test_ds15_sum_and_averages_are_decimal_exact(self) -> None:
+        records = [ev(BASE_DATE, s, qc={"QC-01": s}) for s in (3.0, 3.03)]
+        stats = daily_stats(records, BASE_DATE)
+        self.assertEqual(stats.eval_count, 2)
+        self.assertEqual(stats.score_sum, 6.03)  # float の和なら 6.029999999999999
+        self.assertEqual(stats.daily_score, 3.015)  # float なら 3.0149999999999997
+        self.assertEqual(stats.qc_score_sum["QC-01"], 6.03)
+        self.assertEqual(stats.qc_average("QC-01"), 3.015)
+
 
 class DailyStatsQcTest(unittest.TestCase):
     def test_ds04_qc_sum_counts_eligible_qc_only(self) -> None:
@@ -178,6 +187,12 @@ class WindowStatsTest(unittest.TestCase):
         self.assertEqual(stats.eval_count, 0)
         self.assertAlmostEqual(stats.score_sum, 0.0, places=9)
         self.assertIsNone(stats.average)
+
+    def test_ws05_sum_and_average_are_decimal_exact(self) -> None:
+        stats = window_stats([day(d(11, 20), 1, 3.0), day(d(11, 21), 1, 3.03)], d(11, 20), d(11, 26))
+        self.assertEqual(stats.eval_count, 2)
+        self.assertEqual(stats.score_sum, 6.03)
+        self.assertEqual(stats.average, 3.015)  # float なら 3.0149999999999997
 
 
 # --- 5-4. aggregate_daily（基準日 2026-11-26、window_days = 7）------------------

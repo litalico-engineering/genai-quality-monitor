@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Sequence
+from decimal import Decimal
+from typing import Iterable, Sequence
 
 from .errors import CoreInputError, CoreInputErrorCode
 from .models import DailyAggregate, DayStats, EvaluationWithFeedback, FeedbackRecord, WindowStats
@@ -25,23 +26,24 @@ def daily_stats(records: Sequence[EvaluationWithFeedback], day: date) -> DayStat
     _ensure_single_product(records)
     evaluations = [r.evaluation for r in records if r.evaluation.target_date_jst == day]
 
-    qc_score_sum: dict[str, float] = {}
+    # 合計は Decimal(str(値)) で足し、最後に float に戻す（D-54）。
+    qc_score_sum: dict[str, Decimal] = {}
     qc_count: dict[str, int] = {}
     for evaluation in evaluations:
         for qc_id, score in evaluation.qc_scores.items():
             # 即0点の評価も含める（どの軸が 0.0 だったかを見せるため）。
             if score is None or not evaluation.qc_eligible.get(qc_id, False):
                 continue
-            qc_score_sum[qc_id] = qc_score_sum.get(qc_id, 0.0) + score
+            qc_score_sum[qc_id] = qc_score_sum.get(qc_id, Decimal(0)) + Decimal(str(score))
             qc_count[qc_id] = qc_count.get(qc_id, 0) + 1
 
     feedbacks = _unique_feedbacks(records, day)
     return DayStats(
         date=day,
         eval_count=len(evaluations),
-        score_sum=sum(e.adjusted_score for e in evaluations),
+        score_sum=_decimal_sum(e.adjusted_score for e in evaluations),
         hard_gate_count=sum(1 for e in evaluations if e.hard_gate_triggered),
-        qc_score_sum=qc_score_sum,
+        qc_score_sum={qc_id: float(total) for qc_id, total in qc_score_sum.items()},
         qc_count=qc_count,
         feedback_count=len(feedbacks),
         thumbs_down_count=sum(1 for f in feedbacks if f.rating == THUMBS_DOWN),
@@ -56,7 +58,7 @@ def window_stats(days: Sequence[DayStats], start: date, end: date) -> WindowStat
         start=start,
         end=end,
         eval_count=sum(stats.eval_count for stats in inside),
-        score_sum=sum(stats.score_sum for stats in inside),
+        score_sum=_decimal_sum(stats.score_sum for stats in inside),
     )
 
 
@@ -85,6 +87,11 @@ def aggregate_daily(
         d=window_stats(days, back(2 * window_days - 1), back(window_days)),
         days=days,
     )
+
+
+def _decimal_sum(values: Iterable[float]) -> float:
+    """10進どおりに足す（D-54）。float で足すと 3.0 + 3.03 が 6.029999999999999 になる。"""
+    return float(sum((Decimal(str(value)) for value in values), Decimal(0)))
 
 
 def _ensure_single_product(records: Sequence[EvaluationWithFeedback]) -> tuple[str, ...]:

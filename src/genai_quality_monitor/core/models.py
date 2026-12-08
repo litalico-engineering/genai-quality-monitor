@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Mapping
@@ -297,9 +298,14 @@ class DetectionConfig:
 # --- 日次集計（設計 3-3・3-7）---------------------------------------------------
 
 
-def _ratio(numerator: float, denominator: int) -> float | None:
-    """件数で割る。件数0なら None（P7）。"""
+def _ratio(numerator: int, denominator: int) -> float | None:
+    """件数を件数で割る（率）。件数0なら None（P7）。"""
     return numerator / denominator if denominator else None
+
+
+def _mean(total: float, count: int) -> float | None:
+    """合計を件数で割る（平均）。Decimal のまま割ってから float に戻す（D-54）。件数0なら None（P7）。"""
+    return float(Decimal(str(total)) / count) if count else None
 
 
 @dataclass(frozen=True)
@@ -319,7 +325,7 @@ class DayStats:
     @property
     def daily_score(self) -> float | None:
         """日次スコア（調整後スコアの平均）。"""
-        return _ratio(self.score_sum, self.eval_count)
+        return _mean(self.score_sum, self.eval_count)
 
     @property
     def hard_gate_rate(self) -> float | None:
@@ -333,7 +339,7 @@ class DayStats:
 
     def qc_average(self, qc_id: str) -> float | None:
         """その QC の平均（算出対象でスコアのある評価だけ）。"""
-        return _ratio(self.qc_score_sum.get(qc_id, 0.0), self.qc_count.get(qc_id, 0))
+        return _mean(self.qc_score_sum.get(qc_id, 0.0), self.qc_count.get(qc_id, 0))
 
 
 @dataclass(frozen=True)
@@ -348,7 +354,7 @@ class WindowStats:
     @property
     def average(self) -> float | None:
         """移動平均。合計 ÷ 件数（日ごとの平均の平均ではない）。"""
-        return _ratio(self.score_sum, self.eval_count)
+        return _mean(self.score_sum, self.eval_count)
 
 
 @dataclass(frozen=True)
