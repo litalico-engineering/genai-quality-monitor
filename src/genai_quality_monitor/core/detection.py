@@ -33,10 +33,8 @@ def check_below_floor(agg: DailyAggregate, cfg: DetectionConfig) -> CriterionRes
     value = agg.b.average
     if value is None:
         return _skipped(kind, threshold, "[B] の評価がありません")
-    average = (Decimal(str(agg.b.score_sum)) / Decimal(agg.b.eval_count)).quantize(
-        _HUNDREDTHS, rounding=ROUND_HALF_UP
-    )
-    fired = average < Decimal(str(threshold))
+    average = _round(_mean(agg.b.score_sum, agg.b.eval_count))
+    fired = average < _decimal(threshold)
     return _judged(kind, fired, value, threshold, f"[B] の平均 {average}（floor {threshold}）")
 
 
@@ -72,10 +70,8 @@ def check_hard_gate_spike(agg: DailyAggregate, cfg: DetectionConfig) -> Criterio
     value = agg.a.hard_gate_rate
     if value is None:
         return _skipped(kind, threshold, "[A] の評価がありません")
-    percent = (Decimal(agg.a.hard_gate_count) * 100 / Decimal(agg.a.eval_count)).quantize(
-        _HUNDREDTHS, rounding=ROUND_HALF_UP
-    )
-    fired = percent > Decimal(str(threshold)) * 100
+    percent = _round(Decimal(agg.a.hard_gate_count) * 100 / Decimal(agg.a.eval_count))
+    fired = percent > _decimal(threshold) * 100
     return _judged(kind, fired, value, threshold, f"[A] の即0点率 {percent}%（閾値 {threshold * 100:.2f}%）")
 
 
@@ -100,6 +96,25 @@ def detect(agg: DailyAggregate, cfg: DetectionConfig) -> DetectionResult:
         if c.status is CriterionStatus.FIRED and c.value is not None
     )
     return DetectionResult(product_id=agg.product_id, base_date=agg.base_date, criteria=criteria, alerts=alerts)
+
+
+def _decimal(x: float) -> Decimal:
+    """float を、str() で表した10進の値の Decimal にする（Decimal(x) だと2進の誤差まで写すため）。"""
+    return Decimal(str(x))
+
+
+def _mean(total: float, count: int) -> Decimal:
+    """合計 ÷ 件数を Decimal のまま出す（float に戻さない: D-54・D-67）。count ≥ 1 は呼び出し元が保証する。"""
+    return _decimal(total) / Decimal(count)
+
+
+def _round(x: Decimal) -> Decimal:
+    """小数第3位を四捨五入（ROUND_HALF_UP）して小数第2位にする（P6。round_for_compare の Decimal 版）。
+
+    丸めた結果が 0 なら符号を落とす（−0.00 と表示しないため。round_for_compare と同じ）。
+    """
+    rounded = x.quantize(_HUNDREDTHS, rounding=ROUND_HALF_UP)
+    return rounded if rounded != 0 else Decimal("0.00")
 
 
 def _skipped(kind: AlertKind, threshold: float, detail: str) -> CriterionResult:
