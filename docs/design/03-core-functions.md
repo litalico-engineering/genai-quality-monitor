@@ -594,7 +594,7 @@ def summarize_runs(
 | | |
 |---|---|
 | 役割 | 回帰結果を **`run_id` × `product_id`** ごとにまとめる（main が実行直後に1回分を渡しても、レポート用に90日分を渡しても、同じ実行・同じプロダクトなら同じ判定になる。プロダクトを混ぜない: D-14・D-33） |
-| 規則 | ・`mean_diff` = 差分（調整後）の平均（件数0なら `None`）。差分を `Decimal(str(値))` で足し、`Decimal` のまま件数で割ってから float に戻す（`mean_flat_diff` も同じ: D-54）<br/>・`mean_flat_diff` = フラットの差分の平均（件数0なら `None`）。判定には使わない（D-40）<br/>・`degraded_count` = `is_degraded` が true の件数<br/>・`run_degraded` = `mean_diff` があり、`is_degraded(mean_diff)` が true（D-7）<br/>・`base_config_versions` は出てきた版を重複なく昇順で<br/>・1つの `run_id` の中で `kind`・`new_config_version`・Judge の版のどれかが混ざっていたら `CoreInputError(MIXED_RUN)`（D-24） |
+| 規則 | ・`mean_diff` = 差分（調整後）の平均（件数0なら `None`）。差分を `Decimal(str(値))` で足し、`Decimal` のまま件数で割ってから float に戻す（`mean_flat_diff` も同じ: D-54）。丸める前の値を持つ<br/>・`mean_flat_diff` = フラットの差分の平均（件数0なら `None`）。判定には使わない（D-40）<br/>・`degraded_count` = `is_degraded` が true の件数<br/>・`run_degraded` = `Decimal` のままの平均を `round_decimal_for_compare` で丸め、`Decimal(str(threshold))` 以下なら true（D-7）。float に戻した `mean_diff` から判定しない（D-67・D-68）<br/>・`base_config_versions` は出てきた版を重複なく昇順で<br/>・1つの `run_id` の中で `kind`・`new_config_version`・Judge の版のどれかが混ざっていたら `CoreInputError(MIXED_RUN)`（D-24） |
 | 並び順 | 実行日時の新しい順、同じなら `run_id` の昇順、その中で `product_id` の昇順 |
 | 注意 | スコア化エラーの件数・本文切れでスキップした件数は回帰結果に保存されないので、ここでは数えない（実行直後に main がコンソールに出す） |
 
@@ -649,7 +649,7 @@ def build_daily_report(inp: DailyReportInput) -> Report
 | `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **カレンダーで `retention_years` 年前の同じ日付**（閏年を考える。2/29 の1年前は 2/28 にする。標準ライブラリの `date.replace(year=...)` で求め、外部パッケージは使わない）。テストセットは `today − pool_retention_days`（90日。日数で数える）。各リポジトリの `purge_before` は「この日より前」を消す。`IngestLedger.purge_before` には `evaluations` の日付を渡し、台帳に記録した基準日で消す（F10・D-52）。エラーはなし（`today` は cli が決める日付、日数・年数は検証済み: D-48） | これから |
 | `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32）。エラーはなし（前提「有限の数」は `round_for_compare` と同じ: D-48） | 済 |
 | `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30）。丸めた結果が 0 のときは `0.0` を返す（`−0.0` にしない。丸めた差はレポートにも出すので、`−0.004` が `-0.00` と表示されないようにする: PR #7 R1）。エラーはなし。前提「有限の数」は、スコアがマッピングの値からしか作られず、マッピング・閾値の `nan`・`inf` を Config の検証で弾く（D-47）ので保証される（D-48） | 済 |
-| `round_decimal_for_compare` | `(x: Decimal) -> Decimal` | `round_for_compare` の `Decimal` 版。`Decimal` のまま出した平均や差を、float に戻さずに丸める（検知の①〜④: D-67）。結果が 0 なら符号を落とす | 🟧 実装済み |
+| `round_decimal_for_compare` | `(x: Decimal) -> Decimal` | `round_for_compare` の `Decimal` 版。`Decimal` のまま出した平均や差を、float に戻さずに丸める（検知の①〜④・回帰の実行の判定: D-67・D-68）。結果が 0 なら符号を落とす | 🟧 実装済み |
 
 `diff_for_compare`・`round_for_compare`・`round_decimal_for_compare` は `core/rounding.py` に置く。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ（`alert_runs` は `alerts` の日付で一緒に消す: D-44）。
 

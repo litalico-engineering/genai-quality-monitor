@@ -14,7 +14,7 @@ from .models import (
     RunContext,
     ScoredJudgement,
 )
-from .rounding import diff_for_compare, round_for_compare
+from .rounding import diff_for_compare, round_decimal_for_compare, round_for_compare
 
 # 1つの run_id の中でそろっているはずの項目。混ざっていたら、この順で最初の1つを報告する（D-24）。
 _RUN_FIELDS = ("kind", "new_config_version", "new_judge_model_id", "new_judge_prompt_version")
@@ -103,6 +103,7 @@ def summarize_runs(
 def _summarize(group: list[BenchmarkRunResult], threshold: float) -> BenchmarkSummary:
     first = group[0]
     mean_diff = _mean([r.diff for r in group])
+    mean_flat_diff = _mean([r.flat_diff for r in group])
     return BenchmarkSummary(
         run_id=first.run_id,
         product_id=first.product_id,
@@ -111,18 +112,19 @@ def _summarize(group: list[BenchmarkRunResult], threshold: float) -> BenchmarkSu
         base_config_versions=tuple(sorted({r.base_config_version for r in group})),
         new_config_version=first.new_config_version,
         count=len(group),
-        mean_diff=mean_diff,
-        mean_flat_diff=_mean([r.flat_diff for r in group]),
+        mean_diff=float(mean_diff),
+        mean_flat_diff=float(mean_flat_diff),
         degraded_count=sum(1 for r in group if is_degraded(r.diff, threshold)),
-        run_degraded=mean_diff is not None and is_degraded(mean_diff, threshold),
+        run_degraded=round_decimal_for_compare(mean_diff) <= Decimal(str(threshold)),
     )
 
 
-def _mean(values: list[float]) -> float | None:
-    """10進で平均を取る（差と同じく、float の誤差で丸めの結果がぶれないように: D-32）。"""
-    if not values:
-        return None
-    return float(sum(Decimal(str(v)) for v in values) / len(values))
+def _mean(values: list[float]) -> Decimal:
+    """10進で足して割り、Decimal のまま返す（D-54）。
+
+    判定は float に戻さずに丸める（D-67・D-68）。グループは1件以上なので values は空でない。
+    """
+    return sum(Decimal(str(v)) for v in values) / len(values)
 
 
 def _ensure_consistent_run(run_id: str, run_results: list[BenchmarkRunResult]) -> None:

@@ -313,6 +313,17 @@ class SummarizeRunsValuesTest(unittest.TestCase):
         self.assertAlmostEqual(summary.mean_flat_diff, -0.1, places=9)
         self.assertAlmostEqual(summary.mean_diff, -0.1, places=9)
 
+    def test_sr25_mean_diff_is_decimal_mean(self) -> None:
+        results = [replace(run_result(3.5, 3.5), diff=d_, flat_diff=d_) for d_ in (-0.6, -0.51)]
+        summary = summarize_runs(results, THRESHOLD)[0]
+        self.assertEqual(summary.mean_diff, -0.555)
+        self.assertEqual(summary.mean_flat_diff, -0.555)
+
+    def test_sr26_run_judgement_rounds_decimal_mean_without_float(self) -> None:
+        diffs = (-0.2949999999999999, -0.295, -0.295)
+        results = [replace(run_result(3.5, 3.5), diff=d_, flat_diff=d_) for d_ in diffs]
+        self.assertIs(summarize_runs(results, THRESHOLD)[0].run_degraded, False)
+
     def test_sr24_flat_diff_is_not_used_for_judgement(self) -> None:
         results = [run_result(3.5, 3.5, flat_diff=-0.5) for _ in range(2)]
         summary = summarize_runs(results, THRESHOLD)[0]
