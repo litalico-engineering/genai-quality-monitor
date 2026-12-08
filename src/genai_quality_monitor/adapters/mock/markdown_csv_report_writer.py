@@ -4,21 +4,35 @@ from __future__ import annotations
 
 import csv
 import re
+from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Sequence
 
 from ...core.models import Report, ReportTable
+from ...core.rounding import round_decimal_for_compare, round_for_compare
 from .console_notifier import ALERT_LABELS
 
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9_]+$")
 
 
-def _cell(value: Any) -> str:
+def _format(value: Any) -> str:
+    """セルの値を、Markdown と CSV で同じ文字列にする（D-53・D-72・D-80）。"""
     if value is None:
         return ""
+    if isinstance(value, bool):  # int より先に見る（bool は int の一種）
+        return "true" if value else "false"
+    if isinstance(value, Decimal):
+        return f"{round_decimal_for_compare(value):.2f}"
     if isinstance(value, float):
-        return f"{value:.3f}"
-    return str(value).replace("|", "\\|").replace("\n", " ")
+        return f"{round_for_compare(value):.2f}"
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    return str(value)
+
+
+def _cell(value: Any) -> str:
+    return _format(value).replace("|", "\\|").replace("\n", " ")
 
 
 class MarkdownCsvReportWriter:
@@ -76,7 +90,7 @@ class MarkdownCsvReportWriter:
     @staticmethod
     def _write_csv(path: Path, table: ReportTable) -> None:
         with path.open("w", encoding="utf-8", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=list(table.columns), extrasaction="ignore")
-            writer.writeheader()
+            writer = csv.writer(f)
+            writer.writerow(table.columns)
             for row in table.rows:
-                writer.writerow({c: row.get(c) for c in table.columns})
+                writer.writerow([_format(row.get(c)) for c in table.columns])
