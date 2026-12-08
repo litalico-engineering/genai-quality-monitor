@@ -445,7 +445,7 @@ class ValidateScoringConfigMultipleProblemsTest(ConfigErrorAssertions):
 
 
 class ValidateScoringConfigItemNamesTest(ConfigErrorAssertions):
-    """D-53: 名前が決まっている項目に、知らない名前があれば弾く。"""
+    """D-55: 名前が決まっている項目に、知らない名前があれば弾く。"""
 
     def test_vs52_unknown_top_level_item_is_rejected(self) -> None:
         raw = yaml_s()
@@ -467,7 +467,7 @@ class ValidateScoringConfigItemNamesTest(ConfigErrorAssertions):
 
 
 class ValidateScoringConfigKeyTypesTest(ConfigErrorAssertions):
-    """D-54: QC ID・ラベル・プロダクト名のキーは文字列だけ。"""
+    """D-56: QC ID・ラベル・プロダクト名のキーは文字列だけ。"""
 
     def test_vs55_integer_qc_id_is_rejected_and_left_out_of_qc_ids(self) -> None:
         raw = yaml_s()
@@ -515,7 +515,7 @@ class ValidateScoringConfigKeyTypesTest(ConfigErrorAssertions):
 
 class ValidateScoringConfigShapeTest(ConfigErrorAssertions):
     def test_vs60_whole_config_that_is_not_a_mapping_is_rejected_once(self) -> None:
-        """D-55: YAML が空なら None になる。途中で落ちずに1件だけ弾く。"""
+        """D-57: YAML が空なら None になる。途中で落ちずに1件だけ弾く。"""
         self.assertProblems(
             validate_scoring_config,
             None,  # type: ignore[arg-type]
@@ -523,7 +523,7 @@ class ValidateScoringConfigShapeTest(ConfigErrorAssertions):
         )
 
     def test_vs61_validated_mappings_cannot_be_rewritten(self) -> None:
-        """D-56: 検証を通った Config の対応表は書き換えられない。"""
+        """D-58: 検証を通った Config の対応表は書き換えられない。"""
         config = validate_scoring_config(yaml_s())
         override = config.product_overrides["product_a"]
         targets: list[tuple[str, Any, Any]] = [
@@ -681,7 +681,7 @@ class ValidateDetectionConfigDaysAndOthersTest(DetectionConfigCase):
 
 
 class ValidateDetectionConfigUpperBoundsTest(DetectionConfigCase):
-    """D-57: 日数・年数の上限。"""
+    """D-59: 日数・年数の上限。"""
 
     def test_vd32_window_days_upper_bound_90_passes(self) -> None:
         self.assertEqual(self._passes("window_days", 90).window_days, 90)
@@ -713,13 +713,13 @@ class ValidateDetectionConfigUpperBoundsTest(DetectionConfigCase):
 
 class ValidateDetectionConfigShapeTest(ConfigErrorAssertions):
     def test_vd39_unknown_item_is_rejected(self) -> None:
-        """D-53: 10項目のほかの名前（打ち間違い）は弾く。"""
+        """D-55: 10項目のほかの名前（打ち間違い）は弾く。"""
         raw = yaml_d()
         raw["flor"] = 3.2
         self.assertProblems(validate_detection_config, raw, [("flor", "知らない項目です")])
 
     def test_vd40_whole_config_that_is_not_a_mapping_is_rejected_once(self) -> None:
-        """D-55: 途中で落ちずに1件だけ弾く。"""
+        """D-57: 途中で落ちずに1件だけ弾く。"""
         self.assertProblems(
             validate_detection_config,
             None,  # type: ignore[arg-type]

@@ -14,7 +14,7 @@ from typing import Any, Callable, Mapping
 from .errors import ConfigError, ConfigProblem
 from .models import DetectionConfig, QcOverride, ScoringConfig
 
-WHOLE_FILE = "（ファイル全体）"  # Config 全体を指す path（D-55）
+WHOLE_FILE = "（ファイル全体）"  # Config 全体を指す path（D-57）
 REQUIRED = "必須の項目がありません"
 NOT_A_MAPPING = "キーと値の組で指定してください（値: {value!r}）"
 NOT_A_STRING = "文字列で指定してください（値: {value!r}）"
@@ -29,10 +29,10 @@ FORMAT_LABELS: dict[str, frozenset[str]] = {
     "ternary": frozenset({"OK", "warning", "critical"}),
     "five_level": frozenset({"1", "2", "3", "4", "5"}),
 }
-# 五段階のラベルだけは、YAML の整数キー（5: 4.0）を文字列にそろえて受け付ける（VS-02・D-54）。
+# 五段階のラベルだけは、YAML の整数キー（5: 4.0）を文字列にそろえて受け付ける（VS-02・D-56）。
 FIVE_LEVEL_INT_LABELS = frozenset({1, 2, 3, 4, 5})
 
-# 名前が決まっている項目（D-53）。プロダクト名・QC ID・ラベルは名前が決まっていない。
+# 名前が決まっている項目（D-55）。プロダクト名・QC ID・ラベルは名前が決まっていない。
 SCORING_ITEMS = frozenset({"config_version", "judge_output_format", "normalization", "defaults", "products"})
 QC_SETTING_ITEMS = frozenset({"eligible", "weights"})  # defaults と products.<id> の下
 
@@ -41,13 +41,13 @@ Check = Callable[[float], str | None]
 
 
 def _check_whole(raw: Any) -> None:
-    """Config 全体が対応表でなければ、その1件だけで止める（YAML が空なら None: D-55）。"""
+    """Config 全体が対応表でなければ、その1件だけで止める（YAML が空なら None: D-57）。"""
     if not isinstance(raw, Mapping):
         raise ConfigError([ConfigProblem(WHOLE_FILE, NOT_A_MAPPING.format(value=raw))])
 
 
 def _unknown_items(problems: _Problems, values: Mapping[Any, Any], parent: str, known: frozenset[str]) -> None:
-    """名前が決まっている項目に、知らない名前があれば記録する（打ち間違いを黙って通さない: D-53）。"""
+    """名前が決まっている項目に、知らない名前があれば記録する（打ち間違いを黙って通さない: D-55）。"""
     for key in values:
         if key not in known:
             problems.add(f"{parent}.{key}" if parent else str(key), UNKNOWN_ITEM)
@@ -55,7 +55,7 @@ def _unknown_items(problems: _Problems, values: Mapping[Any, Any], parent: str, 
 
 def _string_keys(problems: _Problems, values: Mapping[Any, Any], parent: str) -> dict[str, Any]:
     """文字列のキーだけを残す。文字列でないキーは記録して外す（str() にそろえると None が
-    "None" という QC になり、1 と "1" がぶつかって片方が黙って消えるため: D-54）。"""
+    "None" という QC になり、1 と "1" がぶつかって片方が黙って消えるため: D-56）。"""
     kept: dict[str, Any] = {}
     for key, value in values.items():
         if isinstance(key, str):
@@ -310,7 +310,7 @@ def validate_scoring_config(raw: Mapping[str, Any]) -> ScoringConfig:
 
     problems.raise_if_any()
     assert fmt is not None  # 不明なら problems に入っている
-    # 検証を通った値があとから変わらないよう、対応表は読むだけの形で返す（D-56）。
+    # 検証を通った値があとから変わらないよう、対応表は読むだけの形で返す（D-58）。
     return ScoringConfig(
         config_version=config_version,
         judge_output_format=fmt,
@@ -329,7 +329,7 @@ _DETECTION_THRESHOLDS: dict[str, tuple[Check, ...]] = {
     "hard_gate_rate_threshold": (_in_range(0.0, 1.0, "0〜1"),),
     "degrade_threshold": (_not_positive,),
 }
-# 日数・年数の上限。業務の意味で決め、日付の計算が桁あふれしないようにする（D-57）。
+# 日数・年数の上限。業務の意味で決め、日付の計算が桁あふれしないようにする（D-59）。
 _DETECTION_DAYS: dict[str, int] = {
     "window_days": 90,
     "benchmark_report_days": 365,

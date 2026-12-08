@@ -227,7 +227,7 @@ classDiagram
 | `ThumbsDownRow` | `target_date`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]`, `shared_feedback_rows: int`（同じ人間評価が付いた行数。D-37） | thumbs_down の付いた評価1件 |
 | `DailyReportInput` | `product_id`, `base_date`, `aggregate`, `detection`, `alert_history: tuple[Alert, ...]`, `benchmark_results: tuple[BenchmarkRunResult, ...]`, `thumbs_down_rows`, `detection_config` | レポート生成に渡すもの一式 |
 
-`ScoringConfig`・`QcOverride` の `Mapping` の項目は、検証（3-4）が作った dict を `MappingProxyType` で包んだもので、書き換えられない（書き換えると `TypeError`。D-56）。書き換えてよいのは検証の中だけ。
+`ScoringConfig`・`QcOverride` の `Mapping` の項目は、検証（3-4）が作った dict を `MappingProxyType` で包んだもので、書き換えられない（書き換えると `TypeError`。D-58）。書き換えてよいのは検証の中だけ。
 
 ---
 
@@ -277,7 +277,7 @@ def validate_scoring_config(raw: Mapping[str, Any]) -> ScoringConfig
 | 役割 | 変換ステップ Config の中身を検証し、`ScoringConfig` にする |
 | 規則 | ・`config_version` が空でない<br/>・`judge_output_format` が `ternary` / `five_level` のどちらか<br/>・正規化マッピングのキーが形式と合う（三値: `OK` `warning` `critical`、五段階: `1`〜`5`）。キーは文字列にそろえる<br/>・マッピングの値が 0.0〜4.0 で、**小数第1位まで**（第2位以降があればエラー。D-22）<br/>・`defaults` で全 QC に算出対象フラグと重みがある。重みは正の数で **小数第1位まで**（D-22）<br/>・`products.<id>` の上書きに出てくる QC は `qc_ids` にあるものだけ。重みは正の数で小数第1位まで |
 | 追加の規則（D-24） | ・必須のキーが無ければエラー（`products` は無くてよい）<br/>・QC の一覧は `defaults.eligible` のキー。`defaults.weights`・上書きにそれ以外の QC があればエラー<br/>・数値は整数も受け付けて float にする（`4` → 4.0）。`true` / `false` と、YAML で float になる有限でない数（`.nan`・`.inf`・`-.inf`）は数として受け付けない（D-47）<br/>・算出対象フラグは `true` / `false` だけ<br/>・`judge_output_format` が不明なら、正規化マッピングのキーは確かめない（照らし合わせる形式が決まらないため。D-25 U1）<br/>・1つの値が複数の規則に反しても `problems` には1件だけ入れる。数か → 範囲 → 小数の桁数 の順に確かめ、最初に反した規則を記録する（D-25 U2）<br/>・既定値、または上書きを重ねた結果、算出対象の QC が1つも無いプロダクトがあればエラー（`score_one` の `NO_ELIGIBLE_QC` も念のため残す） |
-| 追加の規則（2026-12-08） | ・`raw` そのものが対応表でなければ、path `（ファイル全体）` の1件だけで `ConfigError` にし、その先は確かめない（YAML が空なら `None` になるため。D-55）<br/>・名前が決まっている項目に知らない名前があればエラー。名前が決まっているのは、最上位の `config_version`・`judge_output_format`・`normalization`・`defaults`・`products`、`defaults` の下の `eligible`・`weights`、`products.<id>` の下の `eligible`・`weights`。プロダクト名・QC ID・ラベルは対象にしない（D-53）<br/>・QC ID・ラベル・プロダクト名のキーは文字列だけを受け付ける。文字列でないキーは誤りとして記録し、そのキーは QC の一覧にもマッピングにも入れない。例外は `judge_output_format` が `five_level` のときの `normalization` の整数キー 1〜5 で、文字列にそろえる。そろえて `5` と `"5"` のようにぶつかるラベルがあればエラー（D-54）<br/>・返す型の `Mapping` の項目は書き換えられない形にする（3-3。D-56） |
+| 追加の規則（2026-12-08） | ・`raw` そのものが対応表でなければ、path `（ファイル全体）` の1件だけで `ConfigError` にし、その先は確かめない（YAML が空なら `None` になるため。D-57）<br/>・名前が決まっている項目に知らない名前があればエラー。名前が決まっているのは、最上位の `config_version`・`judge_output_format`・`normalization`・`defaults`・`products`、`defaults` の下の `eligible`・`weights`、`products.<id>` の下の `eligible`・`weights`。プロダクト名・QC ID・ラベルは対象にしない（D-55）<br/>・QC ID・ラベル・プロダクト名のキーは文字列だけを受け付ける。文字列でないキーは誤りとして記録し、そのキーは QC の一覧にもマッピングにも入れない。例外は `judge_output_format` が `five_level` のときの `normalization` の整数キー 1〜5 で、文字列にそろえる。そろえて `5` と `"5"` のようにぶつかるラベルがあればエラー（D-56）<br/>・返す型の `Mapping` の項目は書き換えられない形にする（3-3。D-58） |
 | エラー | 規則に1つでも反したら `ConfigError`。反したものを全部 `problems` に入れてから投げる（文言は 3-15） |
 
 ### `validate_detection_config`
@@ -289,7 +289,7 @@ def validate_detection_config(raw: Mapping[str, Any]) -> DetectionConfig
 | | |
 |---|---|
 | 役割 | 異常検知 Config を検証し、`DetectionConfig` にする |
-| 規則 | ・`raw` そのものが対応表でなければ、path `（ファイル全体）` の1件だけで `ConfigError`（D-55）<br/>・上の10項目のほかの名前があればエラー（D-53）<br/>・`floor` が 0.0〜4.0<br/>・`gradual_threshold` / `sudden_threshold` / `degrade_threshold` が 0 以下<br/>・`hard_gate_rate_threshold` が 0〜1<br/>・閾値はすべて **小数第2位まで**（D-24）<br/>・日数・年数は整数で、`window_days` 1〜90、`benchmark_report_days` 1〜365、`pool_retention_days` 1〜365、`retention_years` 1〜10（日付の計算が桁あふれしないように、業務の意味で上限を決める。D-57）<br/>・`timezone` は `Asia/Tokyo` だけ（基準日の計算が JST 固定のため）<br/>・必須のキーが無ければエラー<br/>・数値の受け付け方は変換ステップ Config と同じ: 閾値は整数も受け付けて float にし（`3` → 3.0）、`true` / `false` と、YAML で float になる有限でない数（`.nan`・`.inf`・`-.inf`）は数として受け付けない（日数・年数でも。D-47）。1つの値には1件だけ、数か → 範囲 → 小数の桁数（日数・年数は整数か） の順で確かめる（D-25 U2・U3） |
+| 規則 | ・`raw` そのものが対応表でなければ、path `（ファイル全体）` の1件だけで `ConfigError`（D-57）<br/>・上の10項目のほかの名前があればエラー（D-55）<br/>・`floor` が 0.0〜4.0<br/>・`gradual_threshold` / `sudden_threshold` / `degrade_threshold` が 0 以下<br/>・`hard_gate_rate_threshold` が 0〜1<br/>・閾値はすべて **小数第2位まで**（D-24）<br/>・日数・年数は整数で、`window_days` 1〜90、`benchmark_report_days` 1〜365、`pool_retention_days` 1〜365、`retention_years` 1〜10（日付の計算が桁あふれしないように、業務の意味で上限を決める。D-59）<br/>・`timezone` は `Asia/Tokyo` だけ（基準日の計算が JST 固定のため）<br/>・必須のキーが無ければエラー<br/>・数値の受け付け方は変換ステップ Config と同じ: 閾値は整数も受け付けて float にし（`3` → 3.0）、`true` / `false` と、YAML で float になる有限でない数（`.nan`・`.inf`・`-.inf`）は数として受け付けない（日数・年数でも。D-47）。1つの値には1件だけ、数か → 範囲 → 小数の桁数（日数・年数は整数か） の順で確かめる（D-25 U2・U3） |
 | エラー | `ConfigError` |
 
 ---
@@ -1154,10 +1154,10 @@ class ConfigError(Exception):
 | 小数第1位を超える（マッピング値・重み） | `小数第1位までで指定してください（値: {値}）` |
 | 重みが 0 以下 | `正の数を指定してください（値: {値}）` |
 | 算出対象フラグが bool でない | `true か false を指定してください（値: {値}）` |
-| Config 全体・入れ物（`normalization`・`defaults`・`products` など）が対応表でない | `キーと値の組で指定してください（値: {値}）`。Config 全体のときの path は `（ファイル全体）`（D-55） |
-| 名前が決まっている項目に、知らない名前がある | `知らない項目です`（path はその項目の位置。例: `products.product_a.weight`。D-53） |
-| QC ID・ラベル・プロダクト名のキーが文字列でない | `キーは文字列で指定してください（値: {値}）`（path は `{親の path}.{str(キー)}`。D-54） |
-| 五段階のラベルを文字列にそろえるとぶつかる | `ラベルが重なっています（{ラベル}）`（path は `normalization`。D-54） |
+| Config 全体・入れ物（`normalization`・`defaults`・`products` など）が対応表でない | `キーと値の組で指定してください（値: {値}）`。Config 全体のときの path は `（ファイル全体）`（D-57） |
+| 名前が決まっている項目に、知らない名前がある | `知らない項目です`（path はその項目の位置。例: `products.product_a.weight`。D-55） |
+| QC ID・ラベル・プロダクト名のキーが文字列でない | `キーは文字列で指定してください（値: {値}）`（path は `{親の path}.{str(キー)}`。D-56） |
+| 五段階のラベルを文字列にそろえるとぶつかる | `ラベルが重なっています（{ラベル}）`（path は `normalization`。D-56） |
 | 未定義の QC（`defaults.weights`・上書き） | `defaults.eligible に無い QC です` |
 | 算出対象の QC が1つも無い | `算出対象の QC がありません`（path は `defaults.eligible` か `products.{product_id}.eligible`） |
 
@@ -1170,9 +1170,9 @@ class ConfigError(Exception):
 | 差の閾値が正 | `0 以下で指定してください（値: {値}）` |
 | 率の閾値が範囲外 | `0〜1 で指定してください（値: {値}）` |
 | 閾値が小数第2位を超える | `小数第2位までで指定してください（値: {値}）` |
-| 日数・年数が範囲外または整数でない | `1〜{上限} の整数で指定してください（値: {値}）`（上限は `window_days` 90、`benchmark_report_days`・`pool_retention_days` 365、`retention_years` 10。D-57） |
-| Config 全体が対応表でない | `キーと値の組で指定してください（値: {値}）`（path は `（ファイル全体）`。D-55） |
-| 10項目のほかの名前がある | `知らない項目です`（D-53） |
+| 日数・年数が範囲外または整数でない | `1〜{上限} の整数で指定してください（値: {値}）`（上限は `window_days` 90、`benchmark_report_days`・`pool_retention_days` 365、`retention_years` 10。D-59） |
+| Config 全体が対応表でない | `キーと値の組で指定してください（値: {値}）`（path は `（ファイル全体）`。D-57） |
+| 10項目のほかの名前がある | `知らない項目です`（D-55） |
 | `timezone` が `Asia/Tokyo` 以外 | `Asia/Tokyo だけ指定できます（値: {値}）` |
 
 ### `CoreInputError`

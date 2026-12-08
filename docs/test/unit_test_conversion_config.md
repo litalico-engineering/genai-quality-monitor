@@ -1,6 +1,6 @@
 # 単体テスト要件: Config の検証・変換ステップ・1件スコア化のエラー
 
-**対象の仕様**: [設計ドキュメント 3章 3-4 Config の検証](../design/03-core-functions.md#3-4-config-の検証coreconfig_validationpy)、[3-5 変換ステップ](../design/03-core-functions.md#3-5-変換ステップcoreconversionpy)、[3-6 `score_one`](../design/03-core-functions.md#3-6-総合品質スコア化corescoringpy)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md)、[設計検討メモ D-10・D-14・D-20・D-22・D-23・D-24・D-47・D-53〜D-57](../design/design-notes.md)
+**対象の仕様**: [設計ドキュメント 3章 3-4 Config の検証](../design/03-core-functions.md#3-4-config-の検証coreconfig_validationpy)、[3-5 変換ステップ](../design/03-core-functions.md#3-5-変換ステップcoreconversionpy)、[3-6 `score_one`](../design/03-core-functions.md#3-6-総合品質スコア化corescoringpy)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md)、[設計検討メモ D-10・D-14・D-20・D-22・D-23・D-24・D-47・D-55〜D-59](../design/design-notes.md)
 **関連**: [単体テスト要件: 総合品質スコア化（正常系・ハードゲート）](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)、[要件定義 前準備④ 設定ファイル](../requirements/mock_prep_requirements.md)
 
 この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全158件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
@@ -156,16 +156,16 @@ flowchart TD
 | VS-49 | 異常系 | — | 重みに `.inf` は受け付けない。重みには上限が無いので、範囲ではなく「数でない」として弾く（D-47） | `defaults.weights.QC-01: .inf` | `ConfigError`、problems = [(`defaults.weights.QC-01`, `数を指定してください（値: inf）`)] |
 | VS-50 | 異常系 | — | `defaults` が空の対応表でも、`eligible`・`weights` が無いことをそれぞれ弾く。`defaults` 自体が無い（VS-37 の親）ときと違い、対応表としては読めているので中を確かめる | `defaults: {}`、`products` を消す（QC の一覧が決まらず、上書きの QC がすべて「無い QC」になるため） | `ConfigError`、problems = [(`defaults.eligible`, `必須の項目がありません`), (`defaults.weights`, `必須の項目がありません`)] |
 | VS-51 | 異常系 | — | 出力形式に文字列でない値（リスト）を書いても、途中で落ちずに形式の誤りとして弾く（誤りは全部 `ConfigError` に集める: P5）。マッピングのキーは確かめない（D-25 U1） | `judge_output_format: [ternary]` | `ConfigError`、problems = [(`judge_output_format`, `ternary か five_level を指定してください（値: ['ternary']）`)] |
-| VS-52 | 異常系 | — | 最上位に知らない項目名があれば弾く。`products` の打ち間違いで上書きが黙って消えないようにする（D-53） | `products` のキー名を `product` に変える | `ConfigError`、problems = [(`product`, `知らない項目です`)] |
-| VS-53 | 異常系 | — | `defaults` の下に知らない項目名があれば弾く（D-53） | `defaults.weight: {QC-01: 1.0}` を足す（`defaults.weights` はそのまま） | `ConfigError`、problems = [(`defaults.weight`, `知らない項目です`)] |
-| VS-54 | 異常系 | — | 上書きの下に知らない項目名があれば弾く。重みの上書きだけが黙って消えないようにする（D-53） | `products.product_a.weights` のキー名を `weight` に変える | `ConfigError`、problems = [(`products.product_a.weight`, `知らない項目です`)] |
-| VS-55 | 異常系 | — | QC ID のキーが整数なら弾き、QC の一覧に入れない（重みが無いという誤りを重ねて出さない: D-54） | `defaults.eligible` に `1: true` を足す | `ConfigError`、problems = [(`defaults.eligible.1`, `キーは文字列で指定してください（値: 1）`)] |
-| VS-56 | 異常系 | — | 上書きの QC ID のキーが `None`（YAML の `~:`）なら弾く（D-54） | `products.product_a.eligible` に `~: false` を足す | `ConfigError`、problems = [(`products.product_a.eligible.None`, `キーは文字列で指定してください（値: None）`)] |
-| VS-57 | 異常系 | — | プロダクト名のキーが整数なら弾く（D-54） | `products` に `1: {weights: {QC-01: 2.0}}` を足す | `ConfigError`、problems = [(`products.1`, `キーは文字列で指定してください（値: 1）`)] |
-| VS-58 | 異常系 | VS-02 | 三値のラベルのキーは文字列だけ。整数を文字列にそろえるのは五段階だけ（D-54） | `normalization` に `true: 3.0` を足す | `ConfigError`、problems = [(`normalization.True`, `キーは文字列で指定してください（値: True）`)] |
-| VS-59 | 異常系 | VS-02 | 五段階のラベルで、整数と文字列が文字列にそろえてぶつかれば弾く（片方が黙って消えないようにする: D-54） | YAML-S5 に `"5": 3.5` を足す | `ConfigError`、problems = [(`normalization`, `ラベルが重なっています（5）`)] |
-| VS-60 | 異常系 | — | Config 全体が対応表でなければ、途中で落ちずに1件だけ弾く（YAML が空のとき: D-55） | `raw` = `None` | `ConfigError`、problems = [(`（ファイル全体）`, `キーと値の組で指定してください（値: None）`)] |
-| VS-61 | 正常系 | — | 検証を通った Config の対応表は書き換えられない（D-56） | YAML-S を検証し、`normalization["OK"]`・`default_eligible["QC-01"]`・`default_weights["QC-01"]`・`product_overrides["product_a"]`・`product_overrides["product_a"].weights["QC-03"]` に代入する | どれも `TypeError` |
+| VS-52 | 異常系 | — | 最上位に知らない項目名があれば弾く。`products` の打ち間違いで上書きが黙って消えないようにする（D-55） | `products` のキー名を `product` に変える | `ConfigError`、problems = [(`product`, `知らない項目です`)] |
+| VS-53 | 異常系 | — | `defaults` の下に知らない項目名があれば弾く（D-55） | `defaults.weight: {QC-01: 1.0}` を足す（`defaults.weights` はそのまま） | `ConfigError`、problems = [(`defaults.weight`, `知らない項目です`)] |
+| VS-54 | 異常系 | — | 上書きの下に知らない項目名があれば弾く。重みの上書きだけが黙って消えないようにする（D-55） | `products.product_a.weights` のキー名を `weight` に変える | `ConfigError`、problems = [(`products.product_a.weight`, `知らない項目です`)] |
+| VS-55 | 異常系 | — | QC ID のキーが整数なら弾き、QC の一覧に入れない（重みが無いという誤りを重ねて出さない: D-56） | `defaults.eligible` に `1: true` を足す | `ConfigError`、problems = [(`defaults.eligible.1`, `キーは文字列で指定してください（値: 1）`)] |
+| VS-56 | 異常系 | — | 上書きの QC ID のキーが `None`（YAML の `~:`）なら弾く（D-56） | `products.product_a.eligible` に `~: false` を足す | `ConfigError`、problems = [(`products.product_a.eligible.None`, `キーは文字列で指定してください（値: None）`)] |
+| VS-57 | 異常系 | — | プロダクト名のキーが整数なら弾く（D-56） | `products` に `1: {weights: {QC-01: 2.0}}` を足す | `ConfigError`、problems = [(`products.1`, `キーは文字列で指定してください（値: 1）`)] |
+| VS-58 | 異常系 | VS-02 | 三値のラベルのキーは文字列だけ。整数を文字列にそろえるのは五段階だけ（D-56） | `normalization` に `true: 3.0` を足す | `ConfigError`、problems = [(`normalization.True`, `キーは文字列で指定してください（値: True）`)] |
+| VS-59 | 異常系 | VS-02 | 五段階のラベルで、整数と文字列が文字列にそろえてぶつかれば弾く（片方が黙って消えないようにする: D-56） | YAML-S5 に `"5": 3.5` を足す | `ConfigError`、problems = [(`normalization`, `ラベルが重なっています（5）`)] |
+| VS-60 | 異常系 | — | Config 全体が対応表でなければ、途中で落ちずに1件だけ弾く（YAML が空のとき: D-57） | `raw` = `None` | `ConfigError`、problems = [(`（ファイル全体）`, `キーと値の組で指定してください（値: None）`)] |
+| VS-61 | 正常系 | — | 検証を通った Config の対応表は書き換えられない（D-58） | YAML-S を検証し、`normalization["OK"]`・`default_eligible["QC-01"]`・`default_weights["QC-01"]`・`product_overrides["product_a"]`・`product_overrides["product_a"].weights["QC-03"]` に代入する | どれも `TypeError` |
 
 ### 5-2. `validate_detection_config`
 
@@ -202,15 +202,15 @@ flowchart TD
 | VD-28 | 異常系 | — | 日数にも真偽値は受け付けない（Python では `True` が整数 1 として扱えてしまうため: D-25 U3） | `window_days: true` | `ConfigError`、problems = [(`window_days`, `数を指定してください（値: True）`)] |
 | VD-29 | 異常系 | — | 範囲外かつ小数第3位がある閾値は、範囲の問題1件だけ（D-25 U2） | `floor: 4.155` | `ConfigError`、problems = [(`floor`, `0.0〜4.0 で指定してください（値: 4.155）`)] |
 | VD-30 | 境界値 | VD-23 | 整数パーセント（2% = `0.02`）の率の閾値は通る（D-38 K14） | `hard_gate_rate_threshold: 0.02` | `DetectionConfig`（`hard_gate_rate_threshold` = 0.02） |
-| VD-32 | 境界値 | VD-33 | `window_days` の上限 90 は通る（D-57） | `window_days: 90` | `DetectionConfig`（`window_days` = 90） |
-| VD-33 | 境界値 | VD-32 | `window_days` が 90 を超えれば弾く（D-57） | `window_days: 91` | `ConfigError`、problems = [(`window_days`, `1〜90 の整数で指定してください（値: 91）`)] |
-| VD-34 | 境界値 | VD-35 | `benchmark_report_days` の上限 365 は通る（D-57） | `benchmark_report_days: 365` | `DetectionConfig`（`benchmark_report_days` = 365） |
-| VD-35 | 境界値 | VD-34 | `benchmark_report_days` が 365 を超えれば弾く（D-57） | `benchmark_report_days: 366` | `ConfigError`、problems = [(`benchmark_report_days`, `1〜365 の整数で指定してください（値: 366）`)] |
-| VD-36 | 異常系 | — | `pool_retention_days` も 365 を超えれば弾く（D-57） | `pool_retention_days: 366` | `ConfigError`、problems = [(`pool_retention_days`, `1〜365 の整数で指定してください（値: 366）`)] |
-| VD-37 | 境界値 | VD-38 | `retention_years` の上限 10 は通る（D-57） | `retention_years: 10` | `DetectionConfig`（`retention_years` = 10） |
-| VD-38 | 境界値 | VD-37 | `retention_years` が 10 を超えれば弾く（D-57） | `retention_years: 11` | `ConfigError`、problems = [(`retention_years`, `1〜10 の整数で指定してください（値: 11）`)] |
-| VD-39 | 異常系 | — | 10項目のほかの名前があれば弾く（打ち間違い: D-53） | `flor: 3.2` を足す（`floor` はそのまま） | `ConfigError`、problems = [(`flor`, `知らない項目です`)] |
-| VD-40 | 異常系 | — | Config 全体が対応表でなければ、途中で落ちずに1件だけ弾く（D-55） | `raw` = `None` | `ConfigError`、problems = [(`（ファイル全体）`, `キーと値の組で指定してください（値: None）`)] |
+| VD-32 | 境界値 | VD-33 | `window_days` の上限 90 は通る（D-59） | `window_days: 90` | `DetectionConfig`（`window_days` = 90） |
+| VD-33 | 境界値 | VD-32 | `window_days` が 90 を超えれば弾く（D-59） | `window_days: 91` | `ConfigError`、problems = [(`window_days`, `1〜90 の整数で指定してください（値: 91）`)] |
+| VD-34 | 境界値 | VD-35 | `benchmark_report_days` の上限 365 は通る（D-59） | `benchmark_report_days: 365` | `DetectionConfig`（`benchmark_report_days` = 365） |
+| VD-35 | 境界値 | VD-34 | `benchmark_report_days` が 365 を超えれば弾く（D-59） | `benchmark_report_days: 366` | `ConfigError`、problems = [(`benchmark_report_days`, `1〜365 の整数で指定してください（値: 366）`)] |
+| VD-36 | 異常系 | — | `pool_retention_days` も 365 を超えれば弾く（D-59） | `pool_retention_days: 366` | `ConfigError`、problems = [(`pool_retention_days`, `1〜365 の整数で指定してください（値: 366）`)] |
+| VD-37 | 境界値 | VD-38 | `retention_years` の上限 10 は通る（D-59） | `retention_years: 10` | `DetectionConfig`（`retention_years` = 10） |
+| VD-38 | 境界値 | VD-37 | `retention_years` が 10 を超えれば弾く（D-59） | `retention_years: 11` | `ConfigError`、problems = [(`retention_years`, `1〜10 の整数で指定してください（値: 11）`)] |
+| VD-39 | 異常系 | — | 10項目のほかの名前があれば弾く（打ち間違い: D-55） | `flor: 3.2` を足す（`floor` はそのまま） | `ConfigError`、problems = [(`flor`, `知らない項目です`)] |
+| VD-40 | 異常系 | — | Config 全体が対応表でなければ、途中で落ちずに1件だけ弾く（D-57） | `raw` = `None` | `ConfigError`、problems = [(`（ファイル全体）`, `キーと値の組で指定してください（値: None）`)] |
 
 ### 5-3. `resolve_product_config`
 
