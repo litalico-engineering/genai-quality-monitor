@@ -444,6 +444,16 @@ class ValidateScoringConfigMultipleProblemsTest(ConfigErrorAssertions):
         )
 
 
+class ValidateScoringConfigShapeTest(ConfigErrorAssertions):
+    def test_vs60_whole_config_that_is_not_a_mapping_is_rejected_once(self) -> None:
+        """D-55: YAML が空なら None になる。途中で落ちずに1件だけ弾く。"""
+        self.assertProblems(
+            validate_scoring_config,
+            None,  # type: ignore[arg-type]
+            [("（ファイル全体）", "キーと値の組で指定してください（値: None）")],
+        )
+
+
 # --- 5-2. validate_detection_config -------------------------------------------
 
 
@@ -584,6 +594,16 @@ class ValidateDetectionConfigDaysAndOthersTest(DetectionConfigCase):
 
     def test_vd28_boolean_window_days_is_rejected(self) -> None:
         self._rejected("window_days", True, "数を指定してください（値: True）")
+
+
+
+    def test_vd40_whole_config_that_is_not_a_mapping_is_rejected_once(self) -> None:
+        """D-55: 途中で落ちずに1件だけ弾く。"""
+        self.assertProblems(
+            validate_detection_config,
+            None,  # type: ignore[arg-type]
+            [("（ファイル全体）", "キーと値の組で指定してください（値: None）")],
+        )
 
 
 if __name__ == "__main__":

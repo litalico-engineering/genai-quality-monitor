@@ -13,6 +13,7 @@ from typing import Any, Callable, Mapping
 from .errors import ConfigError, ConfigProblem
 from .models import DetectionConfig, QcOverride, ScoringConfig
 
+WHOLE_FILE = "（ファイル全体）"  # Config 全体を指す path（D-55）
 REQUIRED = "必須の項目がありません"
 NOT_A_MAPPING = "キーと値の組で指定してください（値: {value!r}）"
 NOT_A_STRING = "文字列で指定してください（値: {value!r}）"
@@ -27,6 +28,12 @@ FORMAT_LABELS: dict[str, frozenset[str]] = {
 
 # 値を確かめる関数。問題が無ければ None、あれば reason を返す。
 Check = Callable[[float], str | None]
+
+
+def _check_whole(raw: Any) -> None:
+    """Config 全体が対応表でなければ、その1件だけで止める（YAML が空なら None: D-55）。"""
+    if not isinstance(raw, Mapping):
+        raise ConfigError([ConfigProblem(WHOLE_FILE, NOT_A_MAPPING.format(value=raw))])
 
 
 class _Problems:
@@ -194,6 +201,7 @@ def _normalization(problems: _Problems, raw: Mapping[str, Any], fmt: str | None)
 
 def validate_scoring_config(raw: Mapping[str, Any]) -> ScoringConfig:
     """変換ステップ Config を検証し、ScoringConfig にする。不正なら ConfigError。"""
+    _check_whole(raw)
     problems = _Problems()
     config_version = _config_version(problems, raw)
     fmt = _judge_output_format(problems, raw)
@@ -263,6 +271,7 @@ _TWO_DECIMALS = _at_most_decimals(2, "2")
 
 def validate_detection_config(raw: Mapping[str, Any]) -> DetectionConfig:
     """異常検知 Config を検証し、DetectionConfig にする。不正なら ConfigError。"""
+    _check_whole(raw)
     problems = _Problems()
     values: dict[str, Any] = {}
 
