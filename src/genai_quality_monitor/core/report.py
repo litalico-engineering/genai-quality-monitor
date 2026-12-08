@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Any, Iterable, Sequence
+from types import MappingProxyType
+from typing import Any, Iterable, Mapping, Sequence
 
 from .benchmark import summarize_runs
 from .errors import CoreInputError, CoreInputErrorCode
@@ -159,7 +160,7 @@ def _criteria_table(criteria: Sequence[CriterionResult]) -> ReportTable:
         }
         for c in sorted(criteria, key=lambda c: _CRITERION_ORDER.index(c.kind))
     )
-    return ReportTable(name="criteria", title="劣化検知の基準", columns=columns, rows=rows)
+    return _table(name="criteria", title="劣化検知の基準", columns=columns, rows=rows)
 
 
 def _daily_trend_table(days: Sequence[DayStats], history: Sequence[Alert], span_days: int) -> ReportTable:
@@ -192,7 +193,7 @@ def _daily_trend_table(days: Sequence[DayStats], history: Sequence[Alert], span_
         row["版の変化"] = VERSION_BOUNDARY if boundary else ""
         row["アラート"] = _alerts_on(day, history)
         rows.append(row)
-    return ReportTable(
+    return _table(
         name="daily_trend", title=f"日別の推移（直近{span_days}日）", columns=columns, rows=tuple(rows)
     )
 
@@ -226,7 +227,7 @@ def _thumbs_down_table(td_rows: Sequence[ThumbsDownRow]) -> ReportTable:
         row["コメント"] = " / ".join(r.comments)
         row["同じ人間評価が付いた行数"] = r.shared_feedback_rows
         rows.append(row)
-    return ReportTable(name="thumbs_down", title="thumbs_down が付いた評価", columns=columns, rows=tuple(rows))
+    return _table(name="thumbs_down", title="thumbs_down が付いた評価", columns=columns, rows=tuple(rows))
 
 
 def _benchmark_runs_table(summaries: Sequence[BenchmarkSummary], report_days: int) -> ReportTable:
@@ -252,7 +253,7 @@ def _benchmark_runs_table(summaries: Sequence[BenchmarkSummary], report_days: in
         }
         for s in summaries
     )
-    return ReportTable(
+    return _table(
         name="benchmark_runs", title=f"回帰の実行（直近{report_days}日）", columns=columns, rows=rows
     )
 
@@ -277,3 +278,10 @@ def _percent(part: int, whole: int) -> Decimal | None:
 def _score(value: float | None) -> Decimal | None:
     """保存されたスコアを10進のまま丸める（D-53）。"""
     return None if value is None else round_decimal_for_compare(Decimal(str(value)))
+
+
+def _table(name: str, title: str, columns: tuple[str, ...], rows: Iterable[Mapping[str, Any]]) -> ReportTable:
+    """行を写して MappingProxyType で包み、書き換えられないようにする（P2・D-77）。"""
+    return ReportTable(
+        name=name, title=title, columns=columns, rows=tuple(MappingProxyType(dict(row)) for row in rows)
+    )

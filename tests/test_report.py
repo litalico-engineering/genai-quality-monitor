@@ -218,6 +218,13 @@ class ReportShapeTest(unittest.TestCase):
         self.assertNotIn("14日", trend.title)
         self.assertIn("30日", table(report, "benchmark_runs").title)
 
+    def test_re48_rows_cannot_be_rewritten(self) -> None:
+        report = build_daily_report(report_input(benchmark_results=two_runs()))
+        for t in report.tables:
+            for row in t.rows:
+                with self.subTest(table=t.name), self.assertRaises(TypeError):
+                    row[t.columns[0]] = "書き換え"  # type: ignore[index]
+
     def test_rows_follow_columns(self) -> None:
         # 列の位置で取り出す前提（行のキーの並び = columns）を確かめる。
         for t in build_daily_report(report_input(benchmark_results=two_runs())).tables:
