@@ -227,7 +227,7 @@ classDiagram
 | `ThumbsDownRow` | `target_date`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]`, `shared_feedback_rows: int`（同じ人間評価が付いた行数。D-37） | thumbs_down の付いた評価1件 |
 | `DailyReportInput` | `product_id`, `base_date`, `aggregate`, `detection`, `alert_history: tuple[Alert, ...]`, `benchmark_results: tuple[BenchmarkRunResult, ...]`, `thumbs_down_rows`, `detection_config` | レポート生成に渡すもの一式 |
 
-`ScoringConfig`・`QcOverride` の `Mapping` の項目は、検証（3-4）が作った dict を `MappingProxyType` で包んだもので、書き換えられない（書き換えると `TypeError`。D-58）。書き換えてよいのは検証の中だけ。
+`ScoringConfig`・`QcOverride` の `Mapping` の項目は、検証（3-4）が作った dict を `MappingProxyType` で包んだもので、書き換えられない（書き換えると `TypeError`。D-58）。書き換えてよいのは検証の中だけ。`ProductScoringConfig` の `Mapping` の項目も、作るときに dict に写してから `MappingProxyType` で包むので書き換えられない（渡した元の dict を後で変えても影響しない。D-60）。
 
 ---
 
@@ -320,7 +320,7 @@ def normalize(raw: RawJudgeResult, config: ProductScoringConfig) -> Mapping[str,
 | | |
 |---|---|
 | 役割 | Judge 生評価のラベルを 0.0〜4.0 のスコアにする |
-| 規則 | ・算出対象かどうかは見ない（それは `score_one` の仕事）<br/>・確かめる順番: 形式 → 未定義の QC → ラベル。最初に見つかった誤り1つを返す<br/>・QC は ID の昇順に確かめる（どの誤りを返すかを決まった形にする）<br/>・**生評価に無い QC（キーが無い、または値が null）はエラーにせず、スコアを `None` にする**。Judge が QC を出さなくなっても（プロダクトが QC を外した場合など）ここでは止めない<br/>・ラベルは `None` かどうかを先に見てから、`str(label)` にしてマッピングを引く（`5` も `"5"` も同じ。`str(None)` は `"None"` になるため順番が大事）<br/>・成功なら **Config の全 QC の分** を返す（QC 名を残し、評価の無い QC は `None`） |
+| 規則 | ・算出対象かどうかは見ない（それは `score_one` の仕事）<br/>・確かめる順番: 形式 → 未定義の QC → ラベル。最初に見つかった誤り1つを返す<br/>・QC は ID の昇順に確かめる（どの誤りを返すかを決まった形にする）<br/>・**生評価に無い QC（キーが無い、または値が null）はエラーにせず、スコアを `None` にする**。Judge が QC を出さなくなっても（プロダクトが QC を外した場合など）ここでは止めない<br/>・ラベルは `None` かどうかを先に見てから、`str(label)` にしてマッピングを引く（`5` も `"5"` も同じ。`str(None)` は `"None"` になるため順番が大事）。前後の空白は取り除かない（`"OK "` は `UNKNOWN_LABEL`: D-61）<br/>・成功なら **Config の全 QC の分** を返す（QC 名を残し、評価の無い QC は `None`） |
 | エラー | `FORMAT_MISMATCH`（`output_format` が Config と違う）／ `UNKNOWN_QC`（Config に無い QC がある。**値が null でもキーがあれば対象**: D-24）／ `UNKNOWN_LABEL`（マッピングに無いラベル）。`detail` の文言は 3-15 |
 | 例 | 三値・Config の QC が QC-01〜03 で、生評価が `{"QC-01": "OK", "QC-02": "warning"}` → `{"QC-01": 4.0, "QC-02": 2.0, "QC-03": None}` |
 
@@ -334,7 +334,7 @@ def decide_weights(config: ProductScoringConfig) -> Mapping[str, float]
 | | |
 |---|---|
 | 役割 | 全 QC の算出対象フラグ・重みを返す |
-| 規則 | プロダクト用 Config から取り出すだけ。モデル図の Step を、コード上でも1つずつ見えるようにするために関数にしておく |
+| 規則 | プロダクト用 Config から取り出すだけ。モデル図の Step を、コード上でも1つずつ見えるようにするために関数にしておく。返す対応表は書き換えられない（`MappingProxyType`。`normalize` の返り値も同じ: D-60） |
 | エラー | なし |
 
 ---

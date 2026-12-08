@@ -263,6 +263,7 @@ flowchart TD
 | NM-23 | 境界値 | NM-22 | 五段階の下側の範囲外（`0`）も `UNKNOWN_LABEL`（上側は NM-17） | Config-B5、`output_format: "five_level"`、QC-01 = `0` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-01")`、`detail` = `QC-01 のラベル「0」は正規化マッピングにありません（形式: five_level）` |
 | NM-24 | 異常系 | NM-12 | 未定義の QC の確認順は文字列の昇順で、`QC-10` が `QC-2` より先になる（D-39 K16） | Config-B、Raw-B に `QC-2` = `"OK"`、`QC-10` = `"OK"` を足す | `ScoringError(UNKNOWN_QC, qc_id="QC-10")`、`detail` = `QC-10 は Config に定義がありません` |
 | NM-25 | 異常系 | NM-15 | ラベルの確認順も文字列の昇順（D-39 K16） | Config-K、`QC-2` = `"good"`、`QC-10` = `"bad"` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-10")`、`detail` = `QC-10 のラベル「bad」は正規化マッピングにありません（形式: ternary）` |
+| NM-26 | 異常系 | NM-16 | ラベルの前後の空白は取り除かず、そのまま引く（`"OK "`・`" OK"` は `"OK"` とは別物。D-61） | Config-B、QC-01 = `"OK "`／`" OK"` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-01")`、`detail` = `QC-01 のラベル「OK 」は正規化マッピングにありません（形式: ternary）`（`" OK"` も同じ形） |
 
 ### 5-5. `decide_eligibility`（②）／ `decide_weights`（③）
 
@@ -270,6 +271,17 @@ flowchart TD
 |---|---|---|---|---|
 | DE-01 | 正常系 | 全 QC の算出対象フラグを返す | Config-A | QC-01〜QC-03・QC-05 = `true`、QC-04 = `false` |
 | DW-01 | 正常系 | 全 QC の重みを返す | Config-A | QC-03 = 2.0、他は 1.0 |
+
+### 5-5b. 書き換えられないこと
+
+`ProductScoringConfig` と、`normalize`・`decide_eligibility`・`decide_weights` が返す Mapping は読み取り専用（`types.MappingProxyType`。D-60）。後の処理（`score_one` など）が誤って書き換えても、他の評価やプロダクトに影響しないようにする。
+
+| ケースID | 区分 | 検証目的 | 入力値 | 期待される出力 |
+|---|---|---|---|---|
+| IM-01 | 異常系 | 合成結果の `normalization`・`eligible`・`weights` は、値の代入も削除もできない | ScoringConfig-S、`product_a` | どちらも `TypeError` |
+| IM-02 | 正常系 | `ProductScoringConfig` を作った後に、渡した元の dict を書き換えても影響しない | Config-B と同じ値の dict で作り、元の dict を書き換える | Config-B と等しいまま |
+| IM-03 | 正常系 | 合成しても、元の `ScoringConfig` は変わらない | ScoringConfig-S を `product_a` で合成 | ScoringConfig-S と等しいまま |
+| IM-04 | 異常系 | `normalize`・`decide_eligibility`・`decide_weights` が返す Mapping には代入できない | Config-B・Raw-B／Config-A | `TypeError` |
 
 ### 5-6. `score_one`: 成功時の値の形とエラーの経路
 
@@ -316,7 +328,7 @@ flowchart TD
 * 期待値の計算例: SE-02 は QC-03 = 2.0・重み 2.0 なので、調整後 `4.0 − 0.5 × 2.0 × 2.0² = 0.0`、フラット `4.0 − 0.5 × 1.0 × 2.0² = 2.0`。SE-03 は QC-04 が算出対象外なので減点なしの 4.0。
 * SE-01〜SE-03 の `result` の値は、計算の正しさではなく「成功の経路を通ったこと」を見るために書いている。計算そのものは関連文書で確かめる。
 * VS-08 の「余分」のラベルは文字列の昇順（大文字が先）なので `OK, critical, warning` になる。
-* ID は他の文書（HG・N・B・IH・PS・SO・EX・PN・FL・CL など）とかぶらないようにしている。5-7 の AX は「評価軸（axis）の追加」、5-3b の CF は「共通の前提（fixture）」。
+* ID は他の文書（HG・N・B・IH・PS・SO・EX・PN・FL・CL など）とかぶらないようにしている。5-7 の AX は「評価軸（axis）の追加」、5-3b の CF は「共通の前提（fixture）」、5-5b の IM は「書き換えられない（immutable）」。
 * 5-7 は Config の検証と1件スコア化までを見る。足した QC が日次集計の QC ごとの平均にどう出るか（算出対象外の評価やスコアが `None` の評価は数えないので、足す前の日は件数0で `None`）は、[集計・検知の文書](unit_test_aggregation_detection.md) の DS-04・DS-05 と同じ規則で決まる。
 * 以前ここに挙げていた未確認11点（`ConfigError` の持ち方、weights だけにある QC、`products` が無いとき、必須キーが無いとき、整数・真偽値、算出対象フラグの型、`timezone`、閾値の桁数、算出対象が無い上書き、null の未定義 QC、`detail` の文言）は、[設計検討メモ D-24](../design/design-notes.md) と [3章 3-15](../design/03-core-functions.md) で決まり、ケースに入れた。
 

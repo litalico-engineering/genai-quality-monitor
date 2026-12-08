@@ -1,14 +1,31 @@
 """コアの単体テストで共通に使う前提（フィクスチャ）。
 
-docs/test/unit_test_conversion_config.md 3章「共通の前提」の YAML-S・YAML-S5・YAML-D。
-前提は値で定義する。
+docs/test/unit_test_conversion_config.md 3章「共通の前提」の YAML-S・YAML-S5・YAML-D・
+ScoringConfig-S・Config-A/B/B5/K・Raw-B。
+前提は値で定義する。ScoringConfig-S・Config-A/B/B5 が YAML-S・YAML-S5 を検証・合成した結果と
+同じであることは test_conversion.py の CF-01〜CF-03 で確かめる。
+生評価で「値が null」の QC は、今のパーサーと同じく QcJudgement(label=None) で表す。
 """
 
 from __future__ import annotations
 
-from typing import Any
+from datetime import datetime, timezone
+from typing import Any, Mapping
+
+from genai_quality_monitor.core.errors import ScoringError, ScoringErrorKind
+from genai_quality_monitor.core.models import (
+    ProductScoringConfig,
+    QcJudgement,
+    QcOverride,
+    RawJudgeResult,
+    ScoringConfig,
+)
 
 QC_IDS = ("QC-01", "QC-02", "QC-03", "QC-04", "QC-05")
+TERNARY = {"OK": 4.0, "warning": 2.0, "critical": 0.0}
+FIVE_LEVEL = {"5": 4.0, "4": 3.0, "3": 2.0, "2": 1.0, "1": 0.0}
+EVALUATED_AT = datetime(2026, 11, 26, 3, 0, tzinfo=timezone.utc)
+TRACE_ID = "t-001"
 
 
 # --- YAML の中身（cli が読み込んだ後の dict）-----------------------------------
@@ -52,3 +69,111 @@ def yaml_d() -> dict[str, Any]:
         "retention_years": 1,
         "timezone": "Asia/Tokyo",
     }
+
+
+# --- Config ------------------------------------------------------------------
+
+
+def product_config(
+    product_id: str = "product_b",
+    *,
+    config_version: str = "v1",
+    judge_output_format: str = "ternary",
+    normalization: Mapping[str, float] = TERNARY,
+    qc_ids: tuple[str, ...] = QC_IDS,
+    eligible: Mapping[str, bool] | None = None,
+    weights: Mapping[str, float] | None = None,
+) -> ProductScoringConfig:
+    """全 QC 算出対象・重み 1.0 を基本に、渡した所だけ変えた ProductScoringConfig。"""
+    return ProductScoringConfig(
+        product_id=product_id,
+        config_version=config_version,
+        judge_output_format=judge_output_format,
+        normalization=dict(normalization),
+        qc_ids=qc_ids,
+        eligible={qc: True for qc in qc_ids} | dict(eligible or {}),
+        weights={qc: 1.0 for qc in qc_ids} | dict(weights or {}),
+    )
+
+
+def scoring_config_s(product_overrides: Mapping[str, QcOverride] | None = None) -> ScoringConfig:
+    """ScoringConfig-S（YAML-S を検証した結果と同じ値。CF-01）。
+
+    product_overrides を渡すと上書きだけ差し替える（RP-07 の Product_A）。
+    """
+    if product_overrides is None:
+        product_overrides = {"product_a": QcOverride(eligible={"QC-04": False}, weights={"QC-03": 2.0})}
+    return ScoringConfig(
+        config_version="v1",
+        judge_output_format="ternary",
+        normalization=dict(TERNARY),
+        qc_ids=QC_IDS,
+        default_eligible={qc: True for qc in QC_IDS},
+        default_weights={qc: 1.0 for qc in QC_IDS},
+        product_overrides=product_overrides,
+    )
+
+
+# Config-A/B/B5（3章「共通の前提」。YAML-S・YAML-S5 を検証・合成した結果と同じ値: CF-02・CF-03）
+CONFIG_B = product_config()
+CONFIG_A = product_config("product_a", eligible={"QC-04": False}, weights={"QC-03": 2.0})
+CONFIG_B5 = product_config(judge_output_format="five_level", normalization=FIVE_LEVEL)
+CONFIG_K = product_config(qc_ids=("QC-10", "QC-2"))
+
+
+# --- 生評価 ------------------------------------------------------------------
+
+
+def raw(
+    labels: Mapping[str, Any],
+    *,
+    output_format: str = "ternary",
+    product_id: str = "product_b",
+) -> RawJudgeResult:
+    return RawJudgeResult(
+        trace_id=TRACE_ID,
+        product_id=product_id,
+        output_format=output_format,
+        qc_results={qc: QcJudgement(label=label) for qc, label in labels.items()},
+        evaluated_at_utc=EVALUATED_AT,
+    )
+
+
+def labels_b(changes: Mapping[str, Any] | None = None, *, drop: tuple[str, ...] = ()) -> dict[str, Any]:
+    """Raw-B のラベル（QC-01〜QC-05 すべて "OK"）から、渡した所だけ変える。"""
+    labels: dict[str, Any] = {qc: "OK" for qc in QC_IDS} | dict(changes or {})
+    for qc in drop:
+        del labels[qc]
+    return labels
+
+
+def labels_b5(changes: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """五段階のラベル（すべて整数 5）から、渡した所だけ変える。"""
+    return {qc: 5 for qc in QC_IDS} | dict(changes or {})
+
+
+# --- ScoringError（文言は設計 3-15）-------------------------------------------
+
+
+def scoring_error(kind: ScoringErrorKind, qc_id: str | None, detail: str) -> ScoringError:
+    return ScoringError(kind=kind, trace_id=TRACE_ID, qc_id=qc_id, detail=detail)
+
+
+def format_mismatch(raw_format: str, config_format: str) -> ScoringError:
+    return scoring_error(
+        ScoringErrorKind.FORMAT_MISMATCH,
+        None,
+        f"出力形式が Config と一致しません（生評価: {raw_format}, Config: {config_format}）",
+    )
+
+
+def unknown_qc(qc_id: str) -> ScoringError:
+    return scoring_error(ScoringErrorKind.UNKNOWN_QC, qc_id, f"{qc_id} は Config に定義がありません")
+
+
+def unknown_label(qc_id: str, label: str, config_format: str) -> ScoringError:
+    return scoring_error(
+        ScoringErrorKind.UNKNOWN_LABEL,
+        qc_id,
+        f"{qc_id} のラベル「{label}」は正規化マッピングにありません（形式: {config_format}）",
+    )
