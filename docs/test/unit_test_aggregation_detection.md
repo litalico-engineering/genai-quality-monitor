@@ -1,9 +1,9 @@
 # 単体テスト要件: 日次集計・劣化検知
 
 **対象の仕様**: [設計ドキュメント 3章 3-7 日次集計](../design/03-core-functions.md#3-7-日次集計coreaggregationpy)、[3-8 劣化検知](../design/03-core-functions.md#3-8-劣化検知coredetectionpy)、[3-2 共通の約束（P6・P7・P8）](../design/03-core-functions.md#3-2-全関数に共通する約束)
-**関連**: [設計検討メモ D-1・D-2・D-3・D-5・D-8・D-14・D-20・D-24・D-32・D-38・D-39・D-54・D-59・D-65・D-66・D-67](../design/design-notes.md)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)
+**関連**: [設計検討メモ D-1・D-2・D-3・D-5・D-8・D-14・D-20・D-24・D-32・D-38・D-39・D-54・D-59・D-64・D-65・D-66・D-67](../design/design-notes.md)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)
 
-この文書は、日次集計（`core/aggregation.py`）と劣化検知（`core/detection.py`）の単体テストケースを並べたもの（全73件: `discover_products` 2・`daily_stats` 15・`window_stats` 5・`aggregate_daily` 15・書き換えられないこと 2・検知 34）。
+この文書は、日次集計（`core/aggregation.py`）と劣化検知（`core/detection.py`）の単体テストケースを並べたもの（全91件: `discover_products` 2・`daily_stats` 18・`window_stats` 5・`aggregate_daily` 15・書き換えられないこと 2・検知 49）。
 
 ---
 
@@ -123,12 +123,15 @@ flowchart LR
 | DS-07 | 正常系 | DS-08 | 人間評価は人間評価の日付で数える（評価が別の日でも入る） | 11/25 の評価に `fb("f1", 11/26, thumbs_down)` | 評価の件数 0、人間評価の件数 1、thumbs_down 1 |
 | DS-08 | 境界値 | DS-07 | 評価の日でも、人間評価の日付が違えば数えない | DS-07 と同じデータで day = 11/25 | 評価の件数 1、人間評価の件数 0、人間bad率 None |
 | DS-09 | 正常系 | — | 同じ人間評価が複数の評価に付いていても1回だけ数える（N5） | 同じ `message_id` の評価2件（11/26）の両方に `fb("f1", 11/26, thumbs_down)` | 人間評価の件数 1、thumbs_down 1 |
-| DS-10 | 正常系 | — | 人間bad率 = thumbs_down ÷（thumbs_up + thumbs_down）（D-8） | 11/26 の人間評価: down 1、up 3 | 人間bad率 0.25 |
+| DS-10 | 正常系 | — | 人間bad率 = thumbs_down ÷（thumbs_up + thumbs_down）（D-8） | 11/26 の人間評価: down 1、up 3（4件とも別の回答に付いたもの） | 人間bad率 0.25 |
 | DS-11 | 境界値 | — | 人間評価が0件なら人間bad率は `None` | 11/26 に評価 4.0 が1件、人間評価なし | 人間評価の件数 0、人間bad率 None |
 | DS-12 | 異常系 | — | 1プロダクト分でないデータは受け付けない（P8） | 11/26 に `p1` と `p2` の評価が1件ずつ | `CoreInputError`: code = `MIXED_PRODUCTS`、expected = None、actual = ("p1", "p2")、文言 = `1プロダクト分のデータに複数の product_id が含まれています（p1, p2）` |
 | DS-13 | 正常系 | DS-14 | その日の評価の `config_version` を、重複を除いて昇順に並べる（D-38 R8） | 11/26 に3件（版 "v2"・"v1"・"v2"） | `config_versions=("v1", "v2")` |
 | DS-14 | 境界値 | DS-13 | 評価が0件の日は空 | 11/25 に "v1" の評価が1件だけ（day = 11/26） | `config_versions=()` |
 | DS-15 | 正常系 | — | 合計と日次スコアは10進どおりに出す（float で足して割ると 3.0149999999999997 になり、丸めると 3.01 になる: D-54） | 11/26 に 3.0、3.03（QC-01 も同じ値） | 件数 2、合計 6.03（float の和なら 6.029999999999999）、日次スコア 3.015。QC-01 の合計 6.03・平均 3.015 |
+| DS-16 | 正常系 | DS-17 | 同じ日に付け直した人間評価は、最新の1件だけを数える（D-64） | 11/26 の評価1件（回答 m1）に `fb("f1", 11/26 09:00, thumbs_up)` と `fb("f2", 11/26 10:00, thumbs_down)` | 人間評価の件数 1、thumbs_down 1、人間bad率 1.0 |
+| DS-17 | 境界値 | DS-16 | 日をまたいだ付け直しは数えず、最初の日の値で確定する（D-64） | 11/25 の評価1件（回答 m1）に `fb("f1", 11/25, thumbs_up)` と `fb("f2", 11/26, thumbs_down)` | day = 11/25: 人間評価の件数 1、thumbs_down 0。day = 11/26: 人間評価の件数 0、人間bad率 None |
+| DS-18 | 境界値 | — | 同じ回答・同じ日時の人間評価が2件あれば、`idempotency_key` の昇順で後ろのものを採り、入力の順番によらない（D-64） | 11/26 の評価1件（回答 m1）に、日時がどちらも 11/26 09:00 の `fb("f-a", thumbs_up)` と `fb("f-b", thumbs_down)`。この順と逆の順の2通りで渡す | どちらの順でも 人間評価の件数 1、thumbs_down 1 |
 
 ### 5-3. `window_stats`
 

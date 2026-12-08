@@ -488,7 +488,7 @@ def daily_stats(records: Sequence[EvaluationWithFeedback], day: date) -> DayStat
 | | |
 |---|---|
 | 役割 | 1日分（評価の `target_date_jst == day`）を数える |
-| 規則 | ・有効件数 = 保存されている評価の件数（スコア化エラーの件は保存されないので入らない）<br/>・`score_sum` は調整後スコアの合計<br/>・QCごとの合計・件数は、その QC が算出対象で、スコアが `None` でない評価だけで数える（即0点の評価も含める。どの軸が 0.0 だったかを見せるため）<br/>・人間評価は **人間評価の日付**（`FeedbackRecord.target_date_jst == day`）で数える。同じ `message_id` に評価が複数あると同じ人間評価が何度も出てくるので、`idempotency_key` で重複を除いてから数える<br/>・`human_bad_rate` = thumbs_down ÷（thumbs_up + thumbs_down）。0件なら `None`（D-8）<br/>・人間評価は、渡された評価に結合されたものだけを数える。読む期間より前の評価に、期間内に付いた人間評価は数えない（まれなので受け入れる: D-24）<br/>・`config_versions` は、その日の評価の `config_version` を重複を除いて昇順に並べる（評価が0件なら空。R8）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8）<br/>・合計（`score_sum`・QCごとの合計）は `Decimal(str(値))` で足してから float に戻す。日次スコア・QCごとの平均は、`Decimal(str(合計))` を件数で割ってから float に戻す（float で足して割ると、10進でちょうど .xx5 の平均がずれて丸めが変わるため: D-54） |
+| 規則 | ・有効件数 = 保存されている評価の件数（スコア化エラーの件は保存されないので入らない）<br/>・`score_sum` は調整後スコアの合計<br/>・QCごとの合計・件数は、その QC が算出対象で、スコアが `None` でない評価だけで数える（即0点の評価も含める。どの軸が 0.0 だったかを見せるため）<br/>・人間評価は **人間評価の日付**（`FeedbackRecord.target_date_jst == day`）で数える。同じ `message_id` に評価が複数あると同じ人間評価が何度も出てくるので、`idempotency_key` で重複を除いてから数える<br/>・同じ回答（`product_id` と `message_id` が同じ）に人間評価が複数あれば付け直しとみなし、最初の日（人間評価の日付が最も早い日）のうち `timestamp_utc` が最も新しい1件だけを数える（日時が同じなら `idempotency_key` の昇順で後ろのもの）。日をまたいだ付け直しは数えない（D-64）<br/>・`human_bad_rate` = thumbs_down ÷（thumbs_up + thumbs_down）。0件なら `None`（D-8）<br/>・人間評価は、渡された評価に結合されたものだけを数える。読む期間より前の評価に、期間内に付いた人間評価は数えない（まれなので受け入れる: D-24）<br/>・`config_versions` は、その日の評価の `config_version` を重複を除いて昇順に並べる（評価が0件なら空。R8）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8）<br/>・合計（`score_sum`・QCごとの合計）は `Decimal(str(値))` で足してから float に戻す。日次スコア・QCごとの平均は、`Decimal(str(合計))` を件数で割ってから float に戻す（float で足して割ると、10進でちょうど .xx5 の平均がずれて丸めが変わるため: D-54） |
 
 ### `window_stats`
 
@@ -614,7 +614,7 @@ def build_thumbs_down_rows(
 | | |
 |---|---|
 | 役割 | 人が thumbs_down を付けた評価を、Judge がどう採点したかと並べる（原因の切り分け「スコア高い × 人間評価は低い」用: D-15） |
-| 規則 | ・評価の日付が期間内で、thumbs_down が1つ以上付いた評価を対象にする<br/>・同じ評価に thumbs_down が複数あればコメントをまとめる（重複は `idempotency_key` で除く）<br/>・コメントが無い（`None`）thumbs_down は `comments` に入れない（空文字も入れない）。評価そのものは一覧に載せる（D-23）<br/>・`shared_feedback_rows` は、その行の thumbs_down（`idempotency_key`）が付いている、一覧の中の行数。1つの `message_id` に評価が複数あると同じ 👎 が何行にも並ぶので、件数を見誤らないよう各行に出す。1つの行に thumbs_down が複数あるときは、そのうち最大の行数を出す。ふつうは 1（D-37）<br/>・`comments` は人間評価の日時の古い順（D-24）。日時が同じなら人間評価の `idempotency_key` の昇順（D-25 R4）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8）<br/>・各行の `product_id` は評価の `product_id`（レポート生成が、ほかの入力と同じプロダクトかを確かめるため: D-74）<br/>・判定（「高い」の閾値）はしない |
+| 規則 | ・評価の日付が期間内で、thumbs_down が1つ以上付いた評価を対象にする<br/>・人間評価は、`daily_stats` と同じ規則（付け直しは最初の日の最新の1件だけ: D-64）で選んだものだけを見る<br/>・同じ評価に thumbs_down が複数あればコメントをまとめる（重複は `idempotency_key` で除く）<br/>・コメントが無い（`None`）thumbs_down は `comments` に入れない（空文字も入れない）。評価そのものは一覧に載せる（D-23）<br/>・`shared_feedback_rows` は、その行の thumbs_down（`idempotency_key`）が付いている、一覧の中の行数。1つの `message_id` に評価が複数あると同じ 👎 が何行にも並ぶので、件数を見誤らないよう各行に出す。1つの行に thumbs_down が複数あるときは、そのうち最大の行数を出す。ふつうは 1（D-37）<br/>・`comments` は人間評価の日時の古い順（D-24）。日時が同じなら人間評価の `idempotency_key` の昇順（D-25 R4）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8）<br/>・各行の `product_id` は評価の `product_id`（レポート生成が、ほかの入力と同じプロダクトかを確かめるため: D-74）<br/>・判定（「高い」の閾値）はしない |
 | 並び順 | 調整後スコアの高い順 → 止める前の値の高い順（`None` は最後）→ `trace_id` の昇順。Judge が高く付けたのに人が悪いとしたものが上に来る |
 
 ---
@@ -1118,7 +1118,7 @@ flowchart TB
 | N2 | 生評価に無い QC は、① `normalize` でエラーにせず **QC 名を残してスコアを `None`** にする。`score_one` で、算出対象なのに `None` なら `MISSING_QC`、算出対象外なら通す | Judge に「全 QC を出す」約束を課さずに、プロダクトが QC を外す運用を扱うため（Judge は未決: T1）。こちらは QC を消さずに足すだけにし、外すときは上書きで `false` にする。代わりに、算出対象外の QC の欠けには気づけない（スコアには影響しない）し、算出対象の QC の欠けが「Judge の欠け」か「上書きの直し忘れ」かは人が見分ける |
 | N3 | 1件スコア化の成功は、QCごとのスコアと算出対象フラグも持つ `ScoredJudgement` を返す | 保存に必要なものを1つの値で返すため |
 | N4 | ラベルは `None` かどうかを先に見てから、`str()` にして正規化マッピングを引く | 五段階の `5` と `"5"` を同じに扱うため。`str(None)` が `"None"` にならないよう先に見る |
-| N5 | 人間評価は人間評価の日付で数え、`idempotency_key` で重複を除く | 評価と人間評価の結合で同じ人間評価が複数回出るため |
+| N5 | 人間評価は人間評価の日付で数え、`idempotency_key` で重複を除く（同じ回答への付け直しは、最初の日の最新の1件だけを数える: D-64） | 評価と人間評価の結合で同じ人間評価が複数回出るため |
 | N6 | QCごとの日別平均には即0点の評価も含める | どの軸が 0.0 だったかを推移で見せるため |
 | N7 | thumbs_down の一覧は直近14日分 | 日別推移表と期間をそろえ、追加でデータを読まずに作るため |
 | N8 | 「1年」は 366 日、90日は 90 日で、どちらも日数で数える（D-81 で「カレンダーで1年前の同じ日付」から変えた） | 2/29 をまたいでも1年分を必ず残すため |
