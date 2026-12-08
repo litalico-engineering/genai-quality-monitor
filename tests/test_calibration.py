@@ -3,22 +3,31 @@
 ケースは docs/test/unit_test_benchmark_report.md の 5-5（TD）。期間は 11/13〜11/26。
 評価 E(...) は止める前の値（adjusted_score_unclamped）を持つ。フラットの止める前の値は一覧に
 出ないので、調整後と同じ値にしておく。
+
+人間評価は、アダプタが評価と同じ product_id・message_id で結び付けて渡す前提（D-89）。E(...) は
+渡された人間評価の product_id・message_id を評価のものにそろえる。同じ評価に付いた人間評価は
+「同じ回答」への付け直しなので、D-64 で1件だけが選ばれる。
 """
 
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from typing import Mapping, Sequence
 
 from genai_quality_monitor.core.calibration import build_thumbs_down_rows
 from genai_quality_monitor.core.errors import CoreInputError, CoreInputErrorCode
 from genai_quality_monitor.core.models import EvaluationRecord, EvaluationWithFeedback, FeedbackRecord
+from genai_quality_monitor.core.timeutil import target_date_jst
 
 from .core_fixtures import d
 
 START, END = d(11, 13), d(11, 26)
-DEFAULT_FB_TIME = datetime(2026, 11, 26, 1, 0, tzinfo=timezone.utc)
+JST_25_0900 = datetime(2026, 11, 25, 0, 0, tzinfo=timezone.utc)
+JST_26_0900 = datetime(2026, 11, 26, 0, 0, tzinfo=timezone.utc)
+JST_26_1000 = datetime(2026, 11, 26, 1, 0, tzinfo=timezone.utc)
+DEFAULT_FB_TIME = datetime(2026, 11, 26, 1, 0, tzinfo=timezone.utc)  # JST 11/26 10:00
 
 
 def down(
@@ -27,22 +36,21 @@ def down(
     at: datetime = DEFAULT_FB_TIME,
     *,
     rating: str = "thumbs_down",
-    message_id: str = "m-any",
-    product_id: str = "product_a",
 ) -> FeedbackRecord:
+    # product_id・message_id は E(...) が評価のものにそろえる
     return FeedbackRecord(
         idempotency_key=key,
-        product_id=product_id,
-        message_id=message_id,
+        product_id="",
+        message_id="",
         rating=rating,
         timestamp_utc=at,
-        target_date_jst=at.date(),
+        target_date_jst=target_date_jst(at),
         comment=comment,
     )
 
 
-def up(key: str = "u1") -> FeedbackRecord:
-    return down(key, rating="thumbs_up")
+def up(key: str = "u1", at: datetime = DEFAULT_FB_TIME) -> FeedbackRecord:
+    return down(key, at=at, rating="thumbs_up")
 
 
 def E(
@@ -75,7 +83,8 @@ def E(
         qc_eligible={qc: True for qc in (qc_scores or {})},
         config_version="v1",
     )
-    return EvaluationWithFeedback(evaluation=record, feedbacks=tuple(feedbacks))
+    linked = tuple(replace(f, product_id=record.product_id, message_id=record.message_id) for f in feedbacks)
+    return EvaluationWithFeedback(evaluation=record, feedbacks=linked)
 
 
 def rows(*records: EvaluationWithFeedback):
@@ -95,8 +104,8 @@ class ThumbsDownSelectionTest(unittest.TestCase):
     def test_td03_evaluation_without_feedback_is_not_listed(self) -> None:
         self.assertEqual(rows(E("t1")), ())
 
-    def test_td04_up_and_down_together_is_listed(self) -> None:
-        result = rows(E("t1", feedbacks=[up(), down(comment="不正確")]))
+    def test_td04_up_then_down_on_same_day_is_listed(self) -> None:
+        result = rows(E("t1", feedbacks=[up("u1", JST_26_0900), down("k1", "不正確", JST_26_1000)]))
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0].comments, ("不正確",))
 
@@ -124,10 +133,10 @@ class ThumbsDownSelectionTest(unittest.TestCase):
 
 
 class ThumbsDownCommentsTest(unittest.TestCase):
-    def test_td07_comments_of_many_thumbs_down_are_gathered(self) -> None:
-        result = rows(E("t1", feedbacks=[down("k1", "A"), down("k2", "B")]))
+    def test_td07_down_changed_on_same_day_shows_only_latest(self) -> None:
+        result = rows(E("t1", feedbacks=[down("k1", "A", JST_26_0900), down("k2", "B", JST_26_1000)]))
         self.assertEqual(len(result), 1)
-        self.assertEqual(sorted(result[0].comments), ["A", "B"])
+        self.assertEqual(result[0].comments, ("B",))
 
     def test_td08_same_feedback_twice_gives_one_comment(self) -> None:
         result = rows(E("t1", feedbacks=[down("k1", "A"), down("k1", "A")]))
@@ -138,16 +147,18 @@ class ThumbsDownCommentsTest(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0].comments, ())
 
-    def test_td15_comments_are_oldest_first(self) -> None:
-        later = datetime(2026, 11, 26, 1, 0, tzinfo=timezone.utc)  # JST 11/26 10:00
-        earlier = datetime(2026, 11, 25, 0, 0, tzinfo=timezone.utc)  # JST 11/25 09:00
-        result = rows(E("t1", feedbacks=[down("k1", "B", later), down("k2", "A", earlier)]))
-        self.assertEqual(result[0].comments, ("A", "B"))
+    def test_td15_down_then_up_on_later_day_keeps_first_day_down(self) -> None:
+        result = rows(E("t1", d(11, 25), feedbacks=[down("k1", "A", JST_25_0900), up("u1", JST_26_1000)]))
+        self.assertEqual([(r.trace_id, r.comments) for r in result], [("t1", ("A",))])
 
-    def test_td17_same_time_comments_order_by_idempotency_key(self) -> None:
-        same = datetime(2026, 11, 26, 1, 0, tzinfo=timezone.utc)
-        result = rows(E("t1", feedbacks=[down("k2", "B", same), down("k1", "A", same)]))
-        self.assertEqual(result[0].comments, ("A", "B"))
+    def test_td17_same_time_takes_larger_key_regardless_of_order(self) -> None:
+        a, b = down("k1", "A", JST_26_1000), down("k2", "B", JST_26_1000)
+        for feedbacks in ([a, b], [b, a]):
+            with self.subTest(order=[f.idempotency_key for f in feedbacks]):
+                self.assertEqual(rows(E("t1", feedbacks=feedbacks))[0].comments, ("B",))
+
+    def test_td23_up_then_down_on_later_day_is_not_listed(self) -> None:
+        self.assertEqual(rows(E("t1", d(11, 25), feedbacks=[up("u1", JST_25_0900), down("k1", "B", JST_26_1000)])), ())
 
 
 class ThumbsDownOrderTest(unittest.TestCase):
@@ -198,10 +209,10 @@ class ThumbsDownSharedRowsTest(unittest.TestCase):
                       E("t2", d(11, 12), message_id="m1", feedbacks=[down("k1")]))
         self.assertEqual([(r.trace_id, r.shared_feedback_rows) for r in result], [("t1", 1)])
 
-    def test_td20_row_with_many_thumbs_down_shows_the_maximum(self) -> None:
-        result = rows(E("t1", feedbacks=[down("k1"), down("k2")]), E("t2", feedbacks=[down("k1")]))
-        by_trace = {r.trace_id: r.shared_feedback_rows for r in result}
-        self.assertEqual(by_trace, {"t1": 2, "t2": 2})
+    def test_td20_down_then_up_on_same_day_is_not_listed(self) -> None:
+        result = rows(E("t1", message_id="m1", feedbacks=[down("k1", "A", JST_26_0900), up("u1", JST_26_1000)]),
+                      E("t2", message_id="m1", feedbacks=[down("k1", "A", JST_26_0900), up("u1", JST_26_1000)]))
+        self.assertEqual(result, ())
 
     def test_td21_duplicate_key_on_same_row_counts_rows(self) -> None:
         result = rows(E("t1", feedbacks=[down("k1", "A"), down("k1", "A")]))

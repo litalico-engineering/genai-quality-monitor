@@ -1,9 +1,9 @@
 # 単体テスト要件: ベンチマーク検証・キャリブレーション・レポート生成・その他
 
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
-**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69・D-70・D-71・D-72・D-73・D-74・D-75・D-76・D-77・D-81・D-82・D-83・D-84](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
+**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69・D-70・D-71・D-72・D-73・D-74・D-75・D-76・D-77・D-81・D-82・D-83・D-84・D-90](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
-この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全170件）。
+この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全171件）。
 
 ---
 
@@ -255,17 +255,17 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 
 ### 5-5. `build_thumbs_down_rows`
 
-期間は 11/13〜11/26。
+期間は 11/13〜11/26。E(…) に付けた人間評価は、その評価と同じ `product_id`・`message_id` を持つ（同じ評価に付けた人間評価は、同じ回答への付け直しとして D-64 で1件だけが選ばれる）。人間評価の日時は JST で書く。
 
 | ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
 |---|---|---|---|---|---|
 | TD-01 | 正常系 | — | thumbs_down の付いた評価が載る | E(t1, 11/26, 3.5, 3.5, [down "答えがずれている"]) | 1行（`trace_id="t1"`、`comments=("答えがずれている",)`） |
 | TD-02 | 正常系 | — | thumbs_up だけの評価は載らない | E(t1, 11/26, 3.5, 3.5, [up]) | `()` |
 | TD-03 | 正常系 | — | 人間評価の無い評価は載らない | E(t1, 11/26, 3.5, 3.5, []) | `()` |
-| TD-04 | 正常系 | — | thumbs_up と thumbs_down が両方付いた評価は載る（1つ以上 thumbs_down があればよい） | E(t1, 11/26, 3.5, 3.5, [up, down "不正確"]) | 1行、`comments=("不正確",)` |
+| TD-04 | 正常系 | TD-20 | 同じ日に thumbs_up から thumbs_down に付け直した評価は載る（新しい 👎 を採る: D-64） | E(t1, 11/26, 3.5, 3.5, [up(u1, 11/26 09:00), down(k1, 11/26 10:00) "不正確"]) | 1行、`comments=("不正確",)` |
 | TD-05 | 境界値 | TD-06 | 期間の端（開始日・終了日）の評価は載る | E(t1, 11/13, …, [down])、E(t2, 11/26, …, [down]) | 2行 |
 | TD-06 | 境界値 | TD-05 | 期間の外（開始日の前日・終了日の翌日）の評価は載らない | E(t1, 11/12, …, [down])、E(t2, 11/27, …, [down]) | `()` |
-| TD-07 | 正常系 | — | 1つの評価に thumbs_down が複数あれば、コメントをまとめる | E(t1, 11/26, …, [down(k1) "A", down(k2) "B"]) | 1行、`comments` に "A" と "B" |
+| TD-07 | 正常系 | TD-17 | 同じ日に thumbs_down を付け直したら、新しいほうの1件だけを見る（D-64・D-90） | E(t1, 11/26, …, [down(k1, 11/26 09:00) "A", down(k2, 11/26 10:00) "B"]) | 1行、`comments=("B",)` |
 | TD-08 | 正常系 | — | 同じ人間評価（同じ `idempotency_key`）が重なって入っていても、コメントは1つ | E(t1, 11/26, …, [down(k1) "A", down(k1) "A"]) | 1行、`comments=("A",)` |
 | TD-09 | 正常系 | — | コメントの無い thumbs_down は `comments` に入れないが、評価は載る | E(t1, 11/26, …, [down(k1) None]) | 1行、`comments=()` |
 | TD-10 | 正常系 | — | 調整後スコアの高い順に並ぶ（Judge が高く付けたのに人が悪いとしたものが上） | E(t1, 2.0, 2.0, [down])、E(t2, 3.8, 3.8, [down]) | (t2, t1) の順 |
@@ -273,14 +273,15 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | TD-12 | 正常系 | — | 止める前の値が None（即0点）のものは、同じ調整後スコアの中で最後 | E(t1, 0.0, None, [down])、E(t2, 0.0, −5.0, [down]) | (t2, t1) の順 |
 | TD-13 | 正常系 | — | 調整後スコアも止める前の値も同じなら `trace_id` の昇順 | E(t2, 3.0, 3.0, [down])、E(t1, 3.0, 3.0, [down]) | (t1, t2) の順 |
 | TD-14 | 正常系 | — | 行に Judge の採点（調整後・止める前・即0点・QCごとのスコアと判定理由）がそのまま入る | E(t1, 11/26, 2.0, 2.0, QC-01 = 2.0・理由 "根拠が無い", [down]) | `adjusted_score=2.0`、`adjusted_score_unclamped=2.0`、`hard_gate_triggered=false`、`qc_scores["QC-01"]=2.0`、`qc_reasons["QC-01"]="根拠が無い"` |
-| TD-15 | 正常系 | — | コメントは人間評価の日時の古い順に並ぶ（D-24） | E(t1, 11/26, …, [down(k1, 11/26 10:00) "B", down(k2, 11/25 09:00) "A"]) | 1行、`comments=("A", "B")` |
+| TD-15 | 境界値 | TD-23 | 日をまたいだ付け直しは数えず、最初の日の thumbs_down で載る（D-64） | E(t1, 11/25, …, [down(k1, 11/25 09:00) "A", up(u1, 11/26 10:00)]) | 1行（t1）、`comments=("A",)` |
 | TD-16 | 異常系 | — | 1プロダクト分のはずのデータに複数のプロダクトが混ざっていたら誤り（P8） | E(t1, 11/26, …, [down], product_b)、E(t2, 11/26, …, [down], product_a) | `CoreInputError`、`code=MIXED_PRODUCTS`、`expected=None`、`actual=("product_a", "product_b")`、文言 `1プロダクト分のデータに複数の product_id が含まれています（product_a, product_b）` |
-| TD-17 | 正常系 | TD-15 | 人間評価の日時が同じなら、人間評価の `idempotency_key` の昇順に並ぶ（D-25 R4） | E(t1, 11/26, …, [down(k2, 11/26 10:00) "B", down(k1, 11/26 10:00) "A"]) | 1行、`comments=("A", "B")` |
+| TD-17 | 境界値 | TD-07 | 日時が同じなら `idempotency_key` の大きいほうを採り、入力の順番によらない（D-64） | E(t1, 11/26, …, [down(k1, 11/26 10:00) "A", down(k2, 11/26 10:00) "B"])。この順と逆の順の2通りで渡す | どちらの順でも 1行、`comments=("B",)` |
 | TD-18 | 正常系 | TD-01 | 同じ 👎 が複数の評価に付いていれば、各行にその行数を出す（D-37） | E(t1, 11/26, msg m1, …, [down(k1)])、E(t2, 11/26, msg m1, …, [down(k1)]) | 2行、どちらも `shared_feedback_rows=2` |
 | TD-19 | 境界値 | TD-18 | 一覧に載らない行（期間の外）は数えない | E(t1, 11/26, msg m1, …, [down(k1)])、E(t2, 11/12, msg m1, …, [down(k1)]) | 1行（t1）、`shared_feedback_rows=1` |
-| TD-20 | 正常系 | TD-18 | 1行に 👎 が複数あるときは、そのうち最大の行数を出す（入力は組み立てたもの） | E(t1, 11/26, …, [down(k1), down(k2)])、E(t2, 11/26, …, [down(k1)]) | t1: `shared_feedback_rows=2`（k1 が2行・k2 が1行の最大）、t2: `shared_feedback_rows=2` |
+| TD-20 | 正常系 | TD-04 | 同じ日に thumbs_down から thumbs_up に付け直した評価は載らない。同じ回答の評価が2件あっても、どちらも載らない（D-64） | E(t1, 11/26, msg m1, …, [down(k1, 11/26 09:00) "A", up(u1, 11/26 10:00)])、E(t2, 11/26, msg m1, …, 同じ2件) | `()` |
 | TD-21 | 境界値 | TD-08 | 同じ行に同じ `idempotency_key` が重なっていても、数えるのは行数 | E(t1, 11/26, …, [down(k1) "A", down(k1) "A"]) | 1行、`shared_feedback_rows=1` |
 | TD-22 | 正常系 | TD-01 | 各行に評価の `product_id` が入る（レポート生成が、ほかの入力と同じプロダクトかを確かめるため: D-74） | E(t1, 11/26, …, [down]、product_b) | 1行、`product_id="product_b"` |
+| TD-23 | 境界値 | TD-15 | 日をまたいで thumbs_up から thumbs_down に付け直しても、最初の日の thumbs_up で確定し載らない（D-64） | E(t1, 11/25, …, [up(u1, 11/25 09:00), down(k1, 11/26 10:00) "B"]) | `()` |
 
 ### 5-6. `build_daily_report`
 
@@ -408,7 +409,7 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | Q2 | 表の列見出し | 同上。表の名前・順番・行数・行の並び・注記の中身だけを確かめる。**ただし `benchmark_runs` の「平均差分（調整後・判定に使う）」「フラットの平均差分（参考）」の2つは D-50 で固定の文言になったので確かめる** | RE-02・RE-05・RE-08〜RE-11、RE-28（D-50） |
 | Q3 | 1日に複数のアラート | 1つのセルに①〜④の順で「、」でつなぐ | RE-13 |
 | Q4 | `judge_change` の注記 | `benchmark_runs` の「注記」列。`config_change` は空 | RE-10・RE-11 |
-| Q5 | コメントの並び順 | 人間評価の日時の古い順 | TD-15 |
+| Q5 | コメントの並び順 | 人間評価の日時の古い順。D-64 の後は1つの行のコメントは多くて1個なので、前提が崩れたときに入力の順で変わらないための並びとして残す（D-90） | —（D-64 の後は組み立てられない） |
 | Q6 | `config_change` に Judge の版、`judge_change` に Judge の版が無い | `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-71） | CB-07・CB-08・CB-18・CB-19 |
 | Q7 | 1つの `run_id` に混在 | `CoreInputError(MIXED_RUN)`。`kind` → `new_config_version` → `executed_at_utc` → `new_judge_model_id` → `new_judge_prompt_version` の順に確かめる | SR-14〜SR-18・SR-27・SR-28 |
 
@@ -419,7 +420,7 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | R1 | `target_date_jst` のタイムゾーンの無い日時 | `ValueError`、文言 `日時にタイムゾーンがありません（値: {値}）` | TJ-03 |
 | R2 | 集計と検知結果の両方の `product_id` が違うとき | 集計を先に確かめ、集計の値を `actual` に入れる。文言は違った入力の名前を書く形に変えた（D-74） | RE-16・RE-15 |
 | R3 | `daily_trend` のアラートの表し方 | `AlertKind` の値（`below_floor` など）。①〜④の順で「、」でつなぐ | RE-06・RE-13 |
-| R4 | 日時が同じコメントの並び順 | 人間評価の `idempotency_key` の昇順 | TD-17 |
+| R4 | 日時が同じコメントの並び順 | 人間評価の `idempotency_key` の昇順。Q5 と同じく、前提が崩れたときのための並び（D-90） | —（D-64 の後は組み立てられない） |
 
 ### 決めたこと（D-46）
 

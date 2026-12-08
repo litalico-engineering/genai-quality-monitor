@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Sequence
+from typing import Mapping, Sequence
 
-from .aggregation import THUMBS_DOWN, ensure_single_product
+from .aggregation import THUMBS_DOWN, ensure_single_product, select_feedbacks
 from .models import EvaluationWithFeedback, FeedbackRecord, ThumbsDownRow
 
 
@@ -18,13 +18,15 @@ def build_thumbs_down_rows(
     Judge が高く付けたのに人が悪いとしたものが上に来る（D-15）。
     """
     ensure_single_product(records)  # P8
+    # 同じ回答の人間評価は、日次集計と同じ規則で1件だけ見る（D-64）。期間の外の評価に付いたものも含めて選ぶ
+    chosen = select_feedbacks(records)
 
     # 評価ごとの thumbs_down（idempotency_key で重複を除く）
     listed: list[tuple[EvaluationWithFeedback, list[FeedbackRecord]]] = []
     for record in records:
         if not start <= record.evaluation.target_date_jst <= end:
             continue
-        downs = _unique_thumbs_down(record.feedbacks)
+        downs = _chosen_thumbs_down(record.feedbacks, chosen)
         if downs:
             listed.append((record, downs))
 
@@ -41,10 +43,13 @@ def build_thumbs_down_rows(
     return tuple(rows)
 
 
-def _unique_thumbs_down(feedbacks: Sequence[FeedbackRecord]) -> list[FeedbackRecord]:
+def _chosen_thumbs_down(
+    feedbacks: Sequence[FeedbackRecord], chosen: Mapping[tuple[str, str], FeedbackRecord]
+) -> list[FeedbackRecord]:
+    """D-64 で選ばれた人間評価のうち thumbs_down のもの。人間評価が評価と結び付いていれば、多くて1件。"""
     seen: dict[str, FeedbackRecord] = {}
     for f in feedbacks:
-        if f.rating == THUMBS_DOWN:
+        if f.rating == THUMBS_DOWN and chosen.get((f.product_id, f.message_id)) == f:
             seen.setdefault(f.idempotency_key, f)
     return list(seen.values())
 
@@ -52,6 +57,7 @@ def _unique_thumbs_down(feedbacks: Sequence[FeedbackRecord]) -> list[FeedbackRec
 def _row(record: EvaluationWithFeedback, downs: list[FeedbackRecord], shared: int) -> ThumbsDownRow:
     e = record.evaluation
     # コメントは人間評価の日時の古い順 → idempotency_key の昇順（D-24・D-25 R4）。None は入れない（D-23）。
+    # D-64 の後は多くて1件。結び付けの前提が崩れて複数あっても、入力の順で結果が変わらないよう並べておく（D-90）。
     ordered = sorted(downs, key=lambda f: (f.timestamp_utc, f.idempotency_key))
     return ThumbsDownRow(
         target_date=e.target_date_jst,
