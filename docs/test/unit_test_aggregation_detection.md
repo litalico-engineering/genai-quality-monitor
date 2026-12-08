@@ -1,9 +1,9 @@
 # 単体テスト要件: 日次集計・劣化検知
 
 **対象の仕様**: [設計ドキュメント 3章 3-7 日次集計](../design/03-core-functions.md#3-7-日次集計coreaggregationpy)、[3-8 劣化検知](../design/03-core-functions.md#3-8-劣化検知coredetectionpy)、[3-2 共通の約束（P6・P7・P8）](../design/03-core-functions.md#3-2-全関数に共通する約束)
-**関連**: [設計検討メモ D-1・D-2・D-3・D-5・D-8・D-14・D-20・D-24・D-32・D-38・D-39](../design/design-notes.md)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)
+**関連**: [設計検討メモ D-1・D-2・D-3・D-5・D-8・D-14・D-20・D-24・D-32・D-38・D-39・D-54](../design/design-notes.md)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)
 
-この文書は、日次集計（`core/aggregation.py`）と劣化検知（`core/detection.py`）の単体テストケースを並べたもの（全62件: `discover_products` 2・`daily_stats` 12・`window_stats` 4・`aggregate_daily` 12・検知 24）。
+この文書は、日次集計（`core/aggregation.py`）と劣化検知（`core/detection.py`）の単体テストケースを並べたもの（全64件: `discover_products` 2・`daily_stats` 13・`window_stats` 5・`aggregate_daily` 12・検知 24）。
 
 ---
 
@@ -128,6 +128,7 @@ flowchart LR
 | DS-12 | 異常系 | — | 1プロダクト分でないデータは受け付けない（P8） | 11/26 に `p1` と `p2` の評価が1件ずつ | `CoreInputError`: code = `MIXED_PRODUCTS`、expected = None、actual = ("p1", "p2")、文言 = `1プロダクト分のデータに複数の product_id が含まれています（p1, p2）` |
 | DS-13 | 正常系 | DS-14 | その日の評価の `config_version` を、重複を除いて昇順に並べる（D-38 R8） | 11/26 に3件（版 "v2"・"v1"・"v2"） | `config_versions=("v1", "v2")` |
 | DS-14 | 境界値 | DS-13 | 評価が0件の日は空 | 11/25 に "v1" の評価が1件だけ（day = 11/26） | `config_versions=()` |
+| DS-15 | 正常系 | — | 合計と日次スコアは10進どおりに出す（float で足して割ると 3.0149999999999997 になり、丸めると 3.01 になる: D-54） | 11/26 に 3.0、3.03 | 件数 2、合計 6.03（float の和なら 6.029999999999999）、日次スコア 3.015 |
 
 ### 5-3. `window_stats`
 
@@ -137,6 +138,7 @@ flowchart LR
 | WS-02 | 境界値 | — | 期間の始まりの日は入り、その前日は入らない | `DayStats` 11/19: 件数 1・合計 4.0、11/20: 件数 1・合計 3.0、期間 11/20〜11/26 | 件数 1、平均 3.0 |
 | WS-03 | 境界値 | — | 期間の終わりの日は入り、その翌日は入らない | `DayStats` 11/26: 件数 1・合計 1.0、11/27: 件数 1・合計 4.0、期間 11/20〜11/26 | 件数 1、平均 1.0 |
 | WS-04 | 境界値 | — | 期間内が0件なら平均は `None` | `DayStats` なし、期間 11/20〜11/26 | 件数 0、合計 0.0、平均 None |
+| WS-05 | 正常系 | — | 期間の合計と平均は10進どおりに出す（D-54） | `DayStats` 11/20: 件数 1・合計 3.0、11/21: 件数 1・合計 3.03、期間 11/20〜11/26 | 件数 2、合計 6.03、平均 3.015（float なら 3.0149999999999997） |
 
 ### 5-4. `aggregate_daily`（基準日 2026-11-26、`window_days = 7`）
 

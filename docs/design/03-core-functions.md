@@ -110,7 +110,7 @@ flowchart LR
 | P3 | 同じ入力なら同じ出力 | 並び順も決める（下の「並び順」の列）。辞書の順番に頼らない |
 | P4 | 1件の失敗は値で返す | 1件ずつ処理するもの（スコア化）は `ScoringError` を返す。例外にしない（[2章 2-7](02-hexagonal-architecture.md#2-7-エラーの扱い)） |
 | P5 | 前提が壊れていたら例外 | Config の不正（起動時に1回だけ検証）は `ConfigError`。呼び出し側の誤り（違うプロダクトのデータを混ぜた等）は `CoreInputError`（`ValueError` を継承）。どちらも「直すまで動かさない」種類の誤り。**エラーの種類・値・文言はすべて固定し、テストする**（3-15） |
-| P6 | 閾値の比較は丸めてから | スコアの有効桁は小数第2位までなので、閾値と比べる値は **小数第3位を四捨五入して小数第2位にしてから** 比べる（`round_for_compare`: 3-12）。例: `3.5 - 3.8` は `-0.2999999999999998` になるが、丸めると `-0.30` でデグレと判定される。率（④ 即0点率）は **百分率にしてから** 同じく丸める（1/29 = 3.448…% → 3.45% で、3% を超えるので発火。0.03448… をそのまま小数第2位にすると 0.03 になり、発火しなくなるため）。保存する値は丸めない **差と閾値を比べるもの（②③・デグレ判定）は、差を取る前に2つの値をそれぞれ `Decimal(str(値))` にしてから引き、その差を丸める**（float で引いてから丸めると、10進でちょうど −0.295 の差が値の組み合わせしだいで −0.30 にも −0.29 にもなるため。例: 3.01 − 3.305 は float で −0.29500…04、3.205 − 3.5 は −0.29499…93。D-32）。 |
+| P6 | 閾値の比較は丸めてから | スコアの有効桁は小数第2位までなので、閾値と比べる値は **小数第3位を四捨五入して小数第2位にしてから** 比べる（`round_for_compare`: 3-12）。例: `3.5 - 3.8` は `-0.2999999999999998` になるが、丸めると `-0.30` でデグレと判定される。率（④ 即0点率）は **百分率にしてから** 同じく丸める（1/29 = 3.448…% → 3.45% で、3% を超えるので発火。0.03448… をそのまま小数第2位にすると 0.03 になり、発火しなくなるため）。レポートに出す値も、同じく小数第2位に丸めた値にする（D-53）。平均は、合計と割り算を `Decimal` で行ってから丸める（float で足して割ると、10進でちょうど 3.015 の平均が 3.0149999999999997 になり、3.01 に丸まるため: D-54）。保存する値は丸めない **差と閾値を比べるもの（②③・デグレ判定）は、差を取る前に2つの値をそれぞれ `Decimal(str(値))` にしてから引き、その差を丸める**（float で引いてから丸めると、10進でちょうど −0.295 の差が値の組み合わせしだいで −0.30 にも −0.29 にもなるため。例: 3.01 − 3.305 は float で −0.29500…04、3.205 − 3.5 は −0.29499…93。D-32）。 |
 | P7 | 割る数が0なら値なし | 平均・率は件数0なら `None`。0 で割らない |
 | P8 | 1プロダクト分だけ受け取る | 集計・検知・レポートの関数は1プロダクトのデータだけを受け取る。混ざっていたら `ValueError`（D-14） |
 | P9 | 前提を確かめる場所は1か所 | 入力の前提（算出対象の QC がある、窓の `start` ≤ `end`、値が有限の数など）を呼び出し元の関数や Config の検証が保証しているときは、呼ばれる側では確かめない。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（テストもしない）。そうした関数は「エラー」の行に「なし」と、前提を保証する場所を書く（D-48） |
@@ -477,7 +477,7 @@ def daily_stats(records: Sequence[EvaluationWithFeedback], day: date) -> DayStat
 | | |
 |---|---|
 | 役割 | 1日分（評価の `target_date_jst == day`）を数える |
-| 規則 | ・有効件数 = 保存されている評価の件数（スコア化エラーの件は保存されないので入らない）<br/>・`score_sum` は調整後スコアの合計<br/>・QCごとの合計・件数は、その QC が算出対象で、スコアが `None` でない評価だけで数える（即0点の評価も含める。どの軸が 0.0 だったかを見せるため）<br/>・人間評価は **人間評価の日付**（`FeedbackRecord.target_date_jst == day`）で数える。同じ `message_id` に評価が複数あると同じ人間評価が何度も出てくるので、`idempotency_key` で重複を除いてから数える<br/>・`human_bad_rate` = thumbs_down ÷（thumbs_up + thumbs_down）。0件なら `None`（D-8）<br/>・人間評価は、渡された評価に結合されたものだけを数える。読む期間より前の評価に、期間内に付いた人間評価は数えない（まれなので受け入れる: D-24）<br/>・`config_versions` は、その日の評価の `config_version` を重複を除いて昇順に並べる（評価が0件なら空。R8）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8） |
+| 規則 | ・有効件数 = 保存されている評価の件数（スコア化エラーの件は保存されないので入らない）<br/>・`score_sum` は調整後スコアの合計<br/>・QCごとの合計・件数は、その QC が算出対象で、スコアが `None` でない評価だけで数える（即0点の評価も含める。どの軸が 0.0 だったかを見せるため）<br/>・人間評価は **人間評価の日付**（`FeedbackRecord.target_date_jst == day`）で数える。同じ `message_id` に評価が複数あると同じ人間評価が何度も出てくるので、`idempotency_key` で重複を除いてから数える<br/>・`human_bad_rate` = thumbs_down ÷（thumbs_up + thumbs_down）。0件なら `None`（D-8）<br/>・人間評価は、渡された評価に結合されたものだけを数える。読む期間より前の評価に、期間内に付いた人間評価は数えない（まれなので受け入れる: D-24）<br/>・`config_versions` は、その日の評価の `config_version` を重複を除いて昇順に並べる（評価が0件なら空。R8）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8）<br/>・合計（`score_sum`・QCごとの合計）は `Decimal(str(値))` で足してから float に戻す。日次スコア・QCごとの平均は、`Decimal(str(合計))` を件数で割ってから float に戻す（float で足して割ると、10進でちょうど .xx5 の平均がずれて丸めが変わるため: D-54） |
 
 ### `window_stats`
 
@@ -488,7 +488,7 @@ def window_stats(days: Sequence[DayStats], start: date, end: date) -> WindowStat
 | | |
 |---|---|
 | 役割 | 期間（両端を含む）の合計と件数を足し、移動平均を出す |
-| 規則 | 平均は **合計 ÷ 件数**（日ごとの平均の平均ではない）。件数0なら `None` |
+| 規則 | 平均は **合計 ÷ 件数**（日ごとの平均の平均ではない）。合計は `Decimal(str(値))` で足し、平均は `Decimal` のまま割ってから float に戻す（D-54）。件数0なら `None` |
 | エラー | なし。前提「`start` ≤ `end`」は、呼び出し元の `aggregate_daily` が検証済みの `window_days`（1 以上）から窓を作るので保証される。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48） |
 
 ### `aggregate_daily`
@@ -584,7 +584,7 @@ def summarize_runs(
 | | |
 |---|---|
 | 役割 | 回帰結果を **`run_id` × `product_id`** ごとにまとめる（main が実行直後に1回分を渡しても、レポート用に90日分を渡しても、同じ実行・同じプロダクトなら同じ判定になる。プロダクトを混ぜない: D-14・D-33） |
-| 規則 | ・`mean_diff` = 差分（調整後）の平均（件数0なら `None`）<br/>・`mean_flat_diff` = フラットの差分の平均（件数0なら `None`）。判定には使わない（D-40）<br/>・`degraded_count` = `is_degraded` が true の件数<br/>・`run_degraded` = `mean_diff` があり、`is_degraded(mean_diff)` が true（D-7）<br/>・`base_config_versions` は出てきた版を重複なく昇順で<br/>・1つの `run_id` の中で `kind`・`new_config_version`・Judge の版のどれかが混ざっていたら `CoreInputError(MIXED_RUN)`（D-24） |
+| 規則 | ・`mean_diff` = 差分（調整後）の平均（件数0なら `None`）。差分を `Decimal(str(値))` で足し、`Decimal` のまま件数で割ってから float に戻す（`mean_flat_diff` も同じ: D-54）<br/>・`mean_flat_diff` = フラットの差分の平均（件数0なら `None`）。判定には使わない（D-40）<br/>・`degraded_count` = `is_degraded` が true の件数<br/>・`run_degraded` = `mean_diff` があり、`is_degraded(mean_diff)` が true（D-7）<br/>・`base_config_versions` は出てきた版を重複なく昇順で<br/>・1つの `run_id` の中で `kind`・`new_config_version`・Judge の版のどれかが混ざっていたら `CoreInputError(MIXED_RUN)`（D-24） |
 | 並び順 | 実行日時の新しい順、同じなら `run_id` の昇順、その中で `product_id` の昇順 |
 | 注意 | スコア化エラーの件数・本文切れでスキップした件数は回帰結果に保存されないので、ここでは数えない（実行直後に main がコンソールに出す） |
 
@@ -619,7 +619,7 @@ def build_daily_report(inp: DailyReportInput) -> Report
 | | |
 |---|---|
 | 役割 | 1プロダクト・1日分のレポートの中身を組み立てる。Markdown・CSV などの形式は知らない（`ReportWriter` の仕事） |
-| 規則 | ・`inp.product_id` と `aggregate.product_id`・`detection.product_id` が違えば `CoreInputError(PRODUCT_MISMATCH)`<br/>・下の表の4つの表を、この順で入れる。`Report.alerts` は `detection.alerts`。`summary` には、発火した基準の数・[A] の件数・人間評価の件数を1行ずつ書く |
+| 規則 | ・`inp.product_id` と `aggregate.product_id`・`detection.product_id` が違えば `CoreInputError(PRODUCT_MISMATCH)`<br/>・下の表の4つの表を、この順で入れる。`Report.alerts` は `detection.alerts`。`summary` には、発火した基準の数・[A] の件数・人間評価の件数を1行ずつ書く<br/>・表に入れる数（スコア・平均・差・閾値・率）は、閾値と比べるときと同じ `round_for_compare` で **小数第2位** にした値にする。小数第1位に丸め直さない。率（即0点率・人間bad率、④の値と閾値）は **百分率** にしてから丸める。率は件数から `Decimal` で出し、小数の率に 100 を掛けない（④の判定と同じ: P6・D-24）。件数・日付・文字列はそのまま、`None` は `None`（D-53） |
 
 | 表（`ReportTable.name`） | 行 | 列 | 原因の切り分けで使う場面 |
 |---|---|---|---|
@@ -637,8 +637,8 @@ def build_daily_report(inp: DailyReportInput) -> Report
 | `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。`feedback` で `trace_id` が無い（null）ときは、捨てずに **`feedback#{product_id}/{message_id}#{UTC に正規化した timestamp}`** を使う（ADR 0001 6章・8章の暫定。本番の形は U11 で確認する。D-29）。それでも必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み |
 | `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。タイムゾーンの無い日時は `ValueError`（文言は 3-15、D-25 R1） | 🟧 実装済み（文言は実装のときに 3-15 の形へ直す） |
 | `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **カレンダーで `retention_years` 年前の同じ日付**（閏年を考える。2/29 の1年前は 2/28 にする。標準ライブラリの `date.replace(year=...)` で求め、外部パッケージは使わない）。テストセットは `today − pool_retention_days`（90日。日数で数える）。各リポジトリの `purge_before` は「この日より前」を消す。`IngestLedger.purge_before` には `evaluations` の日付を渡し、台帳に記録した基準日で消す（F10・D-52）。エラーはなし（`today` は cli が決める日付、日数・年数は検証済み: D-48） | これから |
-| `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（②③・回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32）。エラーはなし（前提「有限の数」は `round_for_compare` と同じ: D-48） | これから |
-| `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30）。エラーはなし。前提「有限の数」は、スコアがマッピングの値からしか作られず、マッピング・閾値の `nan`・`inf` を Config の検証で弾く（D-47）ので保証される（D-48） | これから |
+| `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（②③・回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32）。エラーはなし（前提「有限の数」は `round_for_compare` と同じ: D-48） | 済 |
+| `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30）。丸めた結果が 0 のときは `0.0` を返す（`−0.0` にしない。丸めた差はレポートにも出すので、`−0.004` が `-0.00` と表示されないようにする: PR #7 R1）。エラーはなし。前提「有限の数」は、スコアがマッピングの値からしか作られず、マッピング・閾値の `nan`・`inf` を Config の検証で弾く（D-47）ので保証される（D-48） | 済 |
 
 `diff_for_compare`・`round_for_compare` は `core/rounding.py` に置く。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ（`alert_runs` は `alerts` の日付で一緒に消す: D-44）。
 
