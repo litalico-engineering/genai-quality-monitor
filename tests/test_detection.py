@@ -198,7 +198,7 @@ def one_per_day(first_day_back: int, scores: dict[int, float] | None = None) -> 
 
 class EarlyOperationTest(CriterionAssertions):
     def _run(self, records: list):
-        aggregate = aggregate_daily(records, BASE_DATE, 7)
+        aggregate = aggregate_daily(records, "p1", BASE_DATE, 7)
         return aggregate, detect(aggregate, CFG)
 
     def test_dt27_day_7_has_empty_d_so_gradual_is_skipped(self) -> None:
