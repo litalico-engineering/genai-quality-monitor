@@ -370,6 +370,11 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | IK-06 | 正常系 | IK-03 | `trace_id` が null（キーはある）の人間評価も、捨てずに代わりのキーを作る（D-29） | `feedback`、`{"identity": {"trace_id": None, "product_id": "p", "message_id": "m"}, "timestamp": "2026-11-26T01:00:00Z"}` | `"feedback#p/m#2026-11-26T01:00:00Z"` |
 | IK-07 | 正常系 | IK-03 | `trace_id` がある人間評価は `trace_id` でキーを作る（代わりのキーは無い・null のときだけ） | `feedback`、`{"identity": {"trace_id": "t1", "product_id": "p", "message_id": "m"}, "timestamp": "2026-11-26T01:00:00Z"}` | `"feedback#t1#2026-11-26T01:00:00Z"` |
 | IK-08 | 異常系 | IK-06 | 代わりのキーに要る `message_id` も無ければエラー | `feedback`、`{"identity": {"trace_id": None, "product_id": "p"}, "timestamp": "2026-11-26T01:00:00Z"}` | `IdempotencyKeyError`、文言 `identity.message_id がありません` |
+| IK-09 | 異常系 | IK-05 | UTC にすると 9999 年を超える日時も「不正な日時」にする。`OverflowError` を漏らして読み込みを止めない（D-85） | `judge_result`、`evaluated_at = "9999-12-31T23:59:59-01:00"` | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: '9999-12-31T23:59:59-01:00'）`。`LocalFileEventSource` はこの行を `rejected()` に回し、次の行を読み続ける（アダプタのテスト） |
+| IK-10 | 異常系 | IK-04 | 文字列でない値は、値があるので「ありません」ではなく「不正な日時」（D-85） | `judge_result`、`evaluated_at` = `1764118800`・`True`・`["x"]` | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: 1764118800）` など（`{値}` は `repr()`） |
+| IK-11 | 異常系 | IK-05 | 日時として読めない文字列は、`timestamp` 側も同じ文言 | `llm_invocation`、`timestamp = "not-a-date"` | `IdempotencyKeyError`、文言 `timestamp が不正な日時です（値: 'not-a-date'）` |
+| IK-12 | 異常系 | — | `identity` が無ければエラー | `llm_invocation`、`{"timestamp": "2026-11-26T01:00:00Z"}` | `IdempotencyKeyError`、文言 `identity がありません` |
+| IK-13 | 異常系 | IK-08 | 代わりのキーに要る `product_id` が無ければエラー | `feedback`、`{"identity": {"message_id": "m"}, "timestamp": "2026-11-26T01:00:00Z"}` | `IdempotencyKeyError`、文言 `identity.product_id がありません` |
 | TJ-01 | 境界値 | TJ-02 | UTC 14:59:59 は JST で同じ日（23:59:59） | 2026-11-25T14:59:59Z | 2026-11-25 |
 | TJ-02 | 境界値 | TJ-01 | UTC 15:00:00 は JST で翌日（0:00） | 2026-11-25T15:00:00Z | 2026-11-26 |
 | TJ-03 | 異常系 | — | タイムゾーンの無い日時はエラー（D-25 R1） | `datetime(2026, 11, 25)` | `ValueError`、文言 `日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）` |

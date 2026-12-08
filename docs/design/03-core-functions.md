@@ -1238,8 +1238,10 @@ class CoreInputError(ValueError):
 
 | 条件 | 文言 |
 |---|---|
-| 項目が無い・空 | `{項目名} がありません`（例: `identity.trace_id がありません`） |
-| 日時として読めない | `{項目名} が不正な日時です（値: {値}）` |
+| 項目が無い・空（`None`・空文字） | `{項目名} がありません`（例: `identity.trace_id がありません`） |
+| 日時として読めない（文字列でない値、UTC にすると 1〜9999 年の外に出る日時を含む: D-85） | `{項目名} が不正な日時です（値: {値}）` |
+
+`EventSource` の実装は、この例外を受けたイベントを `RejectedEvent` にして `rejected()` で返す（F1・D-28）。`IdempotencyKeyError` でない例外を漏らすと読み込み全体が止まるので、日時の誤りはすべてこの例外にそろえる（D-85）。
 
 ### `target_date_jst` の `ValueError`（D-25 R1）
 

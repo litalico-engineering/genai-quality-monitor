@@ -90,6 +90,17 @@ class LocalFileEventSourceTest(unittest.TestCase):
         self.assertEqual(list(src.read("llm_invocation")), [])
         self.assertEqual(len(src.rejected), 1)  # 読み直しで重複して溜まらない
 
+    def test_out_of_range_timestamp_is_rejected_and_reading_continues(self) -> None:
+        # UTC にすると 9999 年を超える日時（D-85）。読み込みを止めず rejected() に回す。
+        bad = dict(LLM, timestamp="9999-12-31T23:59:59-01:00")
+        _write_lines(self.dir / "c.jsonl", [json.dumps(bad), json.dumps(LLM)])
+        src = LocalFileEventSource(self.dir / "c.jsonl")
+        self.assertEqual([e.source for e in src.read()], ["c.jsonl:2"])
+        self.assertEqual(
+            [(r.source, r.reason) for r in src.rejected],
+            [("c.jsonl:1", "timestamp が不正な日時です（値: '9999-12-31T23:59:59-01:00'）")],
+        )
+
     def test_missing_path_raises(self) -> None:
         with self.assertRaises(FileNotFoundError):
             list(LocalFileEventSource(self.dir / "nope").read())

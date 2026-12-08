@@ -487,6 +487,7 @@ flowchart LR
 | IK-01 | 正常系 | Judge 生評価は `trace_id` と `evaluated_at` でキーを作り、時刻は UTC にそろえる | — | `judge_result`、`{"trace_id": "t1", "evaluated_at": "2026-11-26T10:00:00+09:00"}` | `"judge_result#t1#2026-11-26T01:00:00Z"` |
 | IK-03 | 正常系 | `trace_id` の無い人間評価は `product_id/message_id` で代わりにキーを作る（U11 は後回しのまま） | — | `feedback`、`{"identity": {"product_id": "p", "message_id": "m"}, "timestamp": "2026-11-26T01:00:00Z"}` | `"feedback#p/m#2026-11-26T01:00:00Z"` |
 | IK-04 | 異常系 | キーに要る項目が無ければエラー | — | `judge_result`、`trace_id` が無い | `IdempotencyKeyError`、文言 `trace_id がありません` |
+| IK-09 | 異常系 | UTC にすると 9999 年を超える日時も「不正な日時」にし、読み込みを止めない（D-85） | — | `judge_result`、`evaluated_at = "9999-12-31T23:59:59-01:00"` | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: '9999-12-31T23:59:59-01:00'）` |
 
 ### `target_date_jst`（実装済み）
 

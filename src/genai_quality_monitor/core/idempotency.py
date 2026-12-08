@@ -21,7 +21,12 @@ from .timeutil import parse_utc, to_utc_iso
 
 
 class IdempotencyKeyError(ValueError):
-    """冪等性キーを作るための項目が足りない。"""
+    """冪等性キーを作るための項目が足りない・不正。"""
+
+
+def _present(value: Any) -> bool:
+    """項目がある（None でも空文字でもない）か。"""
+    return value is not None and value != ""
 
 
 def _require(value: Any, name: str) -> str:
@@ -31,11 +36,15 @@ def _require(value: Any, name: str) -> str:
 
 
 def _normalize_ts(value: Any, name: str) -> str:
+    if not _present(value):
+        raise IdempotencyKeyError(f"{name} がありません")
+    if not isinstance(value, str):
+        # 値はあるので「ありません」ではなく「不正な日時」にする（D-85）。
+        raise IdempotencyKeyError(f"{name} が不正な日時です（値: {value!r}）")
     try:
-        return to_utc_iso(parse_utc(_require(value, name)))
-    except IdempotencyKeyError:
-        raise
-    except ValueError as e:
+        return to_utc_iso(parse_utc(value))
+    except (ValueError, OverflowError) as e:
+        # UTC にすると 1〜9999 年の外に出る日時は OverflowError になる。読み込みを止めないよう同じ扱いにする（D-85）。
         # 文言は固定し、Python の例外メッセージは付けない（3-15）。値は repr() で書く（D-25 U4）。
         raise IdempotencyKeyError(f"{name} が不正な日時です（値: {value!r}）") from e
 
