@@ -320,7 +320,7 @@ def normalize(raw: RawJudgeResult, config: ProductScoringConfig) -> Mapping[str,
 | | |
 |---|---|
 | 役割 | Judge 生評価のラベルを 0.0〜4.0 のスコアにする |
-| 規則 | ・算出対象かどうかは見ない（それは `score_one` の仕事）<br/>・確かめる順番: 形式 → 未定義の QC → ラベル。最初に見つかった誤り1つを返す<br/>・QC は ID の昇順に確かめる（どの誤りを返すかを決まった形にする）<br/>・**生評価に無い QC（キーが無い、または値が null）はエラーにせず、スコアを `None` にする**。Judge が QC を出さなくなっても（プロダクトが QC を外した場合など）ここでは止めない<br/>・ラベルは `None` かどうかを先に見てから、`str(label)` にしてマッピングを引く（`5` も `"5"` も同じ。`str(None)` は `"None"` になるため順番が大事）<br/>・成功なら **Config の全 QC の分** を返す（QC 名を残し、評価の無い QC は `None`） |
+| 規則 | ・算出対象かどうかは見ない（それは `score_one` の仕事）<br/>・確かめる順番: 形式 → 未定義の QC → ラベル。最初に見つかった誤り1つを返す<br/>・QC は ID の昇順に確かめる（どの誤りを返すかを決まった形にする）<br/>・**生評価に無い QC（キーが無い、または値が null）はエラーにせず、スコアを `None` にする**。Judge が QC を出さなくなっても（プロダクトが QC を外した場合など）ここでは止めない<br/>・ラベルは `None` かどうかを先に見てから、`str(label)` にしてマッピングを引く（`5` も `"5"` も同じ。`str(None)` は `"None"` になるため順番が大事）。前後の空白は取り除かない（`"OK "` は `UNKNOWN_LABEL`: D-61）<br/>・成功なら **Config の全 QC の分** を返す（QC 名を残し、評価の無い QC は `None`） |
 | エラー | `FORMAT_MISMATCH`（`output_format` が Config と違う）／ `UNKNOWN_QC`（Config に無い QC がある。**値が null でもキーがあれば対象**: D-24）／ `UNKNOWN_LABEL`（マッピングに無いラベル）。`detail` の文言は 3-15 |
 | 例 | 三値・Config の QC が QC-01〜03 で、生評価が `{"QC-01": "OK", "QC-02": "warning"}` → `{"QC-01": 4.0, "QC-02": 2.0, "QC-03": None}` |
 
