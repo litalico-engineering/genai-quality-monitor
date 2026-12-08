@@ -12,6 +12,7 @@ from genai_quality_monitor.core.idempotency import IdempotencyKeyError, compute_
 from genai_quality_monitor.core.timeutil import parse_utc, target_date_jst
 
 TS = "2026-11-26T01:00:00Z"
+TRACE = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B"
 
 
 def judge(evaluated_at: object, trace_id: object = "t1") -> dict:
@@ -117,6 +118,25 @@ class IdempotencyKeyTest(unittest.TestCase):
         key = compute_idempotency_key("judge_result", judge("2026-11-26t01:00:00z"))
         self.assertEqual(key, f"judge_result#t1#{TS}")
 
+    def test_ik18_id_with_separator_or_other_chars_is_error(self) -> None:
+        # 区切りの # や / が入ると別のイベントが同じキーになる。許すのは英数字・_・-（D-79・D-87）
+        self.assertKeyError("judge_result", judge(TS, trace_id="t#1"), "trace_id に使えない文字があります（値: 't#1'）")
+        cases = [
+            ({"product_id": "p/m", "message_id": "x"}, "identity.product_id に使えない文字があります（値: 'p/m'）"),
+            ({"product_id": "p", "message_id": "m/x"}, "identity.message_id に使えない文字があります（値: 'm/x'）"),
+            ({"product_id": "p", "message_id": "m\n"}, "identity.message_id に使えない文字があります（値: 'm\\n'）"),
+            ({"product_id": "p", "message_id": 1}, "identity.message_id に使えない文字があります（値: 1）"),
+        ]
+        for identity, message in cases:
+            with self.subTest(identity=identity):
+                self.assertKeyError("feedback", {"identity": identity, "timestamp": TS}, message)
+
+    def test_ik19_ids_in_canonical_form_are_accepted(self) -> None:
+        payload = {"identity": {"product_id": "product-a", "message_id": "msg-1"}, "timestamp": TS}
+        self.assertEqual(compute_idempotency_key("feedback", payload), f"feedback#product-a/msg-1#{TS}")
+        self.assertEqual(compute_idempotency_key("judge_result", judge(TS, trace_id=TRACE)), f"judge_result#{TRACE}#{TS}")
+        payload = {"identity": {"product_id": "product_c", "message_id": "M_01"}, "timestamp": TS}
+        self.assertEqual(compute_idempotency_key("feedback", payload), f"feedback#product_c/M_01#{TS}")
 
 
 class TargetDateJstTest(unittest.TestCase):
