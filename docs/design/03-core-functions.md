@@ -1065,8 +1065,7 @@ flowchart TB
     rep["report.py"] --> bm["benchmark.py"]
     sc["scoring.py"] --> conv["conversion.py"]
     bm & det["detection.py"] & sc --> rnd["rounding.py"]
-    cal["calibration.py"]
-    agg["aggregation.py"]
+    cal["calibration.py"] --> agg["aggregation.py"]
     rep & bm & cal & det & agg & sc & conv & cv["config_validation.py"] & tu["timeutil.py"] & idm["idempotency.py"] --> mdl["models.py<br/>（データ型。3-3 の型もここ）"]
 
     classDef co fill:#ffedd5,stroke:#ea580c,color:#1f2937

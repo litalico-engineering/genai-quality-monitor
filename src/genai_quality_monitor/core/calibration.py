@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Sequence
 
-from .aggregation import THUMBS_DOWN, _ensure_single_product
+from .aggregation import THUMBS_DOWN, ensure_single_product
 from .models import EvaluationWithFeedback, FeedbackRecord, ThumbsDownRow
 
 
@@ -17,7 +17,7 @@ def build_thumbs_down_rows(
     並びは 調整後スコアの高い順 → 止める前の値の高い順（None は最後）→ trace_id の昇順。
     Judge が高く付けたのに人が悪いとしたものが上に来る（D-15）。
     """
-    _ensure_single_product(records)  # P8
+    ensure_single_product(records)  # P8
 
     # 評価ごとの thumbs_down（idempotency_key で重複を除く）
     listed: list[tuple[EvaluationWithFeedback, list[FeedbackRecord]]] = []
