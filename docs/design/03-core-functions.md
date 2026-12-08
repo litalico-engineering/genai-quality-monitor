@@ -495,14 +495,14 @@ def window_stats(days: Sequence[DayStats], start: date, end: date) -> WindowStat
 
 ```python
 def aggregate_daily(
-    records: Sequence[EvaluationWithFeedback], base_date: date, window_days: int
+    records: Sequence[EvaluationWithFeedback], product_id: str, base_date: date, window_days: int
 ) -> DailyAggregate
 ```
 
 | | |
 |---|---|
 | 役割 | [A][B][C][D] と、レポート用の直近14日の日別集計を作る |
-| 規則 | ・[A] = 基準日、[B] = 基準日〜(window−1)日前、[C] = 1日前〜window日前、[D] = window日前〜(2×window−1)日前<br/>・`days` は 2×window 日分（window=7 なら14日）。データの無い日も件数0の `DayStats` として入れる<br/>・窓の外の評価は無視する（main が15日分を渡しても問題ない）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8） |
+| 規則 | ・[A] = 基準日、[B] = 基準日〜(window−1)日前、[C] = 1日前〜window日前、[D] = window日前〜(2×window−1)日前<br/>・`days` は 2×window 日分（window=7 なら14日）。データの無い日も件数0の `DayStats` として入れる<br/>・窓の外の評価は無視する（main が15日分を渡しても問題ない）<br/>・`DailyAggregate.product_id` は引数の `product_id`。評価が0件でも決まる（すべて件数0の集計を返し、検知はスキップになる: D-66）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8）。1つだけでも引数の `product_id` と違えば `CoreInputError(PRODUCT_MISMATCH)`（混在を先に確かめる: D-66） |
 
 ---
 
@@ -852,7 +852,7 @@ sequenceDiagram
     end
     loop プロダクトごと（1つ失敗しても次へ進む: D-14）
         rect rgb(255, 237, 213)
-            M->>AG: aggregate_daily(そのプロダクトの分, 基準日, 7)
+            M->>AG: aggregate_daily(そのプロダクトの分, product_id, 基準日, 7)
             AG-->>M: DailyAggregate
             M->>DT: detect(DailyAggregate, DetectionConfig)
             DT-->>M: DetectionResult（基準①〜④＋アラート）
@@ -880,7 +880,7 @@ def daily(base_date, feedbacks, pool, alert_repo, notifier, writer, det: Detecti
     for pid in discover_products(records):                               # [F]
         try:
             mine = [r for r in records if r.evaluation.product_id == pid]
-            agg = aggregate_daily(mine, base_date, det.window_days)      # [F]
+            agg = aggregate_daily(mine, pid, base_date, det.window_days) # [F]
             result = detect(agg, det)                                    # [F]
             alert_repo.append_run(run_id, base_date, pid, result.alerts, det)  # [P] 追記で先に保存（D-36）。0件でも実行の記録を1行残す（D-44）
             history = alert_repo.list_by_date_range(start, base_date, pid)  # [P] （基準日, プロダクト）ごとに最新の実行の分（最新は alert_runs の実行日時で決める: D-44）
@@ -1196,6 +1196,7 @@ class CoreInputError(ValueError):
 | `PRODUCT_MISMATCH` | `score_one` | Config の `product_id` / 生評価の `product_id` | `product_id が Config と一致しません（生評価: {actual}, Config: {expected}）` |
 | `PRODUCT_MISMATCH` | `build_daily_report` | 入力の `product_id` / 集計か検知結果の `product_id`（**集計を先に**確かめる。両方違えば集計の値: D-25 R2） | `product_id が一致しません（レポート: {expected}, 集計: {actual}）` |
 | `PRODUCT_MISMATCH` | `compare_with_baseline` | テストセットの `product_id` / 新スコアの `product_id`（`trace_id` の後に確かめる: D-51） | `product_id が一致しません（テストセット: {expected}, 新スコア: {actual}）` |
+| `PRODUCT_MISMATCH` | `aggregate_daily` | 引数の `product_id` / データの `product_id`（データが1プロダクト分のとき。混在は `MIXED_PRODUCTS` を先に返す: D-66） | `product_id が一致しません（指定: {expected}, データ: {actual}）` |
 | `MIXED_PRODUCTS` | `daily_stats` / `aggregate_daily` / `build_thumbs_down_rows` | `None` / 出てきた `product_id` の一覧（昇順） | `1プロダクト分のデータに複数の product_id が含まれています（{一覧}）` |
 | `TRACE_ID_MISMATCH` | `compare_with_baseline` | テストセットの `trace_id` / 新スコアの `trace_id` | `trace_id が一致しません（テストセット: {expected}, 新スコア: {actual}）` |
 | `KIND_CONTEXT_MISMATCH` | `compare_with_baseline` | `None` / （モデル, プロンプト） | `config_change では Judge の版を指定できません（モデル: {モデル}, プロンプト: {プロンプト}）`（無い側は `なし`） |
