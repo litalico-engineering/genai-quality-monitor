@@ -23,13 +23,21 @@ _HUNDREDTHS = Decimal("0.01")
 
 
 def check_below_floor(agg: DailyAggregate, cfg: DetectionConfig) -> CriterionResult:
-    """① [B] の平均 < floor。[B] の件数0ならスキップ。"""
+    """① [B] の平均 < floor。[B] の件数0ならスキップ。
+
+    平均は合計と件数から Decimal のまま割って丸め、floor も Decimal にして比べる（D-54・D-67）。
+    float の平均（agg.b.average）を経由すると、10進で 3.19499… の平均が 3.195 になって
+    3.20 に丸まることがあるため。value には丸める前の float の平均を持つ。
+    """
     kind, threshold = AlertKind.BELOW_FLOOR, cfg.floor
     value = agg.b.average
     if value is None:
         return _skipped(kind, threshold, "[B] の評価がありません")
-    fired = round_for_compare(value) < threshold
-    return _judged(kind, fired, value, threshold, f"[B] の平均 {round_for_compare(value):.2f}（floor {threshold}）")
+    average = (Decimal(str(agg.b.score_sum)) / Decimal(agg.b.eval_count)).quantize(
+        _HUNDREDTHS, rounding=ROUND_HALF_UP
+    )
+    fired = average < Decimal(str(threshold))
+    return _judged(kind, fired, value, threshold, f"[B] の平均 {average}（floor {threshold}）")
 
 
 def check_gradual_decline(agg: DailyAggregate, cfg: DetectionConfig) -> CriterionResult:

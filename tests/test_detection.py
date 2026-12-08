@@ -68,6 +68,12 @@ class CheckBelowFloorTest(CriterionAssertions):
     def test_dt04_empty_b_is_skipped(self) -> None:
         self.assertCriterion(check_below_floor(agg(b=(0, 0.0)), CFG), SKIPPED, None)
 
+    def test_dt31_average_is_rounded_from_decimal_not_via_float(self) -> None:
+        # 86.26499999999999 / 27 = 3.19499999999999962… は 3.19 で発火する。
+        # float の平均にすると 3.195 になり、丸めて 3.20 で発火しなくなる（D-67）。
+        result = check_below_floor(agg(b=(27, 86.26499999999999)), CFG)
+        self.assertCriterion(result, FIRED, 3.195)
+
 
 # --- 5-6. ② check_gradual_decline ---------------------------------------------
 
