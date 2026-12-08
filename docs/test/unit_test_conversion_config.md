@@ -272,6 +272,17 @@ flowchart TD
 | DE-01 | 正常系 | 全 QC の算出対象フラグを返す | Config-A | QC-01〜QC-03・QC-05 = `true`、QC-04 = `false` |
 | DW-01 | 正常系 | 全 QC の重みを返す | Config-A | QC-03 = 2.0、他は 1.0 |
 
+### 5-5b. 書き換えられないこと
+
+`ProductScoringConfig` と、`normalize`・`decide_eligibility`・`decide_weights` が返す Mapping は読み取り専用（`types.MappingProxyType`）。後の処理（`score_one` など）が誤って書き換えても、他の評価やプロダクトに影響しないようにする。
+
+| ケースID | 区分 | 検証目的 | 入力値 | 期待される出力 |
+|---|---|---|---|---|
+| IM-01 | 異常系 | 合成結果の `normalization`・`eligible`・`weights` は、値の代入も削除もできない | ScoringConfig-S、`product_a` | どちらも `TypeError` |
+| IM-02 | 正常系 | `ProductScoringConfig` を作った後に、渡した元の dict を書き換えても影響しない | Config-B と同じ値の dict で作り、元の dict を書き換える | Config-B と等しいまま |
+| IM-03 | 正常系 | 合成しても、元の `ScoringConfig` は変わらない | ScoringConfig-S を `product_a` で合成 | ScoringConfig-S と等しいまま |
+| IM-04 | 異常系 | `normalize`・`decide_eligibility`・`decide_weights` が返す Mapping には代入できない | Config-B・Raw-B／Config-A | `TypeError` |
+
 ### 5-6. `score_one`: 成功時の値の形とエラーの経路
 
 | ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |

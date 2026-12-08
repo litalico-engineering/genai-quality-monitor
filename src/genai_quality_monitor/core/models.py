@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Mapping
 
 
@@ -223,7 +224,12 @@ class ScoringConfig:
 
 @dataclass(frozen=True)
 class ProductScoringConfig:
-    """既定値に上書きを重ねた、1プロダクト用の Config。eligible・weights は全 QC 分そろっている。"""
+    """既定値に上書きを重ねた、1プロダクト用の Config。eligible・weights は全 QC 分そろっている。
+
+    作った後は書き換えられない。normalization・eligible・weights は渡された Mapping を写した
+    読み取り専用の Mapping にするので、書き換えようとすると TypeError になり、
+    渡した元の dict を後で変えても影響しない。
+    """
 
     product_id: str
     config_version: str
@@ -232,6 +238,10 @@ class ProductScoringConfig:
     qc_ids: tuple[str, ...]
     eligible: Mapping[str, bool]
     weights: Mapping[str, float]
+
+    def __post_init__(self) -> None:
+        for name in ("normalization", "eligible", "weights"):
+            object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
 
 
 @dataclass(frozen=True)

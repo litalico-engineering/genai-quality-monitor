@@ -1,6 +1,6 @@
 """resolve_product_config・normalize・decide_eligibility・decide_weights の単体テスト。
 
-ケースは docs/test/unit_test_conversion_config.md の 5-3（RP）・5-4（NM）・5-5（DE・DW）。
+ケースは docs/test/unit_test_conversion_config.md の 5-3（RP）・5-4（NM）・5-5（DE・DW）・5-5b（IM）。
 共通の前提（ScoringConfig-S・Config-A/B/B5/K・Raw-B）は tests/core_fixtures.py にある。
 その値が検証・合成の出力と同じであることは 5-3b（CF）で確かめる。
 """
@@ -17,7 +17,7 @@ from genai_quality_monitor.core.conversion import (
     resolve_product_config,
 )
 from genai_quality_monitor.core.errors import ScoringError
-from genai_quality_monitor.core.models import QcOverride
+from genai_quality_monitor.core.models import ProductScoringConfig, QcOverride
 
 from .core_fixtures import (
     CONFIG_A,
@@ -278,6 +278,60 @@ class DecideEligibilityAndWeightsTest(unittest.TestCase):
         self.assertEqual(
             dict(decide_weights(CONFIG_A)), {qc: 2.0 if qc == "QC-03" else 1.0 for qc in QC_IDS}
         )
+
+
+# --- 5-5b. 書き換えられないこと ------------------------------------------------
+
+
+class ImmutabilityTest(unittest.TestCase):
+    def test_im01_product_config_mappings_cannot_be_rewritten(self) -> None:
+        config = resolve_product_config(scoring_config_s(), "product_a")
+        for name, key, value in (
+            ("normalization", "OK", 0.0),
+            ("eligible", "QC-04", True),
+            ("weights", "QC-03", 1.0),
+        ):
+            with self.subTest(field=name):
+                mapping = getattr(config, name)
+                with self.assertRaises(TypeError):
+                    mapping[key] = value  # type: ignore[index]
+                with self.assertRaises(TypeError):
+                    del mapping[key]  # type: ignore[attr-defined]
+
+    def test_im02_product_config_does_not_follow_later_changes_to_source(self) -> None:
+        normalization = dict(TERNARY)
+        eligible = {qc: True for qc in QC_IDS}
+        weights = {qc: 1.0 for qc in QC_IDS}
+        config = ProductScoringConfig(
+            product_id="product_b",
+            config_version="v1",
+            judge_output_format="ternary",
+            normalization=normalization,
+            qc_ids=QC_IDS,
+            eligible=eligible,
+            weights=weights,
+        )
+        normalization["OK"] = 0.0
+        eligible["QC-01"] = False
+        weights["QC-01"] = 9.0
+        self.assertEqual(config, CONFIG_B)
+
+    def test_im03_resolving_does_not_change_scoring_config(self) -> None:
+        source = scoring_config_s()
+        resolve_product_config(source, "product_a")
+        self.assertEqual(source, scoring_config_s())
+
+    def test_im04_returned_mappings_cannot_be_rewritten(self) -> None:
+        normalized = normalize(raw(labels_b({})), CONFIG_B)
+        assert not isinstance(normalized, ScoringError)
+        for name, mapping, key, value in (
+            ("normalize", normalized, "QC-01", 0.0),
+            ("decide_eligibility", decide_eligibility(CONFIG_A), "QC-04", True),
+            ("decide_weights", decide_weights(CONFIG_A), "QC-03", 1.0),
+        ):
+            with self.subTest(function=name):
+                with self.assertRaises(TypeError):
+                    mapping[key] = value  # type: ignore[index]
 
 
 if __name__ == "__main__":
