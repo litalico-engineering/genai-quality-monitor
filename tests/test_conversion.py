@@ -221,6 +221,14 @@ class NormalizeLabelErrorTest(unittest.TestCase):
             unknown_label("QC-01", "ok", "ternary"),
         )
 
+    def test_nm26_labels_with_surrounding_spaces_are_unknown_label(self) -> None:
+        for label in ("OK ", " OK"):
+            with self.subTest(label=label):
+                self.assertEqual(
+                    normalize(raw(labels_b({"QC-01": label})), CONFIG_B),
+                    unknown_label("QC-01", label, "ternary"),
+                )
+
     def test_nm17_five_level_above_range_is_unknown_label(self) -> None:
         self.assertEqual(
             normalize(raw(labels_b5({"QC-01": 6}), output_format="five_level"), CONFIG_B5),

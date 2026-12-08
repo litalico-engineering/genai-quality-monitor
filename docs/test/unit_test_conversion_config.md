@@ -263,6 +263,7 @@ flowchart TD
 | NM-23 | 境界値 | NM-22 | 五段階の下側の範囲外（`0`）も `UNKNOWN_LABEL`（上側は NM-17） | Config-B5、`output_format: "five_level"`、QC-01 = `0` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-01")`、`detail` = `QC-01 のラベル「0」は正規化マッピングにありません（形式: five_level）` |
 | NM-24 | 異常系 | NM-12 | 未定義の QC の確認順は文字列の昇順で、`QC-10` が `QC-2` より先になる（D-39 K16） | Config-B、Raw-B に `QC-2` = `"OK"`、`QC-10` = `"OK"` を足す | `ScoringError(UNKNOWN_QC, qc_id="QC-10")`、`detail` = `QC-10 は Config に定義がありません` |
 | NM-25 | 異常系 | NM-15 | ラベルの確認順も文字列の昇順（D-39 K16） | Config-K、`QC-2` = `"good"`、`QC-10` = `"bad"` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-10")`、`detail` = `QC-10 のラベル「bad」は正規化マッピングにありません（形式: ternary）` |
+| NM-26 | 異常系 | NM-16 | ラベルの前後の空白は取り除かず、そのまま引く（`"OK "`・`" OK"` は `"OK"` とは別物） | Config-B、QC-01 = `"OK "`／`" OK"` | `ScoringError(UNKNOWN_LABEL, qc_id="QC-01")`、`detail` = `QC-01 のラベル「OK 」は正規化マッピングにありません（形式: ternary）`（`" OK"` も同じ形） |
 
 ### 5-5. `decide_eligibility`（②）／ `decide_weights`（③）
 
