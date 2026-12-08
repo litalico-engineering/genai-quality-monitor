@@ -6,7 +6,7 @@ value は丸めずに持ち、比べるときだけ丸める。窓が空なら�
 
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from .models import (
     Alert,
@@ -17,8 +17,7 @@ from .models import (
     DetectionConfig,
     DetectionResult,
 )
-
-_HUNDREDTHS = Decimal("0.01")
+from .rounding import round_decimal_for_compare as _round
 
 
 def check_below_floor(agg: DailyAggregate, cfg: DetectionConfig) -> CriterionResult:
@@ -113,15 +112,6 @@ def _decimal(x: float) -> Decimal:
 def _mean(total: float, count: int) -> Decimal:
     """合計 ÷ 件数を Decimal のまま出す（float に戻さない: D-54・D-67）。count ≥ 1 は呼び出し元が保証する。"""
     return _decimal(total) / Decimal(count)
-
-
-def _round(x: Decimal) -> Decimal:
-    """小数第3位を四捨五入（ROUND_HALF_UP）して小数第2位にする（P6。round_for_compare の Decimal 版）。
-
-    丸めた結果が 0 なら符号を落とす（−0.00 と表示しないため。round_for_compare と同じ）。
-    """
-    rounded = x.quantize(_HUNDREDTHS, rounding=ROUND_HALF_UP)
-    return rounded if rounded != 0 else Decimal("0.00")
 
 
 def _skipped(kind: AlertKind, threshold: float, detail: str) -> CriterionResult:
