@@ -260,7 +260,11 @@ class ScoreResult:
 
 @dataclass(frozen=True)
 class ScoredJudgement:
-    """1件スコア化の成功。qc_scores・qc_eligible は Config の全 QC 分（qc_scores は None を含みうる）。"""
+    """1件スコア化の成功。qc_scores・qc_eligible は Config の全 QC 分（qc_scores は None を含みうる）。
+
+    作った後は書き換えられない。qc_scores・qc_eligible は渡された Mapping を写した読み取り専用の
+    Mapping にするので、書き換えようとすると TypeError になり、渡した元の dict を後で変えても影響しない（D-63）。
+    """
 
     trace_id: str
     product_id: str
@@ -268,6 +272,10 @@ class ScoredJudgement:
     result: ScoreResult
     qc_scores: Mapping[str, float | None]
     qc_eligible: Mapping[str, bool]
+
+    def __post_init__(self) -> None:
+        for name in ("qc_scores", "qc_eligible"):
+            object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
 
 
 @dataclass(frozen=True)

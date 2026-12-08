@@ -124,6 +124,6 @@ def score_one(raw: RawJudgeResult, config: ProductScoringConfig) -> ScoreOutcome
         product_id=config.product_id,
         config_version=config.config_version,
         result=result,
-        qc_scores=dict(normalized),
-        qc_eligible=dict(eligible),
+        qc_scores=normalized,
+        qc_eligible=eligible,
     )

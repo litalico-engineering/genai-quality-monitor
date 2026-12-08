@@ -1,6 +1,6 @@
 """score_one の成功時の値の形とエラーの経路、評価軸（QC）の追加の単体テスト。
 
-ケースは docs/test/unit_test_conversion_config.md の 5-6（SE）・5-7（AX: DoD-1-b）。
+ケースは docs/test/unit_test_conversion_config.md の 5-5b のうち IM-05・IM-06、5-6（SE）・5-7（AX: DoD-1-b）。
 AX は「Config の検証から1件スコア化まで通して」確かめるケースなので、
 Config-B6・Config-B6e は検証の関数と resolve_product_config を通して作る。
 """
@@ -18,7 +18,7 @@ from genai_quality_monitor.core.errors import (
     ScoringError,
     ScoringErrorKind,
 )
-from genai_quality_monitor.core.models import ProductScoringConfig, ScoredJudgement
+from genai_quality_monitor.core.models import ProductScoringConfig, ScoredJudgement, ScoreResult
 from genai_quality_monitor.core.scoring import score_one
 
 from .core_fixtures import (
@@ -122,6 +122,37 @@ class ScoreOneProductMismatchTest(unittest.TestCase):
         self.assertEqual(cm.exception.code, CoreInputErrorCode.PRODUCT_MISMATCH)
         self.assertEqual(str(cm.exception), self.MESSAGE)
 
+
+# --- 5-5b. 書き換えられないこと（ScoredJudgement: D-63）-----------------------
+
+
+class ScoredJudgementImmutabilityTest(unittest.TestCase):
+    def test_im05_scored_judgement_mappings_cannot_be_rewritten(self) -> None:
+        scored = score_one(raw(labels_b(drop=("QC-04",)), product_id="product_a"), CONFIG_A)
+        assert isinstance(scored, ScoredJudgement)
+        for name, key, value in (("qc_scores", "QC-01", 0.0), ("qc_eligible", "QC-04", True)):
+            with self.subTest(field=name):
+                mapping = getattr(scored, name)
+                with self.assertRaises(TypeError):
+                    mapping[key] = value  # type: ignore[index]
+                with self.assertRaises(TypeError):
+                    del mapping[key]  # type: ignore[attr-defined]
+
+    def test_im06_scored_judgement_does_not_follow_later_changes_to_source(self) -> None:
+        qc_scores: dict[str, float | None] = {"QC-01": 4.0, "QC-02": None}
+        qc_eligible = {"QC-01": True, "QC-02": False}
+        scored = ScoredJudgement(
+            trace_id=TRACE_ID,
+            product_id="product_b",
+            config_version="v1",
+            result=ScoreResult(4.0, 4.0, False, 4.0, 4.0),
+            qc_scores=qc_scores,
+            qc_eligible=qc_eligible,
+        )
+        qc_scores["QC-01"] = 0.0
+        qc_eligible["QC-02"] = True
+        self.assertEqual(dict(scored.qc_scores), {"QC-01": 4.0, "QC-02": None})
+        self.assertEqual(dict(scored.qc_eligible), {"QC-01": True, "QC-02": False})
 
 # --- 5-7. 評価軸（QC）の追加: DoD-1-b -----------------------------------------
 
