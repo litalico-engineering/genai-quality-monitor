@@ -7,8 +7,9 @@
 from __future__ import annotations
 
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
+from genai_quality_monitor.core.errors import CoreInputError, CoreInputErrorCode
 from genai_quality_monitor.core.models import DetectionConfig
 from genai_quality_monitor.core.retention import pool_since, purge_cutoffs
 
@@ -88,6 +89,20 @@ class PurgeCutoffsTest(unittest.TestCase):
             with self.subTest(days=days):
                 self.assertEqual((base_date - since).days + 1, days)
         self.assertEqual(pool_since(date(2028, 3, 1), DET), date(2027, 12, 3))
+
+    def test_pc12_datetime_today_is_error(self) -> None:
+        # datetime は date の子クラスで型ヒントを通るが、時刻付きの基準日は残すはずの日まで消しうる（D-84）
+        today = datetime(2026, 11, 27, 9, 30, tzinfo=timezone.utc)
+        with self.assertRaises(CoreInputError) as cm:
+            purge_cutoffs(today, DET)
+        self.assertEqual(cm.exception.code, CoreInputErrorCode.NOT_A_DATE)
+        self.assertIsNone(cm.exception.expected)
+        self.assertEqual(cm.exception.actual, today)
+        self.assertEqual(
+            str(cm.exception),
+            "today は時刻の無い日付（date）で渡してください"
+            "（値: datetime.datetime(2026, 11, 27, 9, 30, tzinfo=datetime.timezone.utc)）",
+        )
 
 
 if __name__ == "__main__":

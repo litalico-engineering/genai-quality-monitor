@@ -657,7 +657,7 @@ def build_daily_report(inp: DailyReportInput) -> Report
 |---|---|---|---|
 | `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。`feedback` で `trace_id` が無い（null）ときは、捨てずに **`feedback#{product_id}/{message_id}#{UTC に正規化した timestamp}`** を使う（ADR 0001 6章・8章の暫定。本番の形は U11 で確認する。D-29）。それでも必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み |
 | `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。タイムゾーンの無い日時は `ValueError`（文言は 3-15、D-25 R1） | 🟧 実装済み（文言は実装のときに 3-15 の形へ直す） |
-| `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **`today − 366 × retention_years` 日**、テストセットは `today − pool_retention_days`（90日）。どちらも日数で数える。各リポジトリの `purge_before` は「この日より前」を消すので、前日（基準日）から数えて、評価・人間評価・アラートは 366 × `retention_years` 日分、テストセットは `pool_retention_days` 日分が残る。1年を 366 日で数えるのは、2/29 をまたいでも1年分を必ず残すため（閏日をまたがなければ1年と1日が残る: D-81）。`IngestLedger.purge_before` には `evaluations` の日付を渡し、台帳に記録した基準日で消す（F10・D-52）。`AlertRepository.purge_before` には `alerts` の日付を渡し、アラートが発火した日（`alerts`・`alert_runs` の `target_date_jst`。検知の基準日）で消す（F9・D-83）。エラーはなし（`today` は cli が決める日付、日数・年数は検証済み: D-48） | 🟧 実装済み |
+| `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **`today − 366 × retention_years` 日**、テストセットは `today − pool_retention_days`（90日）。どちらも日数で数える。各リポジトリの `purge_before` は「この日より前」を消すので、前日（基準日）から数えて、評価・人間評価・アラートは 366 × `retention_years` 日分、テストセットは `pool_retention_days` 日分が残る。1年を 366 日で数えるのは、2/29 をまたいでも1年分を必ず残すため（閏日をまたがなければ1年と1日が残る: D-81）。`IngestLedger.purge_before` には `evaluations` の日付を渡し、台帳に記録した基準日で消す（F10・D-52）。`AlertRepository.purge_before` には `alerts` の日付を渡し、アラートが発火した日（`alerts`・`alert_runs` の `target_date_jst`。検知の基準日）で消す（F9・D-83）。エラー: `today` が `date` でなければ（時刻付きの `datetime` も）`CoreInputError(NOT_A_DATE)`（データを消す基準なので D-48 の例外にする: D-84）。日数・年数は検証済みなので確かめない（D-48） | 🟧 実装済み |
 | `pool_since` | `(base_date: date, cfg: DetectionConfig) -> date` | 回帰の件を選ぶ起点（`sample_pool` の `since`）。`base_date − (pool_retention_days − 1)` で、基準日を含めて `pool_retention_days` 日分になる。`purge_cutoffs(基準日の翌日).benchmark_pool` と同じ日になる（D-46・D-82）。エラーはなし（`purge_cutoffs` と同じ: D-48） | 🟧 実装済み |
 | `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32）。エラーはなし（前提「有限の数」は `round_for_compare` と同じ: D-48） | 済 |
 | `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30）。丸めた結果が 0 のときは `0.0` を返す（`−0.0` にしない。丸めた差はレポートにも出すので、`−0.004` が `-0.00` と表示されないようにする: PR #7 R1）。エラーはなし。前提「有限の数」は、スコアがマッピングの値からしか作られず、マッピング・閾値の `nan`・`inf` を Config の検証で弾く（D-47）ので保証される（D-48） | 済 |
@@ -1212,6 +1212,7 @@ class CoreInputErrorCode(StrEnum):
     MIXED_RUN = "mixed_run"
     BASE_DATE_MISMATCH = "base_date_mismatch"
     OUT_OF_WINDOW = "out_of_window"
+    NOT_A_DATE = "not_a_date"
 
 class CoreInputError(ValueError):
     code: CoreInputErrorCode
@@ -1231,6 +1232,7 @@ class CoreInputError(ValueError):
 | `TRACE_ID_MISMATCH` | `compare_with_baseline` | テストセットの `trace_id` / 新スコアの `trace_id` | `trace_id が一致しません（テストセット: {expected}, 新スコア: {actual}）` |
 | `KIND_CONTEXT_MISMATCH` | `compare_with_baseline` | `None` / （モデル, プロンプト） | `config_change` で版がある: `config_change では Judge の版を指定できません（モデル: {モデル}, プロンプト: {プロンプト}）`。`judge_change` で版が欠けている: `judge_change では Judge の版が必要です（モデル: {モデル}, プロンプト: {プロンプト}）`（D-71）。どちらも無い側は `なし` |
 | `MIXED_RUN` | `summarize_runs` | `None` / 混ざった値の一覧（昇順） | `1つの run_id に異なる {項目名} が混ざっています（run_id: {run_id}, 値: {一覧}）`。項目名は `kind` → `new_config_version` → `executed_at_utc` → `new_judge_model_id` → `new_judge_prompt_version` の順に確かめ、最初に見つかったもの |
+| `NOT_A_DATE` | `purge_cutoffs` | `None` / 渡された `today`（`date` でないもの。時刻付きの `datetime` も: D-84） | `today は時刻の無い日付（date）で渡してください（値: {値}）` |
 
 ### `IdempotencyKeyError`（既存）
 

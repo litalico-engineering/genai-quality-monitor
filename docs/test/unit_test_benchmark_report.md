@@ -1,9 +1,9 @@
 # 単体テスト要件: ベンチマーク検証・キャリブレーション・レポート生成・その他
 
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
-**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69・D-70・D-71・D-72・D-73・D-74・D-75・D-76・D-77・D-81・D-82・D-83](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
+**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69・D-70・D-71・D-72・D-73・D-74・D-75・D-76・D-77・D-81・D-82・D-83・D-84](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
-この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全169件）。
+この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全170件）。
 
 ---
 
@@ -356,6 +356,7 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | PC-09 | 正常系 | PC-01 | 年数は Config の `retention_years` を使う（既定値の1年に決め打ちしない） | today = 2026-11-27、`retention_years` = 2 | `evaluations` / `feedbacks` / `alerts` = 2024-11-25（366 × 2 = 732日前） |
 | PC-10 | 正常系 | PC-02 | 日数は Config の `pool_retention_days` を使う（既定値の90日に決め打ちしない） | today = 2026-11-27、`pool_retention_days` = 30 | `benchmark_pool` = 2026-10-28 |
 | PC-11 | 正常系 | PC-07 | `pool_since` は基準日を含めて `pool_retention_days` 日分の起点 | base_date = 2028-03-01、`pool_retention_days` = 1・30・90 | （base_date − 起点）+ 1 = 1・30・90。既定値（90）なら 2027-12-03 |
+| PC-12 | 異常系 | — | 時刻付きの日時（`datetime` は `date` の子クラス）は誤りにする。リポジトリが文字列で比べると、残すはずの基準日の行まで消えるため（D-84） | today = `datetime(2026, 11, 27, 9, 30, tzinfo=UTC)` | `CoreInputError`、code = `NOT_A_DATE`、expected = None、actual = 渡した値、文言 = `today は時刻の無い日付（date）で渡してください（値: datetime.datetime(2026, 11, 27, 9, 30, tzinfo=datetime.timezone.utc)）` |
 
 ### 5-8. `compute_idempotency_key`・`target_date_jst`（実装済み）
 
