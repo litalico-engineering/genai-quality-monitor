@@ -216,7 +216,7 @@ classDiagram
 | `ScoringError` | `kind: ScoringErrorKind`, `trace_id: str`, `qc_id: str \| None`, `detail: str` | 1件スコア化の失敗（D-10） |
 | `ScoreOutcome` | `ScoredJudgement \| ScoringError` | `score_one` の戻り値 |
 | `DetectionConfig` | `floor: float`(3.2), `gradual_threshold: float`(−0.3), `sudden_threshold: float`(−0.3), `hard_gate_rate_threshold: float`(0.03), `degrade_threshold: float`(−0.3), `window_days: int`(7), `benchmark_report_days: int`(90), `pool_retention_days: int`(90), `retention_years: int`(1), `timezone: str`(`Asia/Tokyo`) | 異常検知 Config ファイル1つ分 |
-| `DayStats` | `date`, `eval_count`, `score_sum`, `hard_gate_count`, `qc_score_sum: Mapping[str, float]`, `qc_count: Mapping[str, int]`, `feedback_count`, `thumbs_down_count`, `config_versions: tuple[str, ...]`（その日の評価の `config_version`。重複を除いた昇順。R8）。計算で出すもの: `daily_score`, `hard_gate_rate`, `human_bad_rate`, `qc_average(qc_id)`（いずれも件数0なら `None`） | 1日分の集計 |
+| `DayStats` | `date`, `eval_count`, `score_sum`, `hard_gate_count`, `qc_score_sum: Mapping[str, float]`, `qc_count: Mapping[str, int]`, `feedback_count`, `thumbs_down_count`, `config_versions: tuple[str, ...]`（その日の評価の `config_version`。重複を除いた昇順。R8）。計算で出すもの: `daily_score`, `hard_gate_rate`, `human_bad_rate`, `qc_average(qc_id)`（いずれも件数0なら `None`） 。作った後は書き換えられない（`qc_score_sum`・`qc_count` は読み取り専用の Mapping。D-65） | 1日分の集計 |
 | `WindowStats` | `start: date`, `end: date`（両端を含む）, `eval_count`, `score_sum`。計算で出すもの: `average`（件数0なら `None`） | 期間分の集計（移動平均） |
 | `DailyAggregate` | `product_id`, `base_date`, `a: DayStats`, `b / c / d: WindowStats`, `days: tuple[DayStats, ...]`（直近14日・日付の古い順） | 日次単位集計の結果 |
 | `CriterionStatus` | `FIRED` / `NOT_FIRED` / `SKIPPED` | 基準1つの判定結果 |
@@ -456,6 +456,16 @@ gantt
     直近14日             :t, 2026-11-13, 14d
 ```
 
+### 集計の前提
+
+集計の関数は、次のことを確かめずに前提とする（D-48 と同じく、保証する場所で確かめる）。
+
+| 前提 | 保証する場所 |
+|---|---|
+| 人間評価の `rating` は `thumbs_up` か `thumbs_down` のどちらか | 人間評価の契約スキーマ（取り込みの前に検証される）。人間bad率の分母はこの2つの合計なので、ほかの値が来ると率が下がる |
+| 同じ評価（`trace_id`）が二重に渡されない | 取り込みの冪等性と、2件目を `DUPLICATE_EVALUATION` として保存しないこと（D-37）。集計は評価の重複を除かない |
+| 1日に読む件数はプロトタイプの規模（1プロダクト1日500件 × 10プロダクトほど） | 運用の想定。`aggregate_daily` は日ごとに全件をなめる（2 × `window_days` 回）。件数が大きく増えたら、日付で1回だけ振り分ける形に変える |
+
 ### `discover_products`
 
 ```python
@@ -495,14 +505,14 @@ def window_stats(days: Sequence[DayStats], start: date, end: date) -> WindowStat
 
 ```python
 def aggregate_daily(
-    records: Sequence[EvaluationWithFeedback], base_date: date, window_days: int
+    records: Sequence[EvaluationWithFeedback], product_id: str, base_date: date, window_days: int
 ) -> DailyAggregate
 ```
 
 | | |
 |---|---|
 | 役割 | [A][B][C][D] と、レポート用の直近14日の日別集計を作る |
-| 規則 | ・[A] = 基準日、[B] = 基準日〜(window−1)日前、[C] = 1日前〜window日前、[D] = window日前〜(2×window−1)日前<br/>・`days` は 2×window 日分（window=7 なら14日）。データの無い日も件数0の `DayStats` として入れる<br/>・窓の外の評価は無視する（main が15日分を渡しても問題ない）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8） |
+| 規則 | ・[A] = 基準日、[B] = 基準日〜(window−1)日前、[C] = 1日前〜window日前、[D] = window日前〜(2×window−1)日前<br/>・`days` は 2×window 日分（window=7 なら14日）。データの無い日も件数0の `DayStats` として入れる<br/>・窓の外の評価は無視する（main が15日分を渡しても問題ない）<br/>・`DailyAggregate.product_id` は引数の `product_id`。評価が0件でも決まる（すべて件数0の集計を返し、検知はスキップになる: D-66）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8）。1つだけでも引数の `product_id` と違えば `CoreInputError(PRODUCT_MISMATCH)`（混在を先に確かめる: D-66） |
 
 ---
 
@@ -852,7 +862,7 @@ sequenceDiagram
     end
     loop プロダクトごと（1つ失敗しても次へ進む: D-14）
         rect rgb(255, 237, 213)
-            M->>AG: aggregate_daily(そのプロダクトの分, 基準日, 7)
+            M->>AG: aggregate_daily(そのプロダクトの分, product_id, 基準日, 7)
             AG-->>M: DailyAggregate
             M->>DT: detect(DailyAggregate, DetectionConfig)
             DT-->>M: DetectionResult（基準①〜④＋アラート）
@@ -880,7 +890,7 @@ def daily(base_date, feedbacks, pool, alert_repo, notifier, writer, det: Detecti
     for pid in discover_products(records):                               # [F]
         try:
             mine = [r for r in records if r.evaluation.product_id == pid]
-            agg = aggregate_daily(mine, base_date, det.window_days)      # [F]
+            agg = aggregate_daily(mine, pid, base_date, det.window_days) # [F]
             result = detect(agg, det)                                    # [F]
             alert_repo.append_run(run_id, base_date, pid, result.alerts, det)  # [P] 追記で先に保存（D-36）。0件でも実行の記録を1行残す（D-44）
             history = alert_repo.list_by_date_range(start, base_date, pid)  # [P] （基準日, プロダクト）ごとに最新の実行の分（最新は alert_runs の実行日時で決める: D-44）
@@ -1196,6 +1206,7 @@ class CoreInputError(ValueError):
 | `PRODUCT_MISMATCH` | `score_one` | Config の `product_id` / 生評価の `product_id` | `product_id が Config と一致しません（生評価: {actual}, Config: {expected}）` |
 | `PRODUCT_MISMATCH` | `build_daily_report` | 入力の `product_id` / 集計か検知結果の `product_id`（**集計を先に**確かめる。両方違えば集計の値: D-25 R2） | `product_id が一致しません（レポート: {expected}, 集計: {actual}）` |
 | `PRODUCT_MISMATCH` | `compare_with_baseline` | テストセットの `product_id` / 新スコアの `product_id`（`trace_id` の後に確かめる: D-51） | `product_id が一致しません（テストセット: {expected}, 新スコア: {actual}）` |
+| `PRODUCT_MISMATCH` | `aggregate_daily` | 引数の `product_id` / データの `product_id`（データが1プロダクト分のとき。混在は `MIXED_PRODUCTS` を先に返す: D-66） | `product_id が一致しません（指定: {expected}, データ: {actual}）` |
 | `MIXED_PRODUCTS` | `daily_stats` / `aggregate_daily` / `build_thumbs_down_rows` | `None` / 出てきた `product_id` の一覧（昇順） | `1プロダクト分のデータに複数の product_id が含まれています（{一覧}）` |
 | `TRACE_ID_MISMATCH` | `compare_with_baseline` | テストセットの `trace_id` / 新スコアの `trace_id` | `trace_id が一致しません（テストセット: {expected}, 新スコア: {actual}）` |
 | `KIND_CONTEXT_MISMATCH` | `compare_with_baseline` | `None` / （モデル, プロンプト） | `config_change では Judge の版を指定できません（モデル: {モデル}, プロンプト: {プロンプト}）`（無い側は `なし`） |

@@ -1,9 +1,9 @@
 # 単体テスト要件: 日次集計・劣化検知
 
 **対象の仕様**: [設計ドキュメント 3章 3-7 日次集計](../design/03-core-functions.md#3-7-日次集計coreaggregationpy)、[3-8 劣化検知](../design/03-core-functions.md#3-8-劣化検知coredetectionpy)、[3-2 共通の約束（P6・P7・P8）](../design/03-core-functions.md#3-2-全関数に共通する約束)
-**関連**: [設計検討メモ D-1・D-2・D-3・D-5・D-8・D-14・D-20・D-24・D-32・D-38・D-39・D-54](../design/design-notes.md)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)
+**関連**: [設計検討メモ D-1・D-2・D-3・D-5・D-8・D-14・D-20・D-24・D-32・D-38・D-39・D-54・D-59・D-65・D-66](../design/design-notes.md)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)
 
-この文書は、日次集計（`core/aggregation.py`）と劣化検知（`core/detection.py`）の単体テストケースを並べたもの（全64件: `discover_products` 2・`daily_stats` 13・`window_stats` 5・`aggregate_daily` 12・検知 24）。
+この文書は、日次集計（`core/aggregation.py`）と劣化検知（`core/detection.py`）の単体テストケースを並べたもの（全69件: `discover_products` 2・`daily_stats` 15・`window_stats` 5・`aggregate_daily` 15・書き換えられないこと 2・検知 30）。
 
 ---
 
@@ -14,7 +14,7 @@
 | `discover_products` | データに含まれるプロダクトを重複なく返す | `records: Sequence[EvaluationWithFeedback]` | `tuple[str, ...]`（昇順） |
 | `daily_stats` | 1日分を数える | `records`、`day: date` | `DayStats`（件数・合計・即0点件数・QCごとの合計と件数・人間評価の件数・その日の `config_version` の一覧（重複を除いた昇順。R8）。日次スコア・即0点率・人間bad率・QC平均は件数0なら `None`） |
 | `window_stats` | 期間（両端を含む）の合計と件数から移動平均を出す | `days: Sequence[DayStats]`、`start: date`、`end: date` | `WindowStats`（`average` は件数0なら `None`） |
-| `aggregate_daily` | [A][B][C][D] と直近 `2 × window_days` 日の日別集計を作る | `records`（1プロダクト分）、`base_date: date`、`window_days: int` | `DailyAggregate` |
+| `aggregate_daily` | [A][B][C][D] と直近 `2 × window_days` 日の日別集計を作る | `records`（1プロダクト分）、`product_id: str`、`base_date: date`、`window_days: int` | `DailyAggregate`（`product_id` は引数の値） |
 | `check_below_floor` ① ／ `check_gradual_decline` ② ／ `check_sudden_drop` ③ ／ `check_hard_gate_spike` ④ | 基準1つを判定する | `agg: DailyAggregate`、`cfg: DetectionConfig` | `CriterionResult`（`FIRED` / `NOT_FIRED` / `SKIPPED`、値、閾値） |
 | `detect` | 4つの基準を独立に判定し、発火したものをアラートにする | `agg`、`cfg` | `DetectionResult`（`criteria` は①〜④の4つ、`alerts` は `FIRED` の分だけ） |
 
@@ -128,7 +128,7 @@ flowchart LR
 | DS-12 | 異常系 | — | 1プロダクト分でないデータは受け付けない（P8） | 11/26 に `p1` と `p2` の評価が1件ずつ | `CoreInputError`: code = `MIXED_PRODUCTS`、expected = None、actual = ("p1", "p2")、文言 = `1プロダクト分のデータに複数の product_id が含まれています（p1, p2）` |
 | DS-13 | 正常系 | DS-14 | その日の評価の `config_version` を、重複を除いて昇順に並べる（D-38 R8） | 11/26 に3件（版 "v2"・"v1"・"v2"） | `config_versions=("v1", "v2")` |
 | DS-14 | 境界値 | DS-13 | 評価が0件の日は空 | 11/25 に "v1" の評価が1件だけ（day = 11/26） | `config_versions=()` |
-| DS-15 | 正常系 | — | 合計と日次スコアは10進どおりに出す（float で足して割ると 3.0149999999999997 になり、丸めると 3.01 になる: D-54） | 11/26 に 3.0、3.03 | 件数 2、合計 6.03（float の和なら 6.029999999999999）、日次スコア 3.015 |
+| DS-15 | 正常系 | — | 合計と日次スコアは10進どおりに出す（float で足して割ると 3.0149999999999997 になり、丸めると 3.01 になる: D-54） | 11/26 に 3.0、3.03（QC-01 も同じ値） | 件数 2、合計 6.03（float の和なら 6.029999999999999）、日次スコア 3.015。QC-01 の合計 6.03・平均 3.015 |
 
 ### 5-3. `window_stats`
 
@@ -140,7 +140,7 @@ flowchart LR
 | WS-04 | 境界値 | — | 期間内が0件なら平均は `None` | `DayStats` なし、期間 11/20〜11/26 | 件数 0、合計 0.0、平均 None |
 | WS-05 | 正常系 | — | 期間の合計と平均は10進どおりに出す（D-54） | `DayStats` 11/20: 件数 1・合計 3.0、11/21: 件数 1・合計 3.03、期間 11/20〜11/26 | 件数 2、合計 6.03、平均 3.015（float なら 3.0149999999999997） |
 
-### 5-4. `aggregate_daily`（基準日 2026-11-26、`window_days = 7`）
+### 5-4. `aggregate_daily`（基準日 2026-11-26、`window_days = 7`、`product_id = p1`）
 
 | ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
 |---|---|---|---|---|---|
@@ -154,8 +154,20 @@ flowchart LR
 | AG-08 | 正常系 | — | `days` は14日分を古い順に並べ、データの無い日も件数0で入れる | 11/26 に 4.0 だけ | `days` が14件、最初が 11/13（件数 0）、最後が 11/26（件数 1） |
 | AG-09 | 境界値 | — | 窓の外の評価は無視する | 11/12 に 1.0、11/27 に 1.0 | [A][B][C][D] とも件数 0、`days` の件数の合計 0 |
 | AG-10 | 正常系 | — | `window_days` を変えると窓も変わる（7日に決め打ちしない） | `window_days = 3`、11/21・11/23・11/24 に各 4.0 | [B] 11/24〜11/26 の件数 1、[C] 11/23〜11/25 の件数 2、[D] 11/21〜11/23 の件数 2、`days` が6件 |
+| AG-15 | 境界値 | AG-10 | `window_days` の下限 1 では、[B] は [A] と、[D] は [C] と同じ1日になる（D-59） | `window_days = 1`、11/25 に 3.0、11/26 に 4.0 | [A] 件数 1。[B] 11/26〜11/26 の件数 1・平均 4.0、[C] 11/25〜11/25 の件数 1・平均 3.0、[D] 11/25〜11/25 の件数 1・平均 3.0、`days` が2件（11/25・11/26） |
 | AG-11 | 異常系 | — | 1プロダクト分でないデータは受け付けない（P8） | `p2` と `p1` の評価が混ざっている（この順で渡す） | `CoreInputError`: code = `MIXED_PRODUCTS`、expected = None、actual = ("p1", "p2")（昇順）、文言 = `1プロダクト分のデータに複数の product_id が含まれています（p1, p2）` |
 | AG-12 | 境界値 | — | 窓より古い評価に、窓の中の日付で付いた人間評価は数えない（D-24） | 11/12 の評価（窓の外）に `fb("f1", 11/26, thumbs_down)`、11/26 に評価 4.0 が1件（人間評価なし） | `days` の 11/26: 評価の件数 1、人間評価の件数 0、人間bad率 None |
+| AG-13 | 境界値 | — | 評価が0件でも、`product_id` は引数の値になり、すべて件数0の集計を返す（D-66） | 評価0件、`product_id = p1` | `product_id` = "p1"、[A][B][C][D] とも件数 0・平均 None、`days` が14件で件数の合計 0 |
+| AG-14 | 異常系 | — | データが1プロダクト分でも、引数の `product_id` と違えば受け付けない（D-66） | `p2` の評価が1件（11/26）、`product_id = p1` | `CoreInputError`: code = `PRODUCT_MISMATCH`、expected = "p1"、actual = "p2"、文言 = `product_id が一致しません（指定: p1, データ: p2）` |
+
+### 5-4b. 1日分の集計を書き換えられないこと
+
+`DayStats` の `qc_score_sum`・`qc_count` は読み取り専用（`types.MappingProxyType`。D-65）。検知とレポートに同じ値が渡るようにする。ケースIDは単体テスト要件: 変換・Config の IM-01〜06 に続ける。
+
+| ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
+|---|---|---|---|---|---|
+| IM-07 | 異常系 | — | `daily_stats` が返す `DayStats` の `qc_score_sum`・`qc_count` は、値の代入も削除もできない（D-65） | 11/26 に評価 4.0 が1件（全 QC 4.0・算出対象） | どちらも `TypeError` |
+| IM-08 | 正常系 | — | `DayStats` を作った後に、渡した元の dict を書き換えても影響しない（D-65） | `qc_score_sum` = {QC-01: 4.0}、`qc_count` = {QC-01: 1} の dict で作り、元の dict を書き換える | 作ったときの値のまま |
 
 ### 5-5. ① `check_below_floor`
 
@@ -210,7 +222,7 @@ flowchart LR
 
 ### 5-10. 運用開始の直後（D-39 K8）
 
-この節だけは、`aggregate_daily` → `detect` を通して確かめる（データが少ない期間に、集計と検知を組み合わせてどう振る舞うかを固定するため）。基準日 2026-11-26、`window_days = 7`。
+この節だけは、`aggregate_daily` → `detect` を通して確かめる（データが少ない期間に、集計と検知を組み合わせてどう振る舞うかを固定するため）。基準日 2026-11-26、`window_days = 7`、`product_id = p1`。
 
 | ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
 |---|---|---|---|---|---|
@@ -235,6 +247,7 @@ flowchart LR
 | Q2 | 窓より古い評価に、窓の中で付いた人間評価 | 数えない（評価に結合した人間評価だけを見る。まれなので受け入れる） | AG-12 |
 | Q3 | `Alert.message`・`CriterionResult.detail` の文言 | 見せ方の文言なので固定せず、テストしない | — |
 | — | プロダクトの混在 | `daily_stats`・`aggregate_daily` とも `CoreInputError(MIXED_PRODUCTS)`。文言は固定してテストする | DS-12・AG-11 |
+| — | 引数と違うプロダクト | `aggregate_daily` は `CoreInputError(PRODUCT_MISMATCH)`。評価が0件なら引数の `product_id` で件数0の集計を返す（D-66） | AG-13・AG-14 |
 
 ### 単体テストで固定する挙動（D-39）
 
