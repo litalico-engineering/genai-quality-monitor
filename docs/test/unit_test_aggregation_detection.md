@@ -1,9 +1,9 @@
 # 単体テスト要件: 日次集計・劣化検知
 
 **対象の仕様**: [設計ドキュメント 3章 3-7 日次集計](../design/03-core-functions.md#3-7-日次集計coreaggregationpy)、[3-8 劣化検知](../design/03-core-functions.md#3-8-劣化検知coredetectionpy)、[3-2 共通の約束（P6・P7・P8）](../design/03-core-functions.md#3-2-全関数に共通する約束)
-**関連**: [設計検討メモ D-1・D-2・D-3・D-5・D-8・D-14・D-20・D-24・D-32・D-38・D-39・D-54](../design/design-notes.md)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)
+**関連**: [設計検討メモ D-1・D-2・D-3・D-5・D-8・D-14・D-20・D-24・D-32・D-38・D-39・D-54・D-65](../design/design-notes.md)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)
 
-この文書は、日次集計（`core/aggregation.py`）と劣化検知（`core/detection.py`）の単体テストケースを並べたもの（全64件: `discover_products` 2・`daily_stats` 13・`window_stats` 5・`aggregate_daily` 12・検知 24）。
+この文書は、日次集計（`core/aggregation.py`）と劣化検知（`core/detection.py`）の単体テストケースを並べたもの（全66件: `discover_products` 2・`daily_stats` 15・`window_stats` 5・`aggregate_daily` 12・書き換えられないこと 2・検知 30）。
 
 ---
 
@@ -156,6 +156,15 @@ flowchart LR
 | AG-10 | 正常系 | — | `window_days` を変えると窓も変わる（7日に決め打ちしない） | `window_days = 3`、11/21・11/23・11/24 に各 4.0 | [B] 11/24〜11/26 の件数 1、[C] 11/23〜11/25 の件数 2、[D] 11/21〜11/23 の件数 2、`days` が6件 |
 | AG-11 | 異常系 | — | 1プロダクト分でないデータは受け付けない（P8） | `p2` と `p1` の評価が混ざっている（この順で渡す） | `CoreInputError`: code = `MIXED_PRODUCTS`、expected = None、actual = ("p1", "p2")（昇順）、文言 = `1プロダクト分のデータに複数の product_id が含まれています（p1, p2）` |
 | AG-12 | 境界値 | — | 窓より古い評価に、窓の中の日付で付いた人間評価は数えない（D-24） | 11/12 の評価（窓の外）に `fb("f1", 11/26, thumbs_down)`、11/26 に評価 4.0 が1件（人間評価なし） | `days` の 11/26: 評価の件数 1、人間評価の件数 0、人間bad率 None |
+
+### 5-4b. 1日分の集計を書き換えられないこと
+
+`DayStats` の `qc_score_sum`・`qc_count` は読み取り専用（`types.MappingProxyType`。D-65）。検知とレポートに同じ値が渡るようにする。ケースIDは単体テスト要件: 変換・Config の IM-01〜06 に続ける。
+
+| ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
+|---|---|---|---|---|---|
+| IM-07 | 異常系 | — | `daily_stats` が返す `DayStats` の `qc_score_sum`・`qc_count` は、値の代入も削除もできない（D-65） | 11/26 に評価 4.0 が1件（全 QC 4.0・算出対象） | どちらも `TypeError` |
+| IM-08 | 正常系 | — | `DayStats` を作った後に、渡した元の dict を書き換えても影響しない（D-65） | `qc_score_sum` = {QC-01: 4.0}、`qc_count` = {QC-01: 1} の dict で作り、元の dict を書き換える | 作ったときの値のまま |
 
 ### 5-5. ① `check_below_floor`
 

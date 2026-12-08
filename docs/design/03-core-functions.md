@@ -216,7 +216,7 @@ classDiagram
 | `ScoringError` | `kind: ScoringErrorKind`, `trace_id: str`, `qc_id: str \| None`, `detail: str` | 1件スコア化の失敗（D-10） |
 | `ScoreOutcome` | `ScoredJudgement \| ScoringError` | `score_one` の戻り値 |
 | `DetectionConfig` | `floor: float`(3.2), `gradual_threshold: float`(−0.3), `sudden_threshold: float`(−0.3), `hard_gate_rate_threshold: float`(0.03), `degrade_threshold: float`(−0.3), `window_days: int`(7), `benchmark_report_days: int`(90), `pool_retention_days: int`(90), `retention_years: int`(1), `timezone: str`(`Asia/Tokyo`) | 異常検知 Config ファイル1つ分 |
-| `DayStats` | `date`, `eval_count`, `score_sum`, `hard_gate_count`, `qc_score_sum: Mapping[str, float]`, `qc_count: Mapping[str, int]`, `feedback_count`, `thumbs_down_count`, `config_versions: tuple[str, ...]`（その日の評価の `config_version`。重複を除いた昇順。R8）。計算で出すもの: `daily_score`, `hard_gate_rate`, `human_bad_rate`, `qc_average(qc_id)`（いずれも件数0なら `None`） | 1日分の集計 |
+| `DayStats` | `date`, `eval_count`, `score_sum`, `hard_gate_count`, `qc_score_sum: Mapping[str, float]`, `qc_count: Mapping[str, int]`, `feedback_count`, `thumbs_down_count`, `config_versions: tuple[str, ...]`（その日の評価の `config_version`。重複を除いた昇順。R8）。計算で出すもの: `daily_score`, `hard_gate_rate`, `human_bad_rate`, `qc_average(qc_id)`（いずれも件数0なら `None`） 。作った後は書き換えられない（`qc_score_sum`・`qc_count` は読み取り専用の Mapping。D-65） | 1日分の集計 |
 | `WindowStats` | `start: date`, `end: date`（両端を含む）, `eval_count`, `score_sum`。計算で出すもの: `average`（件数0なら `None`） | 期間分の集計（移動平均） |
 | `DailyAggregate` | `product_id`, `base_date`, `a: DayStats`, `b / c / d: WindowStats`, `days: tuple[DayStats, ...]`（直近14日・日付の古い順） | 日次単位集計の結果 |
 | `CriterionStatus` | `FIRED` / `NOT_FIRED` / `SKIPPED` | 基準1つの判定結果 |
