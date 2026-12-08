@@ -1,21 +1,26 @@
 """build_daily_report の単体テスト。
 
 ケースは docs/test/unit_test_benchmark_report.md の 5-6（RE）。基準日 11/26・product_a。
-列見出しは見せ方なので固定しない（D-24）。そのため、セルは列の名前ではなく「その行の値に
-含まれるか」で確かめる。固定の文言（benchmark_runs の2つの列見出し: D-50、注記、「版の境目」、
-判定の「発火 / 発火しない / スキップ」）だけは文言で確かめる。
+列見出しは見せ方なので固定しない（D-24）。そのため、セルは列の名前ではなく **列の位置** で
+取り出す（位置は下の *_COL で1か所に決める）。「どこかのセルに含まれるか」で確かめると、
+件数 2 とデグレ件数 2、平均 0.00 とデグレか false のような取り違えを見逃すため（#14 P7）。
+固定の文言（benchmark_runs の2つの列見出し: D-50、注記、「版の境目」、判定の
+「発火 / 発火しない / スキップ」）だけは文言で確かめる。
+表の数は判定と同じ丸めた Decimal なので、Decimal("3.50") のように比べる（D-72）。
 回帰結果を使わないケースは benchmark_results=() で組み立てる（0件でも表が残ることは RE-12 で確かめる）。
 回帰結果の diff・flat_diff は run_result() が diff_for_compare で取る。
 """
 
 from __future__ import annotations
 
+import itertools
 import unittest
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Mapping
 
+from genai_quality_monitor.core.detection import detect
 from genai_quality_monitor.core.errors import CoreInputError, CoreInputErrorCode
 from genai_quality_monitor.core.models import (
     Alert,
@@ -35,27 +40,51 @@ from genai_quality_monitor.core.models import (
 )
 from genai_quality_monitor.core.report import build_daily_report
 
-from .core_fixtures import BASE_DATE, EXEC_0000, EXEC_0100, d, day_stats, run_result
+from .core_fixtures import BASE_DATE, d, day_stats, run_result
 
 NOTE = "架空の Judge による経路確認で、値に意味はない"
 DECIDING_HEADER = "平均差分（調整後・判定に使う）"
 REFERENCE_HEADER = "フラットの平均差分（参考）"
 DAYS = tuple(d(11, 13 + i) for i in range(14))  # 11/13〜11/26
+RUN1_AT = datetime(2026, 11, 26, 0, 0, tzinfo=timezone.utc)
+RUN2_AT = datetime(2026, 11, 26, 1, 0, tzinfo=timezone.utc)
+D = Decimal
+
+# 列の位置（列見出しは固定しないので、位置で取り出す: #14 P7）。負の数は後ろから数える。
+CRITERION, JUDGEMENT, VALUE, THRESHOLD = 0, 1, 2, 3
+TREND_DATE, TREND_SCORE, TREND_COUNT, TREND_HARD_GATE, TREND_BAD, TREND_FEEDBACK, TREND_FIRST_QC = range(7)
+TREND_VERSIONS, TREND_BOUNDARY, TREND_ALERTS = -3, -2, -1
+TD_DATE, TD_TRACE, TD_SCORE, TD_UNCLAMPED, TD_HARD_GATE = range(5)
+TD_SHARED = -1
+(
+    RUN_AT, RUN_ID, RUN_KIND, RUN_VERSIONS, RUN_COUNT, RUN_MEAN, RUN_FLAT_MEAN, RUN_DEGRADED_COUNT,
+    RUN_DEGRADED, RUN_NOTE,
+) = range(10)
 
 
 def alert(kind: AlertKind, day: date, value: float = 3.1, threshold: float = 3.2) -> Alert:
     return Alert(kind=kind, target_date=day, value=value, threshold=threshold, product_id="product_a")
 
 
-def criteria(
-    statuses=(CriterionStatus.FIRED, CriterionStatus.NOT_FIRED, CriterionStatus.NOT_FIRED, CriterionStatus.NOT_FIRED),
-    values=(3.1, -0.1, -0.2, 0.0),
-) -> tuple[CriterionResult, ...]:
-    kinds = (AlertKind.BELOW_FLOOR, AlertKind.GRADUAL_DECLINE, AlertKind.SUDDEN_DROP, AlertKind.HARD_GATE_SPIKE)
-    thresholds = (3.2, -0.3, -0.3, 0.03)
-    return tuple(
-        CriterionResult(kind=k, status=s, value=v, threshold=t, compared_threshold=Decimal(str(t)))
-        for k, s, v, t in zip(kinds, statuses, values, thresholds, strict=True)
+def criterion(
+    kind: AlertKind, status: CriterionStatus, compared: str | None, threshold: str, value: float | None = None
+) -> CriterionResult:
+    """比べた値・閾値（丸めた Decimal）を文字列で書く。value は丸める前の値（書かなければ比べた値）。"""
+    if value is None and compared is not None:
+        value = float(compared)
+    return CriterionResult(
+        kind=kind, status=status, value=value, threshold=float(threshold),
+        compared_threshold=D(threshold), compared_value=None if compared is None else D(compared),
+    )
+
+
+def criteria() -> tuple[CriterionResult, ...]:
+    """① FIRED、②〜④ NOT_FIRED。"""
+    return (
+        criterion(AlertKind.BELOW_FLOOR, CriterionStatus.FIRED, "3.10", "3.20"),
+        criterion(AlertKind.GRADUAL_DECLINE, CriterionStatus.NOT_FIRED, "-0.10", "-0.30"),
+        criterion(AlertKind.SUDDEN_DROP, CriterionStatus.NOT_FIRED, "-0.20", "-0.30"),
+        criterion(AlertKind.HARD_GATE_SPIKE, CriterionStatus.NOT_FIRED, "0.00", "3.00"),
     )
 
 
@@ -78,13 +107,13 @@ def detection(crit: tuple[CriterionResult, ...] | None = None, product_id: str =
     )
 
 
-def td_row(trace_id: str, shared: int = 1) -> ThumbsDownRow:
+def td_row(trace_id: str, shared: int = 1, score: float = 3.9, unclamped: float | None = 3.9) -> ThumbsDownRow:
     return ThumbsDownRow(
         target_date=BASE_DATE,
         trace_id=trace_id,
         message_id=f"m-{trace_id}",
-        adjusted_score=3.9,
-        adjusted_score_unclamped=3.9,
+        adjusted_score=score,
+        adjusted_score_unclamped=unclamped,
         hard_gate_triggered=False,
         qc_scores={},
         qc_reasons={},
@@ -108,12 +137,17 @@ def report_input(**overrides: Any) -> DailyReportInput:
     return replace(base, **overrides)
 
 
+def run1(base: float, new: float, **kw: Any):
+    """run-1（config_change・11/26 00:00Z、v1 → v2）の結果1件。"""
+    return run_result(base, new, executed_at=RUN1_AT, **kw)
+
+
 def two_runs() -> tuple:
-    """run-1（config_change・11/27 00:00Z）と run-2（judge_change・11/27 01:00Z）。"""
+    """run-1（config_change・11/26 00:00Z）と run-2（judge_change・11/26 01:00Z）。"""
     return (
-        run_result(3.5, 3.3),
+        run1(3.5, 3.3),
         run_result(
-            3.5, 3.5, run_id="run-2", executed_at=EXEC_0100, kind=BenchmarkKind.JUDGE_CHANGE,
+            3.5, 3.5, run_id="run-2", executed_at=RUN2_AT, kind=BenchmarkKind.JUDGE_CHANGE,
             new_version="v1", new_judge_model_id="judge-x", new_judge_prompt_version="p2",
         ),
     )
@@ -123,30 +157,22 @@ def table(report: Report, name: str) -> ReportTable:
     return next(t for t in report.tables if t.name == name)
 
 
-def values(row: Mapping[str, Any]) -> list[Any]:
-    return list(row.values())
+def rows_of(inp: DailyReportInput, name: str) -> tuple[Mapping[str, Any], ...]:
+    return table(build_daily_report(inp), name).rows
 
 
-def has_text(row: Mapping[str, Any], text: str) -> bool:
-    return any(isinstance(v, str) and text in v for v in row.values())
+def cell(row: Mapping[str, Any], index: int) -> Any:
+    """列の位置で取り出す（行の並びは表の columns と同じ）。"""
+    return list(row.values())[index]
 
 
-def has_date(row: Mapping[str, Any], day: date) -> bool:
-    return any(v == day or v == day.isoformat() for v in row.values())
-
-
-def has_datetime(row: Mapping[str, Any], at: datetime) -> bool:
-    texts = {at.isoformat(), at.isoformat().replace("+00:00", "Z")}
-    return any(v == at or v in texts for v in row.values())
-
-
-def has_identical(row: Mapping[str, Any], value: object) -> bool:
-    """True / False を 1 / 0 と取り違えないよう、同一のオブジェクトかで見る。"""
-    return any(v is value for v in row.values())
-
-
-def has_alert_kind(row: Mapping[str, Any]) -> bool:
-    return any(has_text(row, kind.value) for kind in AlertKind)
+def assertDecimal(case: unittest.TestCase, actual: Any, expected: str | None) -> None:
+    """丸めた Decimal として一致するか（3.5 と 3.50 を区別するため、文字列でも比べる）。"""
+    if expected is None:
+        case.assertIsNone(actual)
+        return
+    case.assertIsInstance(actual, Decimal)
+    case.assertEqual(str(actual), expected)
 
 
 class ReportShapeTest(unittest.TestCase):
@@ -165,71 +191,103 @@ class ReportShapeTest(unittest.TestCase):
         inp = report_input()
         self.assertEqual(build_daily_report(inp).alerts, inp.detection.alerts)
 
+    def test_rows_follow_columns(self) -> None:
+        # 列の位置で取り出す前提（行のキーの並び = columns）を確かめる。
+        for t in build_daily_report(report_input(benchmark_results=two_runs())).tables:
+            for row in t.rows:
+                with self.subTest(table=t.name):
+                    self.assertEqual(tuple(row), t.columns)
+
 
 class CriteriaTableTest(unittest.TestCase):
     def test_re04_four_rows_in_order_including_skipped(self) -> None:
-        crit = criteria(
-            statuses=(CriterionStatus.FIRED, CriterionStatus.NOT_FIRED, CriterionStatus.SKIPPED, CriterionStatus.SKIPPED),
-            values=(3.1, -0.1, None, None),
+        crit = (
+            criterion(AlertKind.BELOW_FLOOR, CriterionStatus.FIRED, "3.10", "3.20"),
+            criterion(AlertKind.GRADUAL_DECLINE, CriterionStatus.NOT_FIRED, "-0.10", "-0.30"),
+            criterion(AlertKind.SUDDEN_DROP, CriterionStatus.SKIPPED, None, "-0.30"),
+            criterion(AlertKind.HARD_GATE_SPIKE, CriterionStatus.SKIPPED, None, "3.00"),
         )
-        rows = table(build_daily_report(report_input(detection=detection(crit))), "criteria").rows
+        rows = rows_of(report_input(detection=detection(crit)), "criteria")
         self.assertEqual(len(rows), 4)
-        self.assertIn(3.1, values(rows[0]))
-        self.assertIn(-0.1, values(rows[1]))
-        self.assertIn(3.2, values(rows[0]))
-        self.assertIn(0.03, values(rows[3]))
+        for row, kind in zip(rows, AlertKind, strict=True):
+            with self.subTest(kind=kind):
+                self.assertIn(kind.value, cell(row, CRITERION))
 
     def test_re20_each_row_has_criterion_judgement_value_and_threshold(self) -> None:
-        crit = criteria(
-            statuses=(CriterionStatus.FIRED, CriterionStatus.NOT_FIRED, CriterionStatus.SKIPPED, CriterionStatus.NOT_FIRED),
-            values=(3.1, -0.1, None, 0.0),
+        crit = (
+            criterion(AlertKind.BELOW_FLOOR, CriterionStatus.FIRED, "3.10", "3.20"),
+            criterion(AlertKind.GRADUAL_DECLINE, CriterionStatus.NOT_FIRED, "-0.10", "-0.30"),
+            criterion(AlertKind.SUDDEN_DROP, CriterionStatus.SKIPPED, None, "-0.30"),
+            criterion(AlertKind.HARD_GATE_SPIKE, CriterionStatus.NOT_FIRED, "0.00", "3.00"),
         )
-        rows = table(build_daily_report(report_input(detection=detection(crit))), "criteria").rows
-        expected = (("発火", 3.1, 3.2), ("発火しない", -0.1, -0.3), ("スキップ", None, -0.3), ("発火しない", 0.0, 0.03))
-        self.assertEqual(len(rows), 4)
+        rows = rows_of(report_input(detection=detection(crit)), "criteria")
+        expected = (("発火", "3.10", "3.20"), ("発火しない", "-0.10", "-0.30"), ("スキップ", None, "-0.30"),
+                    ("発火しない", "0.00", "3.00"))
         for row, (judgement, value, threshold) in zip(rows, expected, strict=True):
             with self.subTest(judgement=judgement, value=value):
-                cells = values(row)
-                self.assertIn(judgement, cells)
-                self.assertIn(value, cells)
-                self.assertIn(threshold, cells)
+                self.assertEqual(cell(row, JUDGEMENT), judgement)
+                assertDecimal(self, cell(row, VALUE), value)
+                assertDecimal(self, cell(row, THRESHOLD), threshold)
+
+    def test_re29_value_is_compared_value_not_raw_value(self) -> None:
+        crit = (
+            criterion(AlertKind.BELOW_FLOOR, CriterionStatus.NOT_FIRED, "3.25", "3.20", value=3.249),
+            criterion(AlertKind.GRADUAL_DECLINE, CriterionStatus.NOT_FIRED, "0.00", "-0.30", value=-0.004),
+            criterion(AlertKind.SUDDEN_DROP, CriterionStatus.SKIPPED, None, "-0.30"),
+            criterion(AlertKind.HARD_GATE_SPIKE, CriterionStatus.SKIPPED, None, "3.00"),
+        )
+        rows = rows_of(report_input(detection=detection(crit)), "criteria")
+        assertDecimal(self, cell(rows[0], VALUE), "3.25")
+        assertDecimal(self, cell(rows[1], VALUE), "0.00")
+        self.assertFalse(cell(rows[1], VALUE).is_signed())
+
+    def test_re30_rates_are_percentages_from_counts(self) -> None:
+        last = day_stats(BASE_DATE, 29, 100.0, 1, feedback_count=3, thumbs_down_count=1, config_versions=("v1",))
+        days = tuple(day_stats(day, 1, 4.0, config_versions=("v1",)) for day in DAYS[:-1]) + (last,)
+        agg = aggregate(days)
+        report = build_daily_report(report_input(aggregate=agg, detection=detect(agg, DetectionConfig())))
+        hard_gate = table(report, "criteria").rows[3]
+        assertDecimal(self, cell(hard_gate, VALUE), "3.45")
+        assertDecimal(self, cell(hard_gate, THRESHOLD), "3.00")
+        trend = table(report, "daily_trend").rows[13]
+        assertDecimal(self, cell(trend, TREND_HARD_GATE), "3.45")
+        assertDecimal(self, cell(trend, TREND_BAD), "33.33")
 
 
 class DailyTrendTableTest(unittest.TestCase):
     def _rows(self, **overrides: Any):
-        return table(build_daily_report(report_input(**overrides)), "daily_trend").rows
+        return rows_of(report_input(**overrides), "daily_trend")
 
     def test_re05_fourteen_rows_oldest_first(self) -> None:
         rows = self._rows()
         self.assertEqual(len(rows), 14)
-        self.assertTrue(has_date(rows[0], d(11, 13)))
-        self.assertTrue(has_date(rows[13], d(11, 26)))
+        self.assertEqual(cell(rows[0], TREND_DATE), d(11, 13))
+        self.assertEqual(cell(rows[13], TREND_DATE), d(11, 26))
 
     def test_re06_alert_history_is_shown_on_its_day(self) -> None:
         rows = self._rows()
-        self.assertTrue(has_text(rows[7], "sudden_drop"))  # 11/20
-        self.assertTrue(has_text(rows[13], "below_floor"))  # 11/26
-        for i in set(range(14)) - {7, 13}:
+        for i, row in enumerate(rows):
             with self.subTest(day=DAYS[i]):
-                self.assertFalse(has_alert_kind(rows[i]))
+                expected = {7: "sudden_drop", 13: "below_floor"}.get(i, "")  # 11/20・11/26
+                self.assertEqual(cell(row, TREND_ALERTS), expected)
 
     def test_re07_day_without_data_remains_as_row(self) -> None:
         days = tuple(day_stats(day, 0 if day == d(11, 15) else 1, 0.0 if day == d(11, 15) else 4.0) for day in DAYS)
-        rows = self._rows(aggregate=aggregate(days))
-        self.assertTrue(has_date(rows[2], d(11, 15)))
-        self.assertIn(0, values(rows[2]))
+        row = self._rows(aggregate=aggregate(days))[2]
+        self.assertEqual(cell(row, TREND_DATE), d(11, 15))
+        self.assertEqual(cell(row, TREND_COUNT), 0)
 
     def test_re13_many_alerts_on_one_day_are_joined_in_criterion_order(self) -> None:
         history = (alert(AlertKind.SUDDEN_DROP, BASE_DATE, -0.4, -0.3), alert(AlertKind.BELOW_FLOOR, BASE_DATE))
         rows = self._rows(alert_history=history)
-        self.assertIn("below_floor、sudden_drop", values(rows[13]))
+        self.assertEqual(cell(rows[13], TREND_ALERTS), "below_floor、sudden_drop")
 
     def test_re18_config_versions_are_joined(self) -> None:
         days = tuple(
             day_stats(day, 1, 4.0, config_versions=("v1", "v2") if day == d(11, 24) else ("v1",)) for day in DAYS
         )
         rows = self._rows(aggregate=aggregate(days))
-        self.assertIn("v1、v2", values(rows[11]))
+        self.assertEqual(cell(rows[11], TREND_VERSIONS), "v1、v2")
 
     def _boundary_rows(self, versions: list[tuple[str, ...]]):
         days = tuple(
@@ -240,7 +298,7 @@ class DailyTrendTableTest(unittest.TestCase):
     def assertBoundaryOnly(self, rows, indexes: set[int]) -> None:
         for i, row in enumerate(rows):
             with self.subTest(day=DAYS[i]):
-                self.assertEqual(has_text(row, "版の境目"), i in indexes)
+                self.assertEqual(cell(row, TREND_BOUNDARY), "版の境目" if i in indexes else "")
 
     def test_re19_boundary_is_written_where_version_changes(self) -> None:
         rows = self._boundary_rows([("v1",)] * 11 + [("v2",)] * 3)
@@ -264,52 +322,63 @@ class DailyTrendTableTest(unittest.TestCase):
             qc_score_sum={"QC-01": 30.0}, qc_count={"QC-01": 10}, config_versions=("v1",),
         )
         days = tuple(day_stats(day, 1, 4.0, config_versions=("v1",)) for day in DAYS[:-1]) + (last,)
-        cells = values(self._rows(aggregate=aggregate(days))[13])
-        for expected in (3.5, 10, 0.1, 0.25, 4, 3.0):
-            with self.subTest(expected=expected):
-                self.assertIn(expected, cells)
+        row = self._rows(aggregate=aggregate(days))[13]
+        assertDecimal(self, cell(row, TREND_SCORE), "3.50")
+        self.assertEqual(cell(row, TREND_COUNT), 10)
+        assertDecimal(self, cell(row, TREND_HARD_GATE), "10.00")
+        assertDecimal(self, cell(row, TREND_BAD), "25.00")
+        self.assertEqual(cell(row, TREND_FEEDBACK), 4)
+        assertDecimal(self, cell(row, TREND_FIRST_QC), "3.00")
 
     def test_re22_empty_day_has_none_for_averages_and_rates(self) -> None:
-        days = tuple(day_stats(day, 0 if day == d(11, 15) else 1, 0.0 if day == d(11, 15) else 4.0) for day in DAYS)
-        cells = values(self._rows(aggregate=aggregate(days))[2])
-        self.assertIn(0, cells)
-        self.assertGreaterEqual(sum(1 for v in cells if v is None), 3)
-        self.assertFalse(any(type(v) is float and v == 0.0 for v in cells))
+        days = tuple(
+            day_stats(day, 0, 0.0) if day == d(11, 15)
+            else day_stats(day, 1, 4.0, qc_score_sum={"QC-01": 4.0}, qc_count={"QC-01": 1})
+            for day in DAYS
+        )
+        row = self._rows(aggregate=aggregate(days))[2]
+        self.assertEqual(cell(row, TREND_COUNT), 0)
+        for index in (TREND_SCORE, TREND_HARD_GATE, TREND_BAD, TREND_FIRST_QC):
+            with self.subTest(index=index):
+                self.assertIsNone(cell(row, index))
+
+    def test_re49_averages_are_decimal_means(self) -> None:
+        # 6.03 / 2 は float だと 3.0149999999999997（丸めて 3.01）、10進なら 3.015（丸めて 3.02）。
+        last = day_stats(BASE_DATE, 2, 6.03, qc_score_sum={"QC-01": 6.03}, qc_count={"QC-01": 2}, config_versions=("v1",))
+        days = tuple(day_stats(day, 1, 4.0, config_versions=("v1",)) for day in DAYS[:-1]) + (last,)
+        row = self._rows(aggregate=aggregate(days))[13]
+        assertDecimal(self, cell(row, TREND_SCORE), "3.02")
+        assertDecimal(self, cell(row, TREND_FIRST_QC), "3.02")
 
 
 class ThumbsDownTableTest(unittest.TestCase):
     def test_re08_rows_are_same_count_and_order_as_input(self) -> None:
-        rows = table(build_daily_report(report_input()), "thumbs_down").rows
-        self.assertEqual(len(rows), 2)
-        self.assertIn("td-1", values(rows[0]))
-        self.assertIn("td-2", values(rows[1]))
+        rows = rows_of(report_input(), "thumbs_down")
+        self.assertEqual([cell(r, TD_TRACE) for r in rows], ["td-1", "td-2"])
 
     def test_re17_each_row_has_shared_feedback_rows(self) -> None:
-        inp = report_input(thumbs_down_rows=(td_row("td-1", 2), td_row("td-2", 2)))
-        rows = table(build_daily_report(inp), "thumbs_down").rows
-        self.assertEqual(len(rows), 2)
-        for row in rows:
-            self.assertIn(2, values(row))
+        rows = rows_of(report_input(thumbs_down_rows=(td_row("td-1", 2), td_row("td-2", 2))), "thumbs_down")
+        self.assertEqual([cell(r, TD_SHARED) for r in rows], [2, 2])
+
+    def test_re31_scores_are_rounded_to_two_places(self) -> None:
+        rows = rows_of(report_input(thumbs_down_rows=(td_row("td-1", score=3.8125, unclamped=-0.1875),)), "thumbs_down")
+        assertDecimal(self, cell(rows[0], TD_SCORE), "3.81")
+        assertDecimal(self, cell(rows[0], TD_UNCLAMPED), "-0.19")
 
 
 class BenchmarkRunsTableTest(unittest.TestCase):
     def _rows(self, results):
-        return table(build_daily_report(report_input(benchmark_results=tuple(results))), "benchmark_runs").rows
+        return rows_of(report_input(benchmark_results=tuple(results)), "benchmark_runs")
 
     def test_re09_one_row_per_summary_newest_first(self) -> None:
         rows = self._rows(two_runs())
-        self.assertEqual(len(rows), 2)
-        self.assertIn("run-2", values(rows[0]))
-        self.assertIn("run-1", values(rows[1]))
+        self.assertEqual([cell(r, RUN_ID) for r in rows], ["run-2", "run-1"])
 
     def test_re10_judge_change_row_has_note(self) -> None:
-        rows = self._rows(two_runs())
-        self.assertIn(NOTE, values(rows[0]))
+        self.assertEqual(cell(self._rows(two_runs())[0], RUN_NOTE), NOTE)
 
     def test_re11_config_change_row_has_empty_note(self) -> None:
-        rows = self._rows(two_runs())
-        self.assertNotIn(NOTE, values(rows[1]))
-        self.assertTrue(any(v == "" or v is None for v in values(rows[1])))
+        self.assertEqual(cell(self._rows(two_runs())[1], RUN_NOTE), "")
 
     def test_re12_table_remains_without_results(self) -> None:
         report = build_daily_report(report_input(benchmark_results=()))
@@ -317,36 +386,47 @@ class BenchmarkRunsTableTest(unittest.TestCase):
         self.assertEqual(table(report, "benchmark_runs").rows, ())
 
     def test_re23_row_has_summary_values(self) -> None:
-        results = [run_result(3.5, 3.3, flat=(3.5, 3.5)), run_result(3.5, 3.3, flat=(3.5, 3.5))]
-        row = self._rows(results)[0]
-        cells = values(row)
-        self.assertTrue(has_datetime(row, EXEC_0000))
-        self.assertIn("run-1", cells)
-        self.assertTrue(has_text(row, "config_change"))
-        self.assertTrue(has_text(row, "v1") and has_text(row, "v2"))
-        self.assertIn(2, cells)
-        self.assertIn(Decimal("-0.2"), cells)
-        self.assertIn(0.0, cells)
-        self.assertTrue(has_identical(row, False))
-        self.assertNotIn(NOTE, cells)
+        row = self._rows([run1(3.5, 3.3, flat=(3.5, 3.5)), run1(3.5, 3.3, flat=(3.5, 3.5))])[0]
+        self.assertEqual(cell(row, RUN_AT), RUN1_AT)
+        self.assertEqual(cell(row, RUN_ID), "run-1")
+        self.assertEqual(cell(row, RUN_KIND), "config_change")
+        self.assertEqual(cell(row, RUN_VERSIONS), "v1 → v2")
+        self.assertEqual(cell(row, RUN_COUNT), 2)
+        assertDecimal(self, cell(row, RUN_MEAN), "-0.20")
+        assertDecimal(self, cell(row, RUN_FLAT_MEAN), "0.00")
+        self.assertEqual(cell(row, RUN_DEGRADED_COUNT), 0)
+        self.assertIs(cell(row, RUN_DEGRADED), False)
+        self.assertEqual(cell(row, RUN_NOTE), "")
 
     def test_re24_run_with_mean_minus_0_3_is_degraded(self) -> None:
-        row = self._rows([run_result(3.5, 3.2), run_result(3.5, 3.2)])[0]
-        cells = values(row)
-        self.assertIn(Decimal("-0.3"), cells)
-        self.assertIn(2, cells)
-        self.assertTrue(has_identical(row, True))
+        row = self._rows([run1(3.5, 3.2), run1(3.5, 3.1), run1(3.5, 3.3)])[0]
+        self.assertEqual(cell(row, RUN_COUNT), 3)
+        assertDecimal(self, cell(row, RUN_MEAN), "-0.30")
+        self.assertEqual(cell(row, RUN_DEGRADED_COUNT), 2)
+        self.assertIs(cell(row, RUN_DEGRADED), True)
 
     def test_re28_fixed_headers_hold_adjusted_and_flat_means(self) -> None:
-        results = [run_result(3.5, 3.3, flat=(3.5, 3.5)), run_result(3.5, 3.3, flat=(3.5, 3.5))]
-        report = build_daily_report(report_input(benchmark_results=tuple(results)))
-        bench = table(report, "benchmark_runs")
+        results = [run1(3.5, 3.3, flat=(3.5, 3.5)), run1(3.5, 3.3, flat=(3.5, 3.5))]
+        bench = table(build_daily_report(report_input(benchmark_results=tuple(results))), "benchmark_runs")
         columns = list(bench.columns)
         self.assertIn(DECIDING_HEADER, columns)
         self.assertIn(REFERENCE_HEADER, columns)
         self.assertLess(columns.index(DECIDING_HEADER), columns.index(REFERENCE_HEADER))
-        self.assertEqual(bench.rows[0][DECIDING_HEADER], Decimal("-0.2"))
-        self.assertEqual(bench.rows[0][REFERENCE_HEADER], Decimal("0"))
+        assertDecimal(self, bench.rows[0][DECIDING_HEADER], "-0.20")
+        assertDecimal(self, bench.rows[0][REFERENCE_HEADER], "0.00")
+
+    def test_re50_shown_mean_and_degraded_never_disagree(self) -> None:
+        threshold = D("-0.30")
+        sr26 = [replace(run1(3.5, 3.5), diff=x, flat_diff=x) for x in (-0.2949999999999999, -0.295, -0.295)]
+        row = self._rows(sr26)[0]
+        assertDecimal(self, cell(row, RUN_MEAN), "-0.29")
+        self.assertIs(cell(row, RUN_DEGRADED), False)
+        pairs = [(3.5, 3.2), (3.5, 3.205), (3.5, 3.21), (3.5, 3.2125)]
+        for size in (2, 3):
+            for combo in itertools.combinations_with_replacement(pairs, size):
+                row = self._rows([run1(b, n) for b, n in combo])[0]
+                with self.subTest(combo=combo):
+                    self.assertEqual(cell(row, RUN_MEAN) <= threshold, cell(row, RUN_DEGRADED))
 
 
 class ProductMismatchTest(unittest.TestCase):

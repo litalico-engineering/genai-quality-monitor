@@ -1,12 +1,16 @@
 """レポート生成（設計 3-11）。中身だけを組み立て、形式（Markdown・CSV）は ReportWriter が決める。
 
-セルの値は加工せずに入れる（日付・日時・数・真偽はそのままの型）。書式は ReportWriter の仕事。
+表に入れる数は、判定で比べたのと同じ Decimal を小数第2位に丸めた値にする（float に戻さない:
+D-53・D-72）。criteria は CriterionResult の比べた値、benchmark_runs は run_degraded と同じ
+round_decimal_for_compare で丸めた平均、daily_trend は検知と同じ式（decimal_mean・decimal_percent）。
+率は百分率。日付・日時・件数・真偽・文字列はそのまま。書式（桁の表し方）は ReportWriter の仕事。
 固定の文言は、benchmark_runs の2つの列見出し（D-50）・注記・「版の境目」・判定の言葉だけ。
 ほかの列見出しは見せ方なので固定しない。
 """
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any, Sequence
 
 from .benchmark import summarize_runs
@@ -24,6 +28,7 @@ from .models import (
     ReportTable,
     ThumbsDownRow,
 )
+from .rounding import decimal_mean, decimal_percent, round_decimal_for_compare
 
 DECIDING_HEADER = "平均差分（調整後・判定に使う）"
 REFERENCE_HEADER = "フラットの平均差分（参考）"
@@ -88,8 +93,8 @@ def _criteria_table(criteria: Sequence[CriterionResult]) -> ReportTable:
         {
             "基準": _CRITERION_LABELS[c.kind],
             "判定": _JUDGEMENTS[c.status],
-            "値": c.value,
-            "閾値": c.threshold,
+            "値": c.compared_value,
+            "閾値": c.compared_threshold,
         }
         for c in sorted(criteria, key=lambda c: _CRITERION_ORDER.index(c.kind))
     )
@@ -113,14 +118,14 @@ def _daily_trend_table(days: Sequence[DayStats], history: Sequence[Alert]) -> Re
             previous_versions = day.config_versions
         row: dict[str, Any] = {
             "日付": day.date,
-            "日次スコア": day.daily_score,
+            "日次スコア": _average(day.score_sum, day.eval_count),
             "有効件数": day.eval_count,
-            "即0点率": day.hard_gate_rate,
-            "人間bad率": day.human_bad_rate,
+            "即0点率": _percent(day.hard_gate_count, day.eval_count),
+            "人間bad率": _percent(day.thumbs_down_count, day.feedback_count),
             "人間評価の件数": day.feedback_count,
         }
         for qc_id, column in qc_columns.items():
-            row[column] = day.qc_average(qc_id)
+            row[column] = _average(day.qc_score_sum.get(qc_id, 0.0), day.qc_count.get(qc_id, 0))
         row["Config の版"] = _SEPARATOR.join(day.config_versions)
         row["版の変化"] = VERSION_BOUNDARY if boundary else ""
         row["アラート"] = _alerts_on(day, history)
@@ -147,12 +152,12 @@ def _thumbs_down_table(td_rows: Sequence[ThumbsDownRow]) -> ReportTable:
         row: dict[str, Any] = {
             "日付": r.target_date,
             "trace_id": r.trace_id,
-            "調整後スコア": r.adjusted_score,
-            "止める前の値": r.adjusted_score_unclamped,
+            "調整後スコア": _score(r.adjusted_score),
+            "止める前の値": _score(r.adjusted_score_unclamped),
             "即0点": r.hard_gate_triggered,
         }
         for qc_id, score, reason in qc_columns:
-            row[score] = r.qc_scores.get(qc_id)
+            row[score] = _score(r.qc_scores.get(qc_id))
             row[reason] = r.qc_reasons.get(qc_id)
         row["コメント"] = " / ".join(r.comments)
         row["同じ人間評価が付いた行数"] = r.shared_feedback_rows
@@ -173,8 +178,8 @@ def _benchmark_runs_table(summaries: Sequence[BenchmarkSummary]) -> ReportTable:
             "種類": s.kind.value,
             "版": f"{_SEPARATOR.join(s.base_config_versions)} → {s.new_config_version}",
             "件数": s.count,
-            DECIDING_HEADER: s.mean_diff,
-            REFERENCE_HEADER: s.mean_flat_diff,
+            DECIDING_HEADER: round_decimal_for_compare(s.mean_diff),  # run_degraded と同じ丸め
+            REFERENCE_HEADER: round_decimal_for_compare(s.mean_flat_diff),
             "デグレ件数": s.degraded_count,
             "デグレか": s.run_degraded,
             "注記": JUDGE_CHANGE_NOTE if s.kind is BenchmarkKind.JUDGE_CHANGE else "",
@@ -182,3 +187,18 @@ def _benchmark_runs_table(summaries: Sequence[BenchmarkSummary]) -> ReportTable:
         for s in summaries
     )
     return ReportTable(name="benchmark_runs", title="回帰の実行（直近90日）", columns=columns, rows=rows)
+
+
+def _average(total: float, count: int) -> Decimal | None:
+    """合計 ÷ 件数を検知と同じ式で出して丸める。件数0なら None（P7・D-54・D-72）。"""
+    return None if count == 0 else round_decimal_for_compare(decimal_mean(total, count))
+
+
+def _percent(part: int, whole: int) -> Decimal | None:
+    """件数から百分率を出して丸める。小数の率に 100 を掛けない。分母0なら None（P7・D-24）。"""
+    return None if whole == 0 else round_decimal_for_compare(decimal_percent(part, whole))
+
+
+def _score(value: float | None) -> Decimal | None:
+    """保存されたスコアを10進のまま丸める（D-53）。"""
+    return None if value is None else round_decimal_for_compare(Decimal(str(value)))
