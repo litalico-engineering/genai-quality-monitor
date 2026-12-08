@@ -1,6 +1,6 @@
 """減点合算計算・フラットスコアの単体テスト。
 
-ケースは docs/test/unit_test_penalty_flat.md の 5-1〜5-5（PN・FL・CL）。
+ケースは docs/test/unit_test_penalty_flat.md の 5-1〜5-6（PN・FL・CL・DC）。
 CL は本物の penalty_score を mock.patch(wraps=...) で包み、呼び出しを確かめる
 （compute_total_score は penalty_score を scoring モジュールの名前で呼ぶ約束）。
 """
@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from genai_quality_monitor.core import scoring
+from genai_quality_monitor.core.rounding import round_for_compare
 from genai_quality_monitor.core.scoring import compute_total_score, penalty_score
 
 from .core_fixtures import QC_IDS, eligible, scores, weights
@@ -192,6 +193,37 @@ class PenaltyScoreCallTest(unittest.TestCase):
     def test_cl06_not_called_on_hard_gate(self) -> None:
         _, spy = self._call(scores({"QC-01": 0.0}), eligible(), weights())
         self.assertEqual(spy.call_count, 0)
+
+
+# --- 5-6. 10進で正確に計算する（D-62）-----------------------------------------
+
+
+class DecimalExactnessTest(unittest.TestCase):
+    """10進でちょうど .xx5 になる値が、float の誤差で 1 つ下に丸まらないこと。
+
+    places=9 の比較では誤差が見えないので、== で比べ、round_for_compare の結果も確かめる。
+    """
+
+    def test_dc01_single_axis_value_is_exact(self) -> None:
+        value = penalty_score(scores({"QC-01": 2.3}), eligible(), weights())
+        self.assertEqual(value, 2.555)
+        self.assertEqual(round_for_compare(value), 2.56)
+
+    def test_dc02_sum_of_axes_is_exact(self) -> None:
+        value = penalty_score(scores({"QC-01": 2.0, "QC-02": 2.3}), eligible(), weights())
+        self.assertEqual(value, 0.555)
+        self.assertEqual(round_for_compare(value), 0.56)
+
+    def test_dc03_flat_score_is_exact(self) -> None:
+        result = compute_total_score(scores({"QC-01": 2.3}), eligible(), weights({"QC-01": 3.0}))
+        self.assertEqual(result.flat_score, 2.555)
+        self.assertEqual(result.flat_score_unclamped, 2.555)
+        self.assertEqual(round_for_compare(result.flat_score), 2.56)
+
+    def test_dc04_negative_value_is_exact(self) -> None:
+        value = penalty_score(scores({"QC-01": 0.7}), eligible(), weights())
+        self.assertEqual(value, -1.445)
+        self.assertEqual(round_for_compare(value), -1.45)
 
 
 if __name__ == "__main__":

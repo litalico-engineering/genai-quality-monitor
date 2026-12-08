@@ -7,6 +7,7 @@ compute_total_score は前提を確かめない（D-48）。
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Mapping
 
 from .conversion import decide_eligibility, decide_weights, normalize
@@ -16,7 +17,8 @@ from .rounding import round_for_compare
 
 ScoreOutcome = ScoredJudgement | ScoringError
 
-MAX_SCORE = 4.0
+MAX_SCORE = Decimal("4.0")
+_HALF = Decimal("0.5")
 
 
 def is_hard_gate(scores: Mapping[str, float], eligible: Mapping[str, bool]) -> bool:
@@ -27,9 +29,21 @@ def is_hard_gate(scores: Mapping[str, float], eligible: Mapping[str, bool]) -> b
 def penalty_score(
     scores: Mapping[str, float], eligible: Mapping[str, bool], weights: Mapping[str, float]
 ) -> float:
-    """⑤ 4.0 - 0.5 × Σ{重み × (4.0 - スコア)^2} を算出対象の QC だけで計算する。下限で止めない。"""
-    penalty = sum(weights[qc_id] * (MAX_SCORE - scores[qc_id]) ** 2 for qc_id, on in eligible.items() if on)
-    return MAX_SCORE - 0.5 * penalty
+    """⑤ 4.0 - 0.5 × Σ{重み × (4.0 - スコア)^2} を算出対象の QC だけで計算する。下限で止めない。
+
+    スコア・重みを Decimal(str(値)) にしてから計算し、最後に float に戻す（D-62）。float のまま計算すると、
+    10進でちょうど 2.555 になる値が 2.5549999999999997 になり、P6 の丸めで 2.55 になってしまうため。
+    入力が小数第1位までなので、Decimal の計算は誤差なく済む（足す順番にもよらない）。
+    """
+    penalty = sum(
+        (
+            Decimal(str(weights[qc_id])) * (MAX_SCORE - Decimal(str(scores[qc_id]))) ** 2
+            for qc_id, on in eligible.items()
+            if on
+        ),
+        Decimal(0),
+    )
+    return float(MAX_SCORE - _HALF * penalty)
 
 
 def compute_total_score(

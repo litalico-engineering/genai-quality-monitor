@@ -80,7 +80,7 @@ DoD は [設計概要 7章](../design/design-overview.md) のもの。DoD-1-b・
 | `conversion.py` | `resolve_product_config` | conversion 5-3 | 誤りにしない（3-5）。受け取るのは検証済みの Config だけ。上書きの無いプロダクト（打ち間違いを含む）は誤りではなく既定値で動く（RP-01・RP-07） |
 | `conversion.py` | `normalize` | conversion 5-4 | — |
 | `conversion.py` | `decide_eligibility` / `decide_weights` | conversion 5-5 | 誤りにしない（3-5）。プロダクト用 Config が全 QC のフラグと重みを持つことは Config 検証が保証する（VS-15・VS-36） |
-| `scoring.py` | `is_hard_gate` / `penalty_score` / `compute_total_score` | scoring 5-1〜5-4、penalty_flat 5-1〜5-5 | 確かめない。前提「算出対象の QC が1つ以上あり、そのスコアがすべてある」は呼び出し元の `score_one` が保証する（`NO_ELIGIBLE_QC`: SE-07、`MISSING_QC`: SE-04・SE-05）。「スコア・重みが有限の数」は Config 検証が保証する（VS-10・VS-12・VS-48・VS-49） |
+| `scoring.py` | `is_hard_gate` / `penalty_score` / `compute_total_score` | scoring 5-1〜5-4、penalty_flat 5-1〜5-6 | 確かめない。前提「算出対象の QC が1つ以上あり、そのスコアがすべてある」は呼び出し元の `score_one` が保証する（`NO_ELIGIBLE_QC`: SE-07、`MISSING_QC`: SE-04・SE-05）。「スコア・重みが有限の数」は Config 検証が保証する（VS-10・VS-12・VS-48・VS-49） |
 | `scoring.py` | `score_one` | scoring 5-5・5-6、conversion 5-6・5-7 | — |
 | `aggregation.py` | `discover_products` / `window_stats` | aggregation 5-1・5-3 | 誤りにしない。`discover_products` は受け付けない入力が無い（0件は DP-02）。`window_stats` の前提「`start` ≤ `end`」は呼び出し元の `aggregate_daily` が `window_days` ≥ 1（VD-14・VD-15）から窓を作るので保証される。件数0は境界値（P7）で見る |
 | `aggregation.py` | `daily_stats` / `aggregate_daily` | aggregation 5-2・5-4 | — |
