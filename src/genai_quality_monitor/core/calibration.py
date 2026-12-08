@@ -56,7 +56,8 @@ def _chosen_thumbs_down(
 
 def _row(record: EvaluationWithFeedback, downs: list[FeedbackRecord], shared: int) -> ThumbsDownRow:
     e = record.evaluation
-    # コメントは人間評価の日時の古い順 → idempotency_key の昇順（D-24・D-25 R4）。None は入れない（D-23）。
+    # コメントは人間評価の日時の古い順 → idempotency_key の昇順（D-24・D-25 R4）。
+    # None・空文字・空白だけのものはコメントが無いとみなして入れない（D-23・D-91）。
     # D-64 の後は多くて1件。結び付けの前提が崩れて複数あっても、入力の順で結果が変わらないよう並べておく（D-90）。
     ordered = sorted(downs, key=lambda f: (f.timestamp_utc, f.idempotency_key))
     return ThumbsDownRow(
@@ -69,6 +70,6 @@ def _row(record: EvaluationWithFeedback, downs: list[FeedbackRecord], shared: in
         hard_gate_triggered=e.hard_gate_triggered,
         qc_scores=dict(e.qc_scores),
         qc_reasons=dict(e.qc_reasons),
-        comments=tuple(f.comment for f in ordered if f.comment),
+        comments=tuple(f.comment for f in ordered if f.comment is not None and f.comment.strip()),
         shared_feedback_rows=shared,
     )

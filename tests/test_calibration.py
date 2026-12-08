@@ -148,6 +148,20 @@ class ThumbsDownCommentsTest(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0].comments, ())
 
+    def test_td25_empty_comment_is_treated_as_no_comment(self) -> None:
+        result = rows(E("t1", feedbacks=[down("k1", "")]))
+        self.assertEqual([(r.trace_id, r.comments) for r in result], [("t1", ())])
+
+    def test_td26_whitespace_only_comment_is_treated_as_no_comment(self) -> None:
+        for comment in (" ", "\n", "\u3000", " \t\n"):
+            with self.subTest(comment=comment):
+                result = rows(E("t1", feedbacks=[down("k1", comment)]))
+                self.assertEqual([(r.trace_id, r.comments) for r in result], [("t1", ())])
+
+    def test_td27_comment_with_surrounding_spaces_is_kept_as_is(self) -> None:
+        result = rows(E("t1", feedbacks=[down("k1", "  不正確\n")]))
+        self.assertEqual(result[0].comments, ("  不正確\n",))
+
     def test_td15_down_then_up_on_later_day_keeps_first_day_down(self) -> None:
         result = rows(E("t1", d(11, 25), feedbacks=[down("k1", "A", JST_25_0900), up("u1", JST_26_1000)]))
         self.assertEqual([(r.trace_id, r.comments) for r in result], [("t1", ("A",))])
