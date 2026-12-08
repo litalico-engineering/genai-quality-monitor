@@ -8,16 +8,16 @@
 
 | 文書 | 対象（3章の節） | 件数 | 正常系 | 境界値 | 異常系 | ハードゲート |
 |---|---|---|---|---|---|---|
-| [unit_test_conversion_config.md](unit_test_conversion_config.md) | Config の検証（3-4）、変換ステップ（3-5）、`score_one` のエラー（3-6）、評価軸の追加、共通の前提とのつながり | 158 | 41 | 40 | 77 | — |
+| [unit_test_conversion_config.md](unit_test_conversion_config.md) | Config の検証（3-4）、変換ステップ（3-5）、`score_one` のエラー（3-6）、評価軸の追加、共通の前提とのつながり | 165 | 44 | 40 | 81 | — |
 | [unit_test_scoring.md](unit_test_scoring.md) | 総合品質スコア化の正常系・ハードゲート（3-6） | 42 | 16 | 17 | — | 9 |
-| [unit_test_penalty_flat.md](unit_test_penalty_flat.md) | 減点合算・フラットスコア（3-6） | 31 | 23 | 7 | — | 1 |
+| [unit_test_penalty_flat.md](unit_test_penalty_flat.md) | 減点合算・フラットスコア（3-6） | 33 | 22 | 11 | — | — |
 | [unit_test_aggregation_detection.md](unit_test_aggregation_detection.md) | 日次集計（3-7）、劣化検知（3-8） | 91 | 26 | 61 | 4 | — |
-| [unit_test_benchmark_report.md](unit_test_benchmark_report.md) | ベンチマーク検証（3-9）、キャリブレーション（3-10）、レポート生成（3-11）、その他（3-12） | 177 | 95 | 45 | 37 | — |
-| **合計** | | **499** | 201 | 170 | 118 | 10 |
+| [unit_test_benchmark_report.md](unit_test_benchmark_report.md) | ベンチマーク検証（3-9）、キャリブレーション（3-10）、レポート生成（3-11）、その他（3-12） | 193 | 97 | 48 | 48 | — |
+| **合計** | | **524** | 205 | 177 | 133 | 9 |
 
 「ハードゲート」は即0点になるかどうかを見るケースで、即0点にならない側（「ハードゲート（非該当）」）も含む。
 
-関数ごとの主なケースだけを前提・入力・期待値で1か所に並べたものは [key_cases.md](key_cases.md)（117件）にある。
+関数ごとの主なケースだけを前提・入力・期待値で1か所に並べたものは [key_cases.md](key_cases.md)（121件）にある。
 
 ---
 
