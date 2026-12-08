@@ -365,10 +365,10 @@ class SummarizeRunsOrderTest(unittest.TestCase):
 
 
 class SummarizeRunsMixedRunTest(CoreInputErrorAssertions):
-    def _mixed(self, results, actual, field, run_id="run-1") -> None:
+    def _mixed(self, results, actual, field, run_id="run-1", shown=None) -> None:
         with self.assertRaises(CoreInputError) as cm:
             summarize_runs(results, THRESHOLD)
-        values = ", ".join(actual)
+        values = ", ".join(actual) if shown is None else shown
         self.assertCoreInputError(
             cm, CoreInputErrorCode.MIXED_RUN, None, actual,
             f"1つの run_id に異なる {field} が混ざっています（run_id: {run_id}, 値: {values}）",
@@ -407,6 +407,21 @@ class SummarizeRunsMixedRunTest(CoreInputErrorAssertions):
             [run_result(3.5, 3.5, kind=CONFIG_CHANGE, new_version="v2"),
              run_result(3.5, 3.5, kind=JUDGE_CHANGE, new_version="v1")],
             ("config_change", "judge_change"), "kind",
+        )
+
+    def test_sr27_mixed_execution_time_is_rejected(self) -> None:
+        self._mixed(
+            [run_result(3.5, 3.5, executed_at=EXEC_0100, product_id="product_a"),
+             run_result(3.5, 3.5, executed_at=EXEC_0000, product_id="product_b")],
+            (EXEC_0000, EXEC_0100), "executed_at_utc",
+            shown="2026-11-27T00:00:00+00:00, 2026-11-27T01:00:00+00:00",
+        )
+
+    def test_sr28_new_config_version_is_checked_before_execution_time(self) -> None:
+        self._mixed(
+            [run_result(3.5, 3.5, new_version="v3", executed_at=EXEC_0100),
+             run_result(3.5, 3.5, new_version="v2", executed_at=EXEC_0000)],
+            ("v2", "v3"), "new_config_version",
         )
 
     def test_sr22_mixed_kind_across_products_is_rejected_per_run_id(self) -> None:

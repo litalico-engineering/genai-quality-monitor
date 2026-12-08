@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Sequence
 
@@ -16,8 +17,8 @@ from .models import (
 )
 from .rounding import diff_for_compare, round_decimal_for_compare, round_for_compare
 
-# 1つの run_id の中でそろっているはずの項目。混ざっていたら、この順で最初の1つを報告する（D-24）。
-_RUN_FIELDS = ("kind", "new_config_version", "new_judge_model_id", "new_judge_prompt_version")
+# 1つの run_id の中でそろっているはずの項目。混ざっていたら、この順で最初の1つを報告する（D-24・D-70）。
+_RUN_FIELDS = ("kind", "new_config_version", "executed_at_utc", "new_judge_model_id", "new_judge_prompt_version")
 
 
 def compare_with_baseline(
@@ -108,7 +109,7 @@ def _summarize(group: list[BenchmarkRunResult], threshold: float) -> BenchmarkSu
         run_id=first.run_id,
         product_id=first.product_id,
         kind=first.kind,
-        executed_at_utc=min(r.executed_at_utc for r in group),
+        executed_at_utc=first.executed_at_utc,
         base_config_versions=tuple(sorted({r.base_config_version for r in group})),
         new_config_version=first.new_config_version,
         count=len(group),
@@ -131,7 +132,7 @@ def _ensure_consistent_run(run_id: str, run_results: list[BenchmarkRunResult]) -
     for field in _RUN_FIELDS:
         values = {getattr(r, field) for r in run_results}
         if len(values) > 1:
-            ordered = tuple(sorted(values, key=lambda v: (v is None, str(v))))
+            ordered = tuple(sorted(values, key=lambda v: (v is None, "" if v is None else v)))
             shown = ", ".join(_or_nashi(v) for v in ordered)
             raise CoreInputError(
                 CoreInputErrorCode.MIXED_RUN,
@@ -142,4 +143,6 @@ def _ensure_consistent_run(run_id: str, run_results: list[BenchmarkRunResult]) -
 
 
 def _or_nashi(value: object) -> str:
-    return "なし" if value is None else str(value)
+    if value is None:
+        return "なし"
+    return value.isoformat() if isinstance(value, datetime) else str(value)

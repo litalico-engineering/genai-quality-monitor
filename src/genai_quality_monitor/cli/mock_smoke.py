@@ -140,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
     judge = FixtureJudgeClient.from_jsonl(args.input / "benchmark_judge_results.jsonl")
     five = {5: 4.0, 4: 3.0, 3: 2.0, 2: 1.0, 1: 0.0}
     run_id = "smoke-run"
+    executed_at = datetime.now(timezone.utc)  # 1回の実行で1つ（D-70）
     for entry in benchmark.sample_pool(10, since=args.target_date - timedelta(days=89)):
         content = contents.get(entry.trace_id)
         if content is None:
@@ -157,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
             trace_id=entry.trace_id,
             product_id=entry.product_id,
             kind=BenchmarkKind.JUDGE_CHANGE,
-            executed_at_utc=datetime.now(timezone.utc),
+            executed_at_utc=executed_at,
             base_adjusted_score=entry.base_adjusted_score,
             new_adjusted_score=new_score,
             base_flat_score=entry.base_flat_score,

@@ -902,6 +902,7 @@ PR #13（`benchmark`）のレビューで、`summarize_runs` の平均の扱い�
 |---|---|---|---|
 | D-68 | `run_degraded` を float に戻した平均から判定してよいか（レビュー P1） | **平均は `Decimal` のまま丸め、`Decimal(str(閾値))` と比べる（D-67 と同じ）。** `mean_diff`・`mean_flat_diff` には丸める前の値を float で持つ。丸めの `Decimal` 版は `core/rounding.py` の `round_decimal_for_compare` にまとめ、検知と共有する | 7章 DoD-6-c |
 | D-69 | `RunContext.new_config_version` と `scored.config_version` のどちらを使うか（レビュー P2） | **`RunContext` から `new_config_version` を消す。** `RunContext` は新スコアからは分からない実行1回分の情報（`run_id`・`kind`・実行日時・Judge の版）だけを持ち、新しい Config の版は `scored.config_version` から取る | 7章 DoD-6-c |
+| D-70 | 1つの実行の中で実行日時が違ってよいか（レビュー P3） | **違えば `CoreInputError(MIXED_RUN)` にする。** 確かめる順は `kind` → `new_config_version` → `executed_at_utc` → Judge のモデル → プロンプト。まとめの `executed_at_utc` は、そろっていることを確かめたうえでその値を持つ（最も早い日時を選ぶのをやめる） | 7章 DoD-6-c |
 
 #### D-68: 回帰の平均も Decimal のまま丸める
 
@@ -915,3 +916,9 @@ PR #13（`benchmark`）のレビューで、`summarize_runs` の平均の扱い�
 * 理由: `compare_with_baseline` は新しい版を `scored.config_version` から取る（3-9）ので、`RunContext.new_config_version` はどこでも使われていなかった。main ではどちらも同じ新しい Config から来るが、2か所にあると、食い違ったときにどちらが正しいかが決まらない。
 * 選ばなかった案: 残して、`scored.config_version` と違えば `CoreInputError` にする（main では必ず同じ値になるので、確かめが働く場面がほぼ無く、項目とエラーの種類だけが増える）。
 * 影響: `RunContext` の項目が1つ減る（破壊的変更）。`RunContext` を作るのは main（未実装）とテストだけなので、ほかに直すところは無い。
+
+#### D-70: 1つの実行の中の実行日時はそろっていなければ誤りにする
+
+* 理由: 実行日時は `RunContext` から1回の実行に1つ入る前提だが、どこでも確かめていなかった。日時がばらつくと、(1) 同じ実行のプロダクトごとのまとめがレポートに違う日時で並び、同じ実行かどうかが見て分からない、(2) レポートの「直近90日」のように日時の範囲で切ると、実行の一部の件だけが残り、件数・平均・判定が変わる（D-33 の「渡した範囲に関わらず同じ判定」が崩れる）。モックの `mock_smoke` は1件ごとに `datetime.now()` を呼んでいて、実際にばらついていた。
+* 選ばなかった案: 最も早い日時を採ると決めて書く（ばらつきを黙って受け入れるので、(2) が防げない）。
+* 文言の値: 日時は ISO 8601（`datetime.isoformat()`）で書き、古い順に並べる。

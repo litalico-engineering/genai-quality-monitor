@@ -594,7 +594,7 @@ def summarize_runs(
 | | |
 |---|---|
 | 役割 | 回帰結果を **`run_id` × `product_id`** ごとにまとめる（main が実行直後に1回分を渡しても、レポート用に90日分を渡しても、同じ実行・同じプロダクトなら同じ判定になる。プロダクトを混ぜない: D-14・D-33） |
-| 規則 | ・`mean_diff` = 差分（調整後）の平均（件数0なら `None`）。差分を `Decimal(str(値))` で足し、`Decimal` のまま件数で割ってから float に戻す（`mean_flat_diff` も同じ: D-54）。丸める前の値を持つ<br/>・`mean_flat_diff` = フラットの差分の平均（件数0なら `None`）。判定には使わない（D-40）<br/>・`degraded_count` = `is_degraded` が true の件数<br/>・`run_degraded` = `Decimal` のままの平均を `round_decimal_for_compare` で丸め、`Decimal(str(threshold))` 以下なら true（D-7）。float に戻した `mean_diff` から判定しない（D-67・D-68）<br/>・`base_config_versions` は出てきた版を重複なく昇順で<br/>・1つの `run_id` の中で `kind`・`new_config_version`・Judge の版のどれかが混ざっていたら `CoreInputError(MIXED_RUN)`（D-24） |
+| 規則 | ・`mean_diff` = 差分（調整後）の平均（件数0なら `None`）。差分を `Decimal(str(値))` で足し、`Decimal` のまま件数で割ってから float に戻す（`mean_flat_diff` も同じ: D-54）。丸める前の値を持つ<br/>・`mean_flat_diff` = フラットの差分の平均（件数0なら `None`）。判定には使わない（D-40）<br/>・`degraded_count` = `is_degraded` が true の件数<br/>・`run_degraded` = `Decimal` のままの平均を `round_decimal_for_compare` で丸め、`Decimal(str(threshold))` 以下なら true（D-7）。float に戻した `mean_diff` から判定しない（D-67・D-68）<br/>・`base_config_versions` は出てきた版を重複なく昇順で<br/>・1つの `run_id` の中で `kind`・`new_config_version`・実行日時・Judge の版のどれかが混ざっていたら `CoreInputError(MIXED_RUN)`（D-24・D-70）<br/>・`executed_at_utc` はそろっていることを確かめたうえで、その値を持つ |
 | 並び順 | 実行日時の新しい順、同じなら `run_id` の昇順、その中で `product_id` の昇順 |
 | 注意 | スコア化エラーの件数・本文切れでスキップした件数は回帰結果に保存されないので、ここでは数えない（実行直後に main がコンソールに出す） |
 
@@ -1211,7 +1211,7 @@ class CoreInputError(ValueError):
 | `MIXED_PRODUCTS` | `daily_stats` / `aggregate_daily` / `build_thumbs_down_rows` | `None` / 出てきた `product_id` の一覧（昇順） | `1プロダクト分のデータに複数の product_id が含まれています（{一覧}）` |
 | `TRACE_ID_MISMATCH` | `compare_with_baseline` | テストセットの `trace_id` / 新スコアの `trace_id` | `trace_id が一致しません（テストセット: {expected}, 新スコア: {actual}）` |
 | `KIND_CONTEXT_MISMATCH` | `compare_with_baseline` | `None` / （モデル, プロンプト） | `config_change では Judge の版を指定できません（モデル: {モデル}, プロンプト: {プロンプト}）`（無い側は `なし`） |
-| `MIXED_RUN` | `summarize_runs` | `None` / 混ざった値の一覧（昇順） | `1つの run_id に異なる {項目名} が混ざっています（run_id: {run_id}, 値: {一覧}）`。項目名は `kind` → `new_config_version` → `new_judge_model_id` → `new_judge_prompt_version` の順に確かめ、最初に見つかったもの |
+| `MIXED_RUN` | `summarize_runs` | `None` / 混ざった値の一覧（昇順） | `1つの run_id に異なる {項目名} が混ざっています（run_id: {run_id}, 値: {一覧}）`。項目名は `kind` → `new_config_version` → `executed_at_utc` → `new_judge_model_id` → `new_judge_prompt_version` の順に確かめ、最初に見つかったもの |
 
 ### `IdempotencyKeyError`（既存）
 
