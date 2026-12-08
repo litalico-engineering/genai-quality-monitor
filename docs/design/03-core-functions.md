@@ -220,11 +220,11 @@ classDiagram
 | `WindowStats` | `start: date`, `end: date`（両端を含む）, `eval_count`, `score_sum`。計算で出すもの: `average`（件数0なら `None`） | 期間分の集計（移動平均） |
 | `DailyAggregate` | `product_id`, `base_date`, `a: DayStats`, `b / c / d: WindowStats`, `days: tuple[DayStats, ...]`（直近14日・日付の古い順） | 日次単位集計の結果 |
 | `CriterionStatus` | `FIRED` / `NOT_FIRED` / `SKIPPED` | 基準1つの判定結果 |
-| `CriterionResult` | `kind: AlertKind`, `status`, `value: float \| None`, `threshold: float`, `detail: str` | 基準1つ分 |
+| `CriterionResult` | `kind: AlertKind`, `status`, `value: float \| None`, `threshold: float`, `detail: str`, `compared_value: Decimal \| None`, `compared_threshold: Decimal` | 基準1つ分。`value`・`threshold` は丸める前の値（`Alert` に入る）。`compared_value`・`compared_threshold` は **判定で実際に比べた値**（小数第2位に丸めた `Decimal`。④は百分率）。スキップなら `compared_value` は `None`。レポートはこの2つを出す（D-72） |
 | `DetectionResult` | `product_id`, `base_date`, `criteria: tuple[CriterionResult, ...]`（①〜④の順で必ず4つ）, `alerts: tuple[Alert, ...]` | 劣化検知の結果 |
 | `RunContext` | `run_id`, `kind: BenchmarkKind`, `executed_at_utc`, `new_judge_model_id`, `new_judge_prompt_version` | 回帰の実行1回分の情報（main が決める）。新スコアからは分からないものだけを持つ（新しい Config の版は `scored.config_version` から取る: D-69） |
-| `BenchmarkSummary` | `run_id`, `product_id`, `kind`, `executed_at_utc`, `base_config_versions: tuple[str, ...]`, `new_config_version`, `count`, `mean_diff: float \| None`, `mean_flat_diff: float \| None`, `degraded_count`, `run_degraded: bool` | 実行1回分のまとめ（`mean_flat_diff` は判定に使わず、レポートで見せるだけ: D-40） |
-| `ThumbsDownRow` | `target_date`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]`, `shared_feedback_rows: int`（同じ人間評価が付いた行数。D-37） | thumbs_down の付いた評価1件 |
+| `BenchmarkSummary` | `run_id`, `product_id`, `kind`, `executed_at_utc`, `base_config_versions: tuple[str, ...]`, `new_config_version`, `new_judge_model_id: str \| None`, `new_judge_prompt_version: str \| None`, `count`, `mean_diff: Decimal`, `mean_flat_diff: Decimal`, `degraded_count`, `run_degraded: bool` | 実行1回分のまとめ（`mean_flat_diff` は判定に使わず、レポートで見せるだけ: D-40）。平均は丸める前の `Decimal` で、`run_degraded` はこれを `round_decimal_for_compare` で丸めて決める。レポートも同じ関数で丸めて出す（D-72）。Judge の版は `judge_change` のときだけ入る（D-73） |
+| `ThumbsDownRow` | `target_date`, `product_id`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]`, `shared_feedback_rows: int`（同じ人間評価が付いた行数。D-37） | thumbs_down の付いた評価1件 |
 | `DailyReportInput` | `product_id`, `base_date`, `aggregate`, `detection`, `alert_history: tuple[Alert, ...]`, `benchmark_results: tuple[BenchmarkRunResult, ...]`, `thumbs_down_rows`, `detection_config` | レポート生成に渡すもの一式 |
 
 `ScoringConfig`・`QcOverride` の `Mapping` の項目は、検証（3-4）が作った dict を `MappingProxyType` で包んだもので、書き換えられない（書き換えると `TypeError`。D-58）。書き換えてよいのは検証の中だけ。`ProductScoringConfig` の `Mapping` の項目も、作るときに dict に写してから `MappingProxyType` で包むので書き換えられない（渡した元の dict を後で変えても影響しない。D-60）。`ScoredJudgement` の `qc_scores`・`qc_eligible` も同じく、作るときに写して包む（D-63）。
@@ -550,7 +550,7 @@ flowchart LR
 
 | | |
 |---|---|
-| `detect` の規則 | ・①〜④を必ず全部呼び、`criteria` に①〜④の順で4つ入れる（スキップも結果として残す）<br/>・`FIRED` のものだけ `Alert(kind, target_date=base_date, value, threshold, product_id, message)` にする<br/>・比較は P6 の丸めをしてから。①〜③は **合計と件数から `Decimal` のまま** 平均（③の [A] は日次スコア）を出し、②③はその差を取って、丸めてから `Decimal(str(閾値))` と比べる（`WindowStats.average` などの float の平均や `diff_for_compare` を経由しない: D-32・D-67）（④は **件数から `Decimal` で** 百分率を出して丸め、`3.00` と比べる。`Decimal(即0点件数) × 100 ÷ Decimal(有効件数)`。小数の率に 100 を掛けない: D-24）。`value` は丸めずに持つ<br/>・最小件数による判定スキップは設けない（D-5） |
+| `detect` の規則 | ・①〜④を必ず全部呼び、`criteria` に①〜④の順で4つ入れる（スキップも結果として残す）<br/>・`FIRED` のものだけ `Alert(kind, target_date=base_date, value, threshold, product_id, message)` にする<br/>・比較は P6 の丸めをしてから。①〜③は **合計と件数から `Decimal` のまま** 平均（③の [A] は日次スコア）を出し、②③はその差を取って、丸めてから `Decimal(str(閾値))` と比べる（`WindowStats.average` などの float の平均や `diff_for_compare` を経由しない: D-32・D-67）（④は **件数から `Decimal` で** 百分率を出して丸め、`3.00` と比べる。`Decimal(即0点件数) × 100 ÷ Decimal(有効件数)`。小数の率に 100 を掛けない: D-24）。`value` は丸めずに持つ<br/>・実際に比べた2つの値を `compared_value`（丸めた平均・差・百分率）と `compared_threshold`（`Decimal(str(閾値))` を丸めたもの。④は百分率にしてから丸める）に持つ。スキップなら `compared_value` は `None`、`compared_threshold` は持つ（レポートが判定と同じ値を出すため: D-72）<br/>・最小件数による判定スキップは設けない（D-5） |
 | エラー（`check_*` ×4・`detect`） | なし。入力は `aggregate_daily` の出力と検証済みの異常検知 Config だけ（閾値が有限の数であることは D-47）。窓が空のときは誤りではなく `SKIPPED`。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48） |
 | 例 | [B] 平均 3.15・[D] 平均 3.50・[A] 0件 → ① FIRED、② FIRED（−0.35）、③④ SKIPPED |
 
@@ -594,7 +594,7 @@ def summarize_runs(
 | | |
 |---|---|
 | 役割 | 回帰結果を **`run_id` × `product_id`** ごとにまとめる（main が実行直後に1回分を渡しても、レポート用に90日分を渡しても、同じ実行・同じプロダクトなら同じ判定になる。プロダクトを混ぜない: D-14・D-33） |
-| 規則 | ・`mean_diff` = 差分（調整後）の平均（件数0なら `None`）。差分を `Decimal(str(値))` で足し、`Decimal` のまま件数で割ってから float に戻す（`mean_flat_diff` も同じ: D-54）。丸める前の値を持つ<br/>・`mean_flat_diff` = フラットの差分の平均（件数0なら `None`）。判定には使わない（D-40）<br/>・`degraded_count` = `is_degraded` が true の件数<br/>・`run_degraded` = `Decimal` のままの平均を `round_decimal_for_compare` で丸め、`Decimal(str(threshold))` 以下なら true（D-7）。float に戻した `mean_diff` から判定しない（D-67・D-68）<br/>・`base_config_versions` は出てきた版を重複なく昇順で<br/>・1つの `run_id` の中で `kind`・`new_config_version`・実行日時・Judge の版のどれかが混ざっていたら `CoreInputError(MIXED_RUN)`（D-24・D-70）<br/>・`executed_at_utc` はそろっていることを確かめたうえで、その値を持つ |
+| 規則 | ・`mean_diff` = 差分（調整後）の平均。差分を `Decimal(str(値))` で足し、`Decimal` のまま件数で割って、**`Decimal` のまま** 持つ（`mean_flat_diff` も同じ: D-54・D-72）。丸める前の値を持つ。まとめは1件以上の結果から作るので、件数0は無い<br/>・`mean_flat_diff` = フラットの差分の平均。判定には使わない（D-40）<br/>・`degraded_count` = `is_degraded` が true の件数<br/>・`run_degraded` = `mean_diff` を `round_decimal_for_compare` で丸め、`Decimal(str(threshold))` 以下なら true（D-7・D-67・D-68）。レポートも同じ `mean_diff` を同じ関数で丸めて出すので、見える値と判定がずれない（D-72）<br/>・`base_config_versions` は出てきた版を重複なく昇順で<br/>・`new_judge_model_id`・`new_judge_prompt_version` は回帰結果の値（1つの実行でそろっていることは下で確かめる。`config_change` では `None`: D-73）<br/>・1つの `run_id` の中で `kind`・`new_config_version`・実行日時・Judge の版のどれかが混ざっていたら `CoreInputError(MIXED_RUN)`（D-24・D-70）<br/>・`executed_at_utc` はそろっていることを確かめたうえで、その値を持つ |
 | 並び順 | 実行日時の新しい順、同じなら `run_id` の昇順、その中で `product_id` の昇順 |
 | 注意 | スコア化エラーの件数・本文切れでスキップした件数は回帰結果に保存されないので、ここでは数えない（実行直後に main がコンソールに出す） |
 
@@ -613,7 +613,7 @@ def build_thumbs_down_rows(
 | | |
 |---|---|
 | 役割 | 人が thumbs_down を付けた評価を、Judge がどう採点したかと並べる（原因の切り分け「スコア高い × 人間評価は低い」用: D-15） |
-| 規則 | ・評価の日付が期間内で、thumbs_down が1つ以上付いた評価を対象にする<br/>・同じ評価に thumbs_down が複数あればコメントをまとめる（重複は `idempotency_key` で除く）<br/>・コメントが無い（`None`）thumbs_down は `comments` に入れない（空文字も入れない）。評価そのものは一覧に載せる（D-23）<br/>・`shared_feedback_rows` は、その行の thumbs_down（`idempotency_key`）が付いている、一覧の中の行数。1つの `message_id` に評価が複数あると同じ 👎 が何行にも並ぶので、件数を見誤らないよう各行に出す。1つの行に thumbs_down が複数あるときは、そのうち最大の行数を出す。ふつうは 1（D-37）<br/>・`comments` は人間評価の日時の古い順（D-24）。日時が同じなら人間評価の `idempotency_key` の昇順（D-25 R4）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8）<br/>・判定（「高い」の閾値）はしない |
+| 規則 | ・評価の日付が期間内で、thumbs_down が1つ以上付いた評価を対象にする<br/>・同じ評価に thumbs_down が複数あればコメントをまとめる（重複は `idempotency_key` で除く）<br/>・コメントが無い（`None`）thumbs_down は `comments` に入れない（空文字も入れない）。評価そのものは一覧に載せる（D-23）<br/>・`shared_feedback_rows` は、その行の thumbs_down（`idempotency_key`）が付いている、一覧の中の行数。1つの `message_id` に評価が複数あると同じ 👎 が何行にも並ぶので、件数を見誤らないよう各行に出す。1つの行に thumbs_down が複数あるときは、そのうち最大の行数を出す。ふつうは 1（D-37）<br/>・`comments` は人間評価の日時の古い順（D-24）。日時が同じなら人間評価の `idempotency_key` の昇順（D-25 R4）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8）<br/>・各行の `product_id` は評価の `product_id`（レポート生成が、ほかの入力と同じプロダクトかを確かめるため: D-74）<br/>・判定（「高い」の閾値）はしない |
 | 並び順 | 調整後スコアの高い順 → 止める前の値の高い順（`None` は最後）→ `trace_id` の昇順。Judge が高く付けたのに人が悪いとしたものが上に来る |
 
 ---
@@ -628,15 +628,15 @@ def build_daily_report(inp: DailyReportInput) -> Report
 
 | | |
 |---|---|
-| 役割 | 1プロダクト・1日分のレポートの中身を組み立てる。Markdown・CSV などの形式は知らない（`ReportWriter` の仕事） |
-| 規則 | ・`inp.product_id` と `aggregate.product_id`・`detection.product_id` が違えば `CoreInputError(PRODUCT_MISMATCH)`<br/>・下の表の4つの表を、この順で入れる。`Report.alerts` は `detection.alerts`。`summary` には、発火した基準の数・[A] の件数・人間評価の件数を1行ずつ書く<br/>・表に入れる数（スコア・平均・差・閾値・率）は、閾値と比べるときと同じ `round_for_compare` で **小数第2位** にした値にする。小数第1位に丸め直さない。率（即0点率・人間bad率、④の値と閾値）は **百分率** にしてから丸める。率は件数から `Decimal` で出し、小数の率に 100 を掛けない（④の判定と同じ: P6・D-24）。件数・日付・文字列はそのまま、`None` は `None`（D-53） |
+| 役割 | 1プロダクト・1日分のレポートの中身を組み立てる。Markdown・CSV などの形式は知らない（`ReportWriter` の仕事）。レポートの雛形はまだ決まっていないので、コアは下の4つの表を **全部・全行** 出し、どれをどの形で載せるかは表示側（`ReportWriter`）が選ぶ（行数の上限も設けない: D-76） |
+| 規則 | ・入力がすべて同じプロダクト・同じ基準日のものかを確かめる（呼び出し側は保証しない: D-74）。順に (1) `product_id`: 集計 → 検知結果 → アラート履歴 → thumbs_down → 回帰結果 の順に `inp.product_id` と比べ、最初に違ったものを `CoreInputError(PRODUCT_MISMATCH)`、(2) 基準日: 集計 → 検知結果 の `base_date` を `inp.base_date` と比べ、違えば `CoreInputError(BASE_DATE_MISMATCH)`、(3) 期間: アラート履歴・thumbs_down の日付が日別推移の期間（基準日 − (2×`window_days` − 1) 日 〜 基準日）の中か、回帰結果の実行日（`executed_at_utc` の JST の日付）が回帰の期間（基準日 − (`benchmark_report_days` − 1) 日 〜 基準日）の中かを、アラート履歴 → thumbs_down → 回帰結果 の順に確かめ、外なら `CoreInputError(OUT_OF_WINDOW)`。どれも入力の並びで最初に見つかった1つを投げる（文言は 3-15）<br/>・下の表の4つの表を、この順で入れる。`Report.alerts` は `detection.alerts`。`summary` には、発火した基準の数・[A] の件数・人間評価の件数を1行ずつ書く<br/>・表に入れる数（スコア・平均・差・閾値・率）は、**判定で比べたのと同じ `Decimal`** を小数第2位に丸めた値にする（float に戻さない）。`criteria` は `CriterionResult.compared_value`・`compared_threshold` をそのまま、`benchmark_runs` の平均差分は `BenchmarkSummary.mean_diff`・`mean_flat_diff` を `round_decimal_for_compare` で丸めた値（`run_degraded` と同じ丸め）、`daily_trend` の平均は合計と件数から `Decimal` のまま割って丸めた値、`thumbs_down` のスコアは `Decimal(str(値))` を丸めた値。小数第1位に丸め直さない。率（即0点率・人間bad率、④の値と閾値）は **百分率** にしてから丸める。率は件数から `Decimal` で出し、小数の率に 100 を掛けない（④の判定と同じ: P6・D-24）。件数・日付・文字列はそのまま、`None` は `None`（D-53・D-72）<br/>・表の行は書き換えられない `Mapping`（`MappingProxyType`）にする（P2・D-77）<br/>・表の title に書く日数は Config から出す（日別推移は 2×`window_days`、回帰は `benchmark_report_days`: D-75） |
 
 | 表（`ReportTable.name`） | 行 | 列 | 原因の切り分けで使う場面 |
 |---|---|---|---|
 | `criteria` | 基準①〜④ | 基準・判定（発火 / 発火しない / スキップ）・値・閾値 | — |
-| `daily_trend` | 直近14日（古い順） | 日付・日次スコア・有効件数・即0点率・人間bad率・人間評価の件数・QCごとの平均スコア・Config の版（`DayStats.config_versions` を「、」でつなぐ。評価のある直近の前の日（表の中で `config_versions` が空でない日。0件の日は飛ばす）と `config_versions` が違う日には「版の境目」と書く。0件の日と、表の中に評価のある前の日が無い日（先頭の行、先頭から0件の日が続いた後の最初の日）には書かない（D-49）。移動平均の窓が境目をまたぐと新旧のスコアが混ざり②③が誤発火しうるので、人が判断できるように出す。判定は止めない: R8・D-38）・その日に発火したアラート（`alert_history` から。`AlertKind` の値で書き、複数あれば①〜④の順に「、」でつなぐ。例: `below_floor、sudden_drop`: D-24・D-25 R3） | 「スコアと人間評価が一緒に動いているか」「アラート多発 × 人間評価は変化なし」 |
+| `daily_trend` | 直近 2×`window_days` 日（既定14日。古い順） | 日付・日次スコア・有効件数・即0点率・人間bad率・人間評価の件数・QCごとの平均スコア・Config の版（`DayStats.config_versions` を「、」でつなぐ。評価のある直近の前の日（表の中で `config_versions` が空でない日。0件の日は飛ばす）と `config_versions` が違う日には「版の境目」と書く。0件の日と、表の中に評価のある前の日が無い日（先頭の行、先頭から0件の日が続いた後の最初の日）には書かない（D-49）。移動平均の窓が境目をまたぐと新旧のスコアが混ざり②③が誤発火しうるので、人が判断できるように出す。判定は止めない: R8・D-38）・その日に発火したアラート（`alert_history` から。`AlertKind` の値で書き、複数あれば①〜④の順に「、」でつなぐ。例: `below_floor、sudden_drop`: D-24・D-25 R3） | 「スコアと人間評価が一緒に動いているか」「アラート多発 × 人間評価は変化なし」 |
 | `thumbs_down` | `build_thumbs_down_rows` の結果 | 日付・trace_id・調整後スコア・止める前の値・即0点・QCごとのスコアと判定理由・コメント・**同じ人間評価が付いた行数**（1つの `message_id` に評価が複数あるとき、同じ 👎 が何行に並んでいるか。D-37） | 「スコア高い × 人間評価は低い」 |
-| `benchmark_runs` | `summarize_runs`（直近90日） | 実行日時・run_id・種類（kind）・基準の版 → 新しい版・件数・**平均差分（調整後・判定に使う）**・**フラットの平均差分（参考）**・デグレ件数・デグレか・注記 | 判定は調整後の差で行うので、列名で判定に使う方と参考を分ける。**この2つの列見出しは固定の文言とし、単体テストで確かめる**（ほかの列見出しは見せ方なので固定しない: D-50）。フラットの平均差分は、フラットスコアに影響しないはずの変更（重みだけの変更など）で実際に 0 になっているかを確かめるために見せる（D-40）。`judge_change` の行の「注記」列に「架空の Judge による経路確認で、値に意味はない」と書く（D-17・D-24）。`config_change` の行の注記は空 |
+| `benchmark_runs` | `summarize_runs`（直近 `benchmark_report_days` 日。既定90日） | 実行日時・run_id・種類（kind）・基準の版 → 新しい版・Judge の版（`judge_change` の行だけ「モデル / プロンプト版」。`config_change` の行は空: D-73）・件数・**平均差分（調整後・判定に使う）**・**フラットの平均差分（参考）**・デグレ件数・デグレか・注記 | 判定は調整後の差で行うので、列名で判定に使う方と参考を分ける。**この2つの列見出しは固定の文言とし、単体テストで確かめる**（ほかの列見出しは見せ方なので固定しない: D-50）。フラットの平均差分は、フラットスコアに影響しないはずの変更（重みだけの変更など）で実際に 0 になっているかを確かめるために見せる（D-40）。`judge_change` の行の「注記」列に「架空の Judge による経路確認で、値に意味はない」と書く（D-17・D-24）。`config_change` の行の注記は空 |
 
 ---
 
@@ -650,8 +650,10 @@ def build_daily_report(inp: DailyReportInput) -> Report
 | `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32）。エラーはなし（前提「有限の数」は `round_for_compare` と同じ: D-48） | 済 |
 | `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30）。丸めた結果が 0 のときは `0.0` を返す（`−0.0` にしない。丸めた差はレポートにも出すので、`−0.004` が `-0.00` と表示されないようにする: PR #7 R1）。エラーはなし。前提「有限の数」は、スコアがマッピングの値からしか作られず、マッピング・閾値の `nan`・`inf` を Config の検証で弾く（D-47）ので保証される（D-48） | 済 |
 | `round_decimal_for_compare` | `(x: Decimal) -> Decimal` | `round_for_compare` の `Decimal` 版。`Decimal` のまま出した平均や差を、float に戻さずに丸める（検知の①〜④・回帰の実行の判定: D-67・D-68）。結果が 0 なら符号を落とす | 🟧 実装済み |
+| `decimal_mean` | `(total: float, count: int) -> Decimal` | `Decimal(str(total)) ÷ Decimal(count)` を `Decimal` のまま返す（丸めない）。検知の①〜③と、レポートの日別推移の平均が同じ式を使う（D-54・D-67・D-72）。前提 `count ≥ 1` は呼び出し側が件数0を先に見て保証する（D-48） | これから |
+| `decimal_percent` | `(part: int, whole: int) -> Decimal` | `Decimal(part) × 100 ÷ Decimal(whole)` を `Decimal` のまま返す（丸めない）。小数の率に 100 を掛けない（D-24）。検知の④と、レポートの即0点率・人間bad率が同じ式を使う（D-72）。前提 `whole ≥ 1` は呼び出し側が保証する（D-48） | これから |
 
-`diff_for_compare`・`round_for_compare`・`round_decimal_for_compare` は `core/rounding.py` に置く。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ（`alert_runs` は `alerts` の日付で一緒に消す: D-44）。
+`diff_for_compare`・`round_for_compare`・`round_decimal_for_compare`・`decimal_mean`・`decimal_percent` は `core/rounding.py` に置く。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ（`alert_runs` は `alerts` の日付で一緒に消す: D-44）。
 
 ---
 
@@ -1195,6 +1197,8 @@ class CoreInputErrorCode(StrEnum):
     TRACE_ID_MISMATCH = "trace_id_mismatch"
     KIND_CONTEXT_MISMATCH = "kind_context_mismatch"
     MIXED_RUN = "mixed_run"
+    BASE_DATE_MISMATCH = "base_date_mismatch"
+    OUT_OF_WINDOW = "out_of_window"
 
 class CoreInputError(ValueError):
     code: CoreInputErrorCode
@@ -1205,7 +1209,9 @@ class CoreInputError(ValueError):
 | コード | 起きる関数 | `expected` / `actual` | 文言 |
 |---|---|---|---|
 | `PRODUCT_MISMATCH` | `score_one` | Config の `product_id` / 生評価の `product_id` | `product_id が Config と一致しません（生評価: {actual}, Config: {expected}）` |
-| `PRODUCT_MISMATCH` | `build_daily_report` | 入力の `product_id` / 集計か検知結果の `product_id`（**集計を先に**確かめる。両方違えば集計の値: D-25 R2） | `product_id が一致しません（レポート: {expected}, 集計: {actual}）` |
+| `PRODUCT_MISMATCH` | `build_daily_report` | 入力の `product_id` / 違っていた入力の `product_id`（集計 → 検知結果 → アラート履歴 → thumbs_down → 回帰結果 の順に確かめ、最初に違ったもの。集計を先に見るのは D-25 R2 のまま: D-74） | `product_id が一致しません（レポート: {expected}, {入力}: {actual}）`。`{入力}` は `集計`・`検知結果`・`アラート履歴`・`thumbs_down`・`回帰結果` |
+| `BASE_DATE_MISMATCH` | `build_daily_report` | 入力の `base_date` / 違っていた入力の `base_date`（集計 → 検知結果 の順: D-74） | `基準日が一致しません（レポート: {expected}, {入力}: {actual}）`。日付は ISO 8601（`2026-11-26`）。`{入力}` は `集計`・`検知結果` |
+| `OUT_OF_WINDOW` | `build_daily_report` | （期間の最初の日, 最後の日） / 期間の外にあった日付（アラート履歴 → thumbs_down → 回帰結果 の順。回帰結果は実行日時の JST の日付: D-74） | `{入力}の日付が期間の外です（期間: {最初の日}〜{最後の日}, 日付: {actual}）`。日付は ISO 8601。`{入力}` は `アラート履歴`・`thumbs_down`・`回帰結果` |
 | `PRODUCT_MISMATCH` | `compare_with_baseline` | テストセットの `product_id` / 新スコアの `product_id`（`trace_id` の後に確かめる: D-51） | `product_id が一致しません（テストセット: {expected}, 新スコア: {actual}）` |
 | `PRODUCT_MISMATCH` | `aggregate_daily` | 引数の `product_id` / データの `product_id`（データが1プロダクト分のとき。混在は `MIXED_PRODUCTS` を先に返す: D-66） | `product_id が一致しません（指定: {expected}, データ: {actual}）` |
 | `MIXED_PRODUCTS` | `daily_stats` / `aggregate_daily` / `build_thumbs_down_rows` | `None` / 出てきた `product_id` の一覧（昇順） | `1プロダクト分のデータに複数の product_id が含まれています（{一覧}）` |

@@ -1,9 +1,9 @@
 # 単体テスト要件: ベンチマーク検証・キャリブレーション・レポート生成・その他
 
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
-**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69・D-70・D-71](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
+**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69・D-70・D-71・D-72・D-73・D-74・D-75・D-76・D-77](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
-この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全144件）。
+この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全165件）。
 
 ---
 
@@ -51,7 +51,7 @@ flowchart TB
     inp["DailyReportInput"] --> c["① criteria<br/>基準①〜④"]
     inp --> t["② daily_trend<br/>直近14日・古い順<br/>その日のアラートを並べる<br/>Config の版・版の境目"]
     inp --> d["③ thumbs_down<br/>build_thumbs_down_rows の結果<br/>同じ人間評価が付いた行数"]
-    inp --> b["④ benchmark_runs<br/>summarize_runs（直近90日）<br/>judge_change の行の「注記」列に注記"]
+    inp --> b["④ benchmark_runs<br/>summarize_runs（直近 benchmark_report_days 日）<br/>Judge の版・judge_change の行の「注記」列に注記"]
     c & t & d & b --> rep["Report.tables（この順）"]
 ```
 
@@ -96,7 +96,7 @@ flowchart TB
 * 日次集計・劣化検知の値（`DailyAggregate`・`DetectionResult` の中身）→ 集計・検知のテスト要件。ここではレポートに **並ぶこと** だけを見る
 * 回帰結果を期間・プロダクトで読むこと（F6）→ リポジトリ（アダプタ）のテスト
 * （基準日, プロダクト）ごとに最新の実行のアラートを選ぶこと（D-36・D-44）→ `AlertRepository` のテスト。`build_daily_report` は渡された `alert_history` をそのまま並べる
-* `ReportWriter` が Markdown・CSV にする形 → アダプタのテスト。数を小数第2位まで書くこと（3.5 → `3.50`、D-53）も、アダプタのテストで確かめる
+* `ReportWriter` が Markdown・CSV にする形 → アダプタのテスト。数を小数第2位まで書くこと（`Decimal("3.50")` → `3.50`、D-53・D-72）も、アダプタのテストで確かめる。どの表をどの形で載せるか（D-76）も表示側の仕事
 * 台帳（`IngestLedger`）を `PurgeCutoffs.evaluations` の日付と、台帳に記録した基準日で消すこと（F10・D-52）→ リポジトリ（アダプタ）のテスト。main が `evaluations` の日付を渡すことは結合のテスト。コアの `purge_cutoffs` は変わらず、`evaluations` の日付は PC-01・PC-03 で確かめる
 
 ---
@@ -171,7 +171,7 @@ flowchart TB
 
 ### 5-4. `summarize_runs`
 
-結果 R(run_id, 実行日時, kind, 基準の版, 新しい版, 基準, 新) と書く。`product_id` は書いていなければ `product_a`、フラットの差（`flat_diff`）は書いていなければ `diff` と同じ。`diff` は **値で入れる**: 新 − 基準 を10進で引いた値で、下の表のとおり（`diff_for_compare` を通さない。丸めの実装が無くても `summarize_runs`・`build_daily_report` を確かめられ、RED がその関数の無いことを示すようにするため）。`diff_for_compare` で取った値が同じになることは DF-01〜DF-06 と、`compare_with_baseline` を通した CB-09・CB-11 で確かめる。
+結果 R(run_id, 実行日時, kind, 基準の版, 新しい版, 基準, 新) と書く。`product_id` は書いていなければ `product_a`。フラットの基準・新スコアは書いていなければ調整後と同じ（`フラット 3.5 → 3.5` のように書いたときだけ変える）。`diff`・`flat_diff` は、テストでも `compare_with_baseline` と同じく `diff_for_compare(新, 基準)` で取る（値を直接入れない。下の表は、そうして取った値: レビュー P8）。SR-25・SR-26 だけは、`Decimal` の平均の扱いを確かめるために `diff` を値で入れる
 
 | 基準 → 新 | `diff` | 基準 → 新 | `diff` | 基準 → 新 | `diff` |
 |---|---|---|---|---|---|
@@ -197,7 +197,7 @@ flowchart TB
 | SR-09 | 正常系 | — | 基準の版は重複を除いて昇順に並ぶ | run-1: 基準の版が "v1"・"v0"・"v1" の3件 | `base_config_versions=("v0", "v1")` |
 | SR-10 | 正常系 | — | 実行日時の新しい順に並ぶ | run-a（11/27 00:00Z）、run-b（11/27 01:00Z） | (run-b, run-a) の順 |
 | SR-11 | 正常系 | — | 実行日時が同じなら `run_id` の昇順 | run-b・run-a とも 11/27 00:00Z | (run-a, run-b) の順 |
-| SR-12 | 正常系 | — | `kind` と新しい版は結果から引き継ぐ | `ctx_judge` で作った結果1件 | `kind=judge_change`、`new_config_version="v1"` |
+| SR-12 | 正常系 | SR-29 | `kind` と新しい版は結果から引き継ぐ | `ctx_judge` で作った結果1件 | `kind=judge_change`、`new_config_version="v1"` |
 | SR-13 | 正常系 | — | D-41 のテストセット10件（下の表）を通すと、デグレ件数は5、実行はデグレでない | 下の表の10件（run-1） | `count=10`、`degraded_count=5`、`mean_diff=−0.27725`、`run_degraded=false` |
 
 SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助関数で数える4パターン:
@@ -232,10 +232,11 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | SR-22 | 異常系 | SR-14 | `kind` の混在は、プロダクトが違っても `run_id` 単位で誤り | run-1: product_a の `config_change` 1件・product_b の `judge_change` 1件 | `CoreInputError`、`code=MIXED_RUN`、`expected=None`、`actual=("config_change", "judge_change")`、文言 `1つの run_id に異なる kind が混ざっています（run_id: run-1, 値: config_change, judge_change）` |
 | SR-27 | 異常系 | SR-19 | 1つの `run_id` に実行日時が混ざっていたら、プロダクトが違っても誤り（同じ実行のまとめが別の日時で並ぶのと、範囲で切ったときに実行の一部だけが残るのを防ぐ: D-70） | run-1: product_a（11/27 01:00Z）1件・product_b（11/27 00:00Z）1件 | `CoreInputError`、`code=MIXED_RUN`、`expected=None`、`actual=(2026-11-27T00:00:00Z, 2026-11-27T01:00:00Z)`（`datetime`）、文言 `1つの run_id に異なる executed_at_utc が混ざっています（run_id: run-1, 値: 2026-11-27T00:00:00+00:00, 2026-11-27T01:00:00+00:00）`（日時は ISO 8601） |
 | SR-28 | 異常系 | SR-27 | 新しい版と実行日時の両方が混ざっていたら、先に確かめる `new_config_version` を報告する | run-1: (新しい版 "v3", 11/27 01:00Z) 1件・("v2", 11/27 00:00Z) 1件 | `CoreInputError`、`code=MIXED_RUN`、`actual=("v2", "v3")`、文言 `1つの run_id に異なる new_config_version が混ざっています（run_id: run-1, 値: v2, v3）` |
-| SR-23 | 正常系 | SR-24 | `mean_flat_diff` はフラットの差の平均（D-40） | run-1: (3.5 → 3.3、`flat_diff` −0.2)、(3.5 → 3.5、`flat_diff` 0.0) | `mean_flat_diff=−0.1`、`mean_diff=−0.1` |
-| SR-24 | 正常系 | SR-23 | フラットの差は判定に使わない（デグレ件数も実行の判定も調整後の差だけで決める: D-30・D-40） | run-1: (3.5 → 3.5、`flat_diff` −0.5)×2 | `mean_flat_diff=−0.5`、`mean_diff=0.0`、`degraded_count=0`、`run_degraded=false` |
-| SR-25 | 正常系 | SR-06 | 平均差分は10進どおりに出す（float で足して割ると −0.5549999999999999 になり、丸めると −0.55 になる: D-54） | run-1 の結果2件: `diff` −0.6・−0.51 | `mean_diff=−0.555`、`mean_flat_diff=−0.555` |
+| SR-23 | 正常系 | SR-24 | `mean_flat_diff` はフラットの差の平均（D-40） | run-1: (3.5 → 3.3、フラット 3.5 → 3.3)、(3.5 → 3.5、フラット 3.5 → 3.5) | `mean_flat_diff=Decimal("−0.1")`、`mean_diff=Decimal("−0.1")` |
+| SR-24 | 正常系 | SR-23 | フラットの差は判定に使わない（デグレ件数も実行の判定も調整後の差だけで決める: D-30・D-40） | run-1: (3.5 → 3.5、フラット 3.5 → 3.0)×2 | `mean_flat_diff=Decimal("−0.5")`、`mean_diff=Decimal("0.0")`、`degraded_count=0`、`run_degraded=false` |
+| SR-25 | 正常系 | SR-06 | 平均差分は10進どおりに出し、`Decimal` のまま持つ（float で足して割ると −0.5549999999999999 になり、丸めると −0.55 になる: D-54・D-72） | run-1 の結果2件: `diff`・`flat_diff` −0.6・−0.51 | `mean_diff == Decimal("−0.555")`、`mean_flat_diff == Decimal("−0.555")`（型は `Decimal`） |
 | SR-26 | 境界値 | SR-07 | 実行の判定は `Decimal` のままの平均を丸めて行う。float に戻すと −0.29499…97 が −0.295 になり、丸めて −0.30 でデグレに変わる（D-68） | run-1 の結果3件: `diff` −0.2949999999999999・−0.295・−0.295（平均は10進で −0.29499999999999996666…） | `run_degraded=false` |
+| SR-29 | 正常系 | SR-12 | Judge の版をまとめに引き継ぐ。`config_change` では `None`（D-73） | `ctx_judge` で作った結果1件（run-2）、`ctx_config` で作った結果1件（run-1） | run-2: `new_judge_model_id="judge-x"`、`new_judge_prompt_version="p2"`。run-1: どちらも `None` |
 
 ### 5-5. `build_thumbs_down_rows`
 
@@ -264,10 +265,13 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | TD-19 | 境界値 | TD-18 | 一覧に載らない行（期間の外）は数えない | E(t1, 11/26, msg m1, …, [down(k1)])、E(t2, 11/12, msg m1, …, [down(k1)]) | 1行（t1）、`shared_feedback_rows=1` |
 | TD-20 | 正常系 | TD-18 | 1行に 👎 が複数あるときは、そのうち最大の行数を出す（入力は組み立てたもの） | E(t1, 11/26, …, [down(k1), down(k2)])、E(t2, 11/26, …, [down(k1)]) | t1: `shared_feedback_rows=2`（k1 が2行・k2 が1行の最大）、t2: `shared_feedback_rows=2` |
 | TD-21 | 境界値 | TD-08 | 同じ行に同じ `idempotency_key` が重なっていても、数えるのは行数 | E(t1, 11/26, …, [down(k1) "A", down(k1) "A"]) | 1行、`shared_feedback_rows=1` |
+| TD-22 | 正常系 | TD-01 | 各行に評価の `product_id` が入る（レポート生成が、ほかの入力と同じプロダクトかを確かめるため: D-74） | E(t1, 11/26, …, [down]、product_b) | 1行、`product_id="product_b"` |
 
 ### 5-6. `build_daily_report`
 
-入力は、基準日 11/26・`product_a` の `DailyReportInput`（集計は 11/13〜11/26 の14日分、検知で ① が発火、アラート履歴は 11/20 に ③・11/26 に ①、回帰結果は run-1（`config_change`）と run-2（`judge_change`）、thumbs_down 2行）。
+入力は、基準日 11/26・`product_a` の `DailyReportInput`（集計は 11/13〜11/26 の14日分、検知で ① が発火、アラート履歴は 11/20 に ③・11/26 に ①、回帰結果は run-1（`config_change`、11/26 00:00Z）と run-2（`judge_change`、11/26 01:00Z）、thumbs_down 2行、`det` 既定値）。回帰の実行日時は基準日の中にする（11/27 の実行は回帰の期間の外: D-74）。
+
+表に入る数は、判定で比べたのと同じ `Decimal`（小数第2位）なので、`Decimal("3.50")` のように `Decimal` で比べる（D-72）。列見出しは固定しないので（Q2）、値は **列の位置** で取り出して確かめる（「どこかのセルに含まれるか」では、件数 2 とデグレ件数 2、平均 0.0 とデグレか false のような取り違えを見逃すため: レビュー P7）。列の位置は表ごとに1か所（テストの補助関数）で決める。
 
 | ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
 |---|---|---|---|---|---|
@@ -285,23 +289,42 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | RE-12 | 正常系 | — | 回帰結果が無くても `benchmark_runs` の表は残る（0行） | 回帰結果 0件 | `benchmark_runs` は0行、表の数は4のまま |
 | RE-13 | 正常系 | RE-06 | 同じ日に複数のアラートがあれば、1つのセルに①〜④の順で「、」でつなぐ（履歴の並びに関係なく） | アラート履歴: 11/26 に ③・①（この順で入力） | 11/26 の行のアラート = `below_floor、sudden_drop` |
 | RE-14 | 異常系 | — | 入力の `product_id` と集計の `product_id` が違えば誤り | `inp.product_id="product_a"`、`aggregate.product_id="product_b"`、`detection.product_id="product_a"` | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_b"`、文言 `product_id が一致しません（レポート: product_a, 集計: product_b）` |
-| RE-15 | 異常系 | RE-14 | 入力の `product_id` と検知結果の `product_id` が違っても同じ誤り（文言は「集計」のまま） | `inp.product_id="product_a"`、`aggregate.product_id="product_a"`、`detection.product_id="product_c"` | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_c"`、文言 `product_id が一致しません（レポート: product_a, 集計: product_c）` |
+| RE-15 | 異常系 | RE-14 | 入力の `product_id` と検知結果の `product_id` が違っても同じ誤り。文言には違った入力（検知結果）の名前を書く（D-74） | `inp.product_id="product_a"`、`aggregate.product_id="product_a"`、`detection.product_id="product_c"` | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_c"`、文言 `product_id が一致しません（レポート: product_a, 検知結果: product_c）` |
 | RE-16 | 異常系 | RE-14 | 集計と検知結果の両方が違えば、集計の値を報告する（集計を先に確かめる: D-25 R2） | `inp.product_id="product_a"`、`aggregate.product_id="product_b"`、`detection.product_id="product_c"` | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_b"`、文言 `product_id が一致しません（レポート: product_a, 集計: product_b）` |
 | RE-17 | 正常系 | RE-08 | `thumbs_down` の各行に、同じ人間評価が付いた行数が入る（D-37） | thumbs_down 2行（どちらも `shared_feedback_rows=2`） | 2行とも、同じ人間評価が付いた行数 = 2 |
 | RE-18 | 正常系 | RE-19 | `daily_trend` の Config の版は `DayStats.config_versions` を「、」でつなぐ（D-38 R8） | 集計の `days` のうち 11/24 の `config_versions=("v1", "v2")` | 11/24 の行の Config の版 = `v1、v2` |
 | RE-19 | 正常系 | RE-18 | 前の日と版が変わった日に「版の境目」と書く（D-38 R8） | 11/13〜11/23 が `("v1",)`、11/24〜11/26 が `("v2",)` | 11/24 の行にだけ「版の境目」。先頭の 11/13 と他の行には無い |
-| RE-20 | 正常系 | RE-04 | `criteria` の各行に、基準・判定・値・閾値が入る（DoD-5-a） | ① FIRED（値 3.1、閾値 3.2）、② NOT_FIRED（値 −0.1、閾値 −0.3）、③ SKIPPED（値 None、閾値 −0.3）、④ NOT_FIRED（値 0.0、閾値 0.03）の検知結果。[A] は有効件数 10・即0点 0 | 4行。①: 発火・3.1・3.2、②: 発火しない・−0.1・−0.3、③: スキップ・None・−0.3、④: 発火しない・0.0・3.0（④は百分率: D-53） |
-| RE-21 | 正常系 | RE-22 | `daily_trend` の行に、その日の日次スコア・有効件数・即0点率・人間bad率・人間評価の件数・QC ごとの平均が入る（DoD-5-a） | 11/26 の `DayStats`: 有効件数 10・合計 35.0・即0点 1、thumbs_up 3・thumbs_down 1、QC-01 の合計 30.0・件数 10 | 11/26 の行: 日次スコア 3.5、有効件数 10、即0点率 10.0、人間bad率 25.0（率は百分率: D-53）、人間評価の件数 4、QC-01 の平均 3.0 |
+| RE-20 | 正常系 | RE-04 | `criteria` の各行に、基準・判定・比べた値・比べた閾値が入る（DoD-5-a・D-72） | ① FIRED（比べた値 3.10、比べた閾値 3.20）、② NOT_FIRED（−0.10、−0.30）、③ SKIPPED（None、−0.30）、④ NOT_FIRED（0.00、3.00）の検知結果 | 4行。①: 発火・3.10・3.20、②: 発火しない・−0.10・−0.30、③: スキップ・None・−0.30、④: 発火しない・0.00・3.00（どれも `Decimal`） |
+| RE-21 | 正常系 | RE-22 | `daily_trend` の行に、その日の日次スコア・有効件数・即0点率・人間bad率・人間評価の件数・QC ごとの平均が入る（DoD-5-a） | 11/26 の `DayStats`: 有効件数 10・合計 35.0・即0点 1、thumbs_up 3・thumbs_down 1、QC-01 の合計 30.0・件数 10 | 11/26 の行: 日次スコア 3.50、有効件数 10、即0点率 10.00、人間bad率 25.00（率は百分率: D-53）、人間評価の件数 4、QC-01 の平均 3.00（数は `Decimal`） |
 | RE-22 | 境界値 | RE-21 | 評価も人間評価も0件の日は、平均と率が None になる（0 にしない: P7） | 11/15 の `DayStats` が全部0件 | 11/15 の行: 有効件数 0、日次スコア・即0点率・人間bad率・QC ごとの平均 = None |
-| RE-23 | 正常系 | RE-09 | `benchmark_runs` の行に、回帰のまとめの値が入る（DoD-5-b。数は小数第2位に丸めた値: D-53） | run-1（`config_change`、11/27 00:00Z、基準 v1 → 新 v2）の結果2件: `diff` −0.2・−0.2、`flat_diff` 0.0・0.0 | run-1 の行: 実行日時 2026-11-27T00:00:00Z、run_id run-1、種類 `config_change`、版 v1 → v2、件数 2、平均差分 −0.2、フラットの平均差分 0.0、デグレ件数 0、デグレか false、注記 空 |
-| RE-24 | 境界値 | RE-23 | 平均差分が −0.3 の実行は、`benchmark_runs` の行の「デグレか」が true になる（DoD-5-b・DoD-6-c） | run-1 の結果2件: `diff` −0.3・−0.3 | run-1 の行: 平均差分 −0.3、デグレ件数 2、デグレか true |
+| RE-23 | 正常系 | RE-09 | `benchmark_runs` の行に、回帰のまとめの値が入る（DoD-5-b。数は判定と同じ丸め: D-53・D-72） | run-1（`config_change`、11/26 00:00Z、基準 v1 → 新 v2）の結果2件: (3.5 → 3.3、フラット 3.5 → 3.5)×2 | run-1 の行: 実行日時 2026-11-26T00:00:00Z、run_id run-1、種類 `config_change`、版 v1 → v2、Judge の版 空、件数 2、平均差分 −0.20、フラットの平均差分 0.00、デグレ件数 0、デグレか false、注記 空 |
+| RE-24 | 境界値 | RE-23 | 平均差分が −0.30 の実行は、`benchmark_runs` の行の「デグレか」が true になる（DoD-5-b・DoD-6-c） | run-1 の結果3件: (3.5 → 3.2)、(3.5 → 3.1)、(3.5 → 3.3)（平均 −0.3） | run-1 の行: 件数 3、平均差分 −0.30、デグレ件数 2、デグレか true |
 | RE-25 | 正常系 | RE-26 | 0件の日を挟んで版が変わったら、0件の日の次の評価のある日に「版の境目」と書く（0件の日は飛ばして、評価のある直近の前の日と比べる: D-49） | 11/13〜11/20 が `("v1",)`、11/21 が `()`（0件）、11/22〜11/26 が `("v2",)` | 11/22 の行にだけ「版の境目」。0件の 11/21 の行には無い |
 | RE-26 | 境界値 | RE-25 | 0件の日を挟んでも版が同じなら「版の境目」は書かない（`()` を1つの版として扱わない: D-49） | 11/13〜11/20 が `("v1",)`、11/21 が `()`（0件）、11/22〜11/26 が `("v1",)` | どの行にも「版の境目」は無い |
 | RE-27 | 境界値 | RE-19 | 先頭から0件の日が続いた後の最初の日には書かない（表の中に評価のある前の日が無く、表の外の版は分からない: D-49） | 11/13〜11/15 が `()`（0件）、11/16〜11/26 が `("v2",)` | どの行にも「版の境目」は無い |
-| RE-28 | 正常系 | RE-23 | `benchmark_runs` の「判定に使う方」と「参考」の2つの列見出しは固定の文言で、それぞれの列に調整後とフラットの平均差分が入る（見出しを取り違えると見つかるよう、2つの値を変えておく: D-40・D-50） | RE-23 と同じ（`diff` −0.2・−0.2、`flat_diff` 0.0・0.0） | 列見出しに `平均差分（調整後・判定に使う）`・`フラットの平均差分（参考）` がこの順で並び、run-1 の行の前者の列 = −0.2、後者の列 = 0.0。ほかの列見出しは確かめない |
-| RE-29 | 正常系 | RE-20 | `criteria` の値は、閾値と比べるときと同じく小数第2位に丸めて入る。小数第1位に丸め直さず、0 は正の 0 になる（D-53） | ① NOT_FIRED（値 3.249、閾値 3.2）、② NOT_FIRED（値 −0.004、閾値 −0.3） | ①: 3.25（3.2 でも 3.3 でもない）、②: 0.0（符号は正） |
-| RE-30 | 正常系 | RE-21 | 率は件数から百分率にして小数第2位に丸める（小数の率のまま丸めると 0.03 になり、閾値と同じに見える: D-53） | [A]・11/26 の `DayStats`: 有効件数 29・即0点 1、thumbs_up 2・thumbs_down 1。④ FIRED（閾値 0.03） | `criteria` の④: 値 3.45・閾値 3.0。11/26 の `daily_trend` の行: 即0点率 3.45、人間bad率 33.33 |
-| RE-31 | 正常系 | RE-08 | `thumbs_down` の行のスコアも小数第2位に丸めて入る（D-53） | thumbs_down 1行: 調整後スコア 3.8125、止める前の値 −0.1875 | 調整後スコア 3.81、止める前の値 −0.19 |
+| RE-28 | 正常系 | RE-23 | `benchmark_runs` の「判定に使う方」と「参考」の2つの列見出しは固定の文言で、それぞれの列に調整後とフラットの平均差分が入る（見出しを取り違えると見つかるよう、2つの値を変えておく: D-40・D-50） | RE-23 と同じ | 列見出しに `平均差分（調整後・判定に使う）`・`フラットの平均差分（参考）` がこの順で並び、run-1 の行の前者の列 = −0.20、後者の列 = 0.00。ほかの列見出しは確かめない |
+| RE-29 | 正常系 | RE-20 | `criteria` の値は、丸める前の `value` ではなく判定で比べた値（`compared_value`）が入る。0 は正の 0（D-53・D-72） | ① NOT_FIRED（`value` 3.249、比べた値 3.25）、② NOT_FIRED（`value` −0.004、比べた値 0.00） | ①: 3.25（3.249 でも 3.2 でもない）、②: 0.00（符号は正） |
+| RE-30 | 正常系 | RE-21 | 率は件数から百分率にして小数第2位に丸める。`criteria` の④は `detect` が比べた値と同じ（小数の率のまま丸めると 0.03 になり、閾値と同じに見える: D-53・D-72） | [A]・11/26 の `DayStats`: 有効件数 29・即0点 1、thumbs_up 2・thumbs_down 1。検知結果はこの集計を `detect` に通したもの | `criteria` の④: 値 3.45・閾値 3.00。11/26 の `daily_trend` の行: 即0点率 3.45、人間bad率 33.33 |
+| RE-31 | 正常系 | RE-08 | `thumbs_down` の行のスコアも小数第2位に丸めて入る（D-53） | thumbs_down 1行: 調整後スコア 3.8125、止める前の値 −0.1875 | 調整後スコア 3.81、止める前の値 −0.19（`Decimal`） |
+| RE-32 | 正常系 | RE-33 | `judge_change` の行に Judge の版が入る（D-73） | run-2（`judge_change`、モデル `judge-x`・プロンプト `p2`） | run-2 の行の Judge の版 = `judge-x / p2` |
+| RE-33 | 正常系 | RE-32 | `config_change` の行の Judge の版は空（D-73） | run-1（`config_change`） | run-1 の行の Judge の版 = 空 |
+| RE-34 | 異常系 | RE-14 | アラート履歴に別のプロダクトがあれば誤り。文言に入力の名前を書く（D-74） | アラート履歴: 11/20 の ③（product_a）、11/26 の ①（`product_id="product_b"`） | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_b"`、文言 `product_id が一致しません（レポート: product_a, アラート履歴: product_b）` |
+| RE-35 | 異常系 | RE-14 | thumbs_down の行に別のプロダクトがあれば誤り（D-74） | thumbs_down 2行のうち2行目が `product_id="product_b"` | `code=PRODUCT_MISMATCH`、`actual="product_b"`、文言 `product_id が一致しません（レポート: product_a, thumbs_down: product_b）` |
+| RE-36 | 異常系 | RE-14 | 回帰結果に別のプロダクトがあれば誤り（D-74） | run-1 の結果1件が `product_id="product_b"` | `code=PRODUCT_MISMATCH`、`actual="product_b"`、文言 `product_id が一致しません（レポート: product_a, 回帰結果: product_b）` |
+| RE-37 | 異常系 | RE-38 | 集計の基準日が違えば誤り（D-74） | `aggregate.base_date=2026-11-25`（`days` は同じ） | `CoreInputError`、`code=BASE_DATE_MISMATCH`、`expected=2026-11-26`、`actual=2026-11-25`、文言 `基準日が一致しません（レポート: 2026-11-26, 集計: 2026-11-25）` |
+| RE-38 | 異常系 | RE-37 | 検知結果の基準日が違えば誤り（D-74） | `detection.base_date=2026-11-27` | `code=BASE_DATE_MISMATCH`、`actual=2026-11-27`、文言 `基準日が一致しません（レポート: 2026-11-26, 検知結果: 2026-11-27）` |
+| RE-39 | 異常系 | RE-34 | プロダクトを日付より先に確かめる（D-74） | `aggregate.base_date=2026-11-25`、アラート履歴の1件が `product_b` | `code=PRODUCT_MISMATCH`（アラート履歴: product_b） |
+| RE-40 | 境界値 | RE-41 | アラート履歴・thumbs_down の日付が日別推移の期間の最初の日（11/13）なら受け付ける | アラート履歴: 11/13 の ①、thumbs_down 1行: 11/13 | 誤りにならず、11/13 の行にアラートが並ぶ |
+| RE-41 | 異常系 | RE-40 | アラート履歴の日付が期間の前（11/12）なら誤り（D-74） | アラート履歴: 11/12 の ① | `CoreInputError`、`code=OUT_OF_WINDOW`、`expected=(2026-11-13, 2026-11-26)`、`actual=2026-11-12`、文言 `アラート履歴の日付が期間の外です（期間: 2026-11-13〜2026-11-26, 日付: 2026-11-12）` |
+| RE-42 | 異常系 | RE-40 | thumbs_down の日付が期間の後（11/27）なら誤り（D-74） | thumbs_down 1行: 11/27 | `code=OUT_OF_WINDOW`、`actual=2026-11-27`、文言 `thumbs_downの日付が期間の外です（期間: 2026-11-13〜2026-11-26, 日付: 2026-11-27）` |
+| RE-43 | 境界値 | RE-44 | 回帰の実行日（JST）が回帰の期間の最初の日（基準日 − 89日 = 08/29）なら受け付ける | run-1 の実行日時 2026-08-28T15:00:00Z（JST 08/29 00:00） | 誤りにならず、1行 |
+| RE-44 | 異常系 | RE-43 | 回帰の実行日（JST）が期間の前なら誤り。UTC ではなく JST の日付で見る（D-74） | run-1 の実行日時 2026-08-28T14:59:59Z（JST 08/28 23:59:59） | `code=OUT_OF_WINDOW`、`expected=(2026-08-29, 2026-11-26)`、`actual=2026-08-28`、文言 `回帰結果の日付が期間の外です（期間: 2026-08-29〜2026-11-26, 日付: 2026-08-28）` |
+| RE-45 | 異常系 | RE-43 | 回帰の実行日（JST）が基準日より後なら誤り（11/26 15:00Z は JST 11/27） | run-1 の実行日時 2026-11-26T15:00:00Z | `code=OUT_OF_WINDOW`、`actual=2026-11-27` |
+| RE-46 | 異常系 | RE-41 | 期間の外が複数あれば、アラート履歴 → thumbs_down → 回帰結果 の順で最初のものを報告する（D-74） | thumbs_down 1行: 11/27、アラート履歴: 11/12 の ① | `code=OUT_OF_WINDOW`、`actual=2026-11-12`（アラート履歴） |
+| RE-47 | 正常系 | — | 表の title の日数は Config から出す（D-75） | `window_days=3`（集計は 11/21〜11/26 の6日分）、`benchmark_report_days=30` | `daily_trend` は6行で title に `6日`、`benchmark_runs` の title に `30日` が入る |
+| RE-48 | 正常系 | — | 表の行は書き換えられない（D-77） | 上の入力 | 4つの表のどの行に代入しても `TypeError` |
+| RE-49 | 境界値 | RE-21 | 日別推移の平均は合計と件数から `Decimal` のまま割って丸める（float で割ると 3.0149999999999997 → 3.01: D-54・D-72） | 11/26 の `DayStats`: 有効件数 2・合計 6.03、QC-01 の合計 6.03・件数 2 | 11/26 の行: 日次スコア 3.02、QC-01 の平均 3.02 |
+| RE-50 | 境界値 | RE-24 | 表に出す平均差分と「デグレか」は、どの入力でも食い違わない（同じ `Decimal` を同じ関数で丸める: D-72） | `diff` の組: SR-26 の3件（−0.2949999999999999・−0.295・−0.295）と、(3.5 → 3.2)・(3.5 → 3.205)・(3.5 → 3.21)・(3.5 → 3.2125) から2〜3件を選ぶすべての組 | すべての組で「平均差分 ≤ −0.30」と「デグレか」が一致する。SR-26 の組は −0.29・false |
 
 ### 5-7. `purge_cutoffs`
 
@@ -357,7 +380,7 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | # | 旧・未確認 | 決まった形 | ケース |
 |---|---|---|---|
 | R1 | `target_date_jst` のタイムゾーンの無い日時 | `ValueError`、文言 `日時にタイムゾーンがありません（値: {値}）` | TJ-03 |
-| R2 | 集計と検知結果の両方の `product_id` が違うとき | 集計を先に確かめ、集計の値を `actual` に入れる | RE-16 |
+| R2 | 集計と検知結果の両方の `product_id` が違うとき | 集計を先に確かめ、集計の値を `actual` に入れる。文言は違った入力の名前を書く形に変えた（D-74） | RE-16・RE-15 |
 | R3 | `daily_trend` のアラートの表し方 | `AlertKind` の値（`below_floor` など）。①〜④の順で「、」でつなぐ | RE-06・RE-13 |
 | R4 | 日時が同じコメントの並び順 | 人間評価の `idempotency_key` の昇順 | TD-17 |
 

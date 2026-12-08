@@ -121,9 +121,11 @@ def _summarize(group: list[BenchmarkRunResult], threshold: float) -> BenchmarkSu
         executed_at_utc=first.executed_at_utc,
         base_config_versions=tuple(sorted({r.base_config_version for r in group})),
         new_config_version=first.new_config_version,
+        new_judge_model_id=first.new_judge_model_id,
+        new_judge_prompt_version=first.new_judge_prompt_version,
         count=len(group),
-        mean_diff=float(mean_diff),
-        mean_flat_diff=float(mean_flat_diff),
+        mean_diff=mean_diff,
+        mean_flat_diff=mean_flat_diff,
         degraded_count=sum(1 for r in group if is_degraded(r.diff, threshold)),
         run_degraded=round_decimal_for_compare(mean_diff) <= Decimal(str(threshold)),
     )

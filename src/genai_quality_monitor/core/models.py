@@ -402,13 +402,19 @@ class CriterionStatus(StrEnum):
 
 @dataclass(frozen=True)
 class CriterionResult:
-    """基準1つ分。value は丸める前の値（スキップなら None）。"""
+    """基準1つ分。value・threshold は丸める前の値（スキップなら value は None）。
+
+    compared_value・compared_threshold は判定で実際に比べた値（小数第2位に丸めた Decimal。
+    ④は百分率）。レポートはこの2つを出す（D-72）。スキップなら compared_value は None。
+    """
 
     kind: AlertKind
     status: CriterionStatus
     value: float | None
     threshold: float
+    compared_threshold: Decimal
     detail: str = ""
+    compared_value: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -440,7 +446,11 @@ class RunContext:
 
 @dataclass(frozen=True)
 class BenchmarkSummary:
-    """回帰の実行1回分（run_id × product_id）のまとめ。mean_flat_diff は判定に使わない（D-40）。"""
+    """回帰の実行1回分（run_id × product_id）のまとめ。mean_flat_diff は判定に使わない（D-40）。
+
+    平均は丸める前の Decimal で持ち、run_degraded もレポートも同じ値を同じ関数で丸める（D-72）。
+    Judge の版は judge_change のときだけ入る（D-73）。
+    """
 
     run_id: str
     product_id: str
@@ -448,8 +458,44 @@ class BenchmarkSummary:
     executed_at_utc: datetime
     base_config_versions: tuple[str, ...]
     new_config_version: str
+    new_judge_model_id: str | None
+    new_judge_prompt_version: str | None
     count: int
-    mean_diff: float | None
-    mean_flat_diff: float | None
+    mean_diff: Decimal
+    mean_flat_diff: Decimal
     degraded_count: int
     run_degraded: bool
+
+
+@dataclass(frozen=True)
+class ThumbsDownRow:
+    """thumbs_down の付いた評価1件。shared_feedback_rows は同じ人間評価が付いた行数（D-37）。
+
+    product_id は評価の product_id（レポート生成がほかの入力と同じプロダクトかを確かめる: D-74）。
+    """
+
+    target_date: date
+    product_id: str
+    trace_id: str
+    message_id: str | None
+    adjusted_score: float
+    adjusted_score_unclamped: float | None
+    hard_gate_triggered: bool
+    qc_scores: Mapping[str, float | None]
+    qc_reasons: Mapping[str, str | None]
+    comments: tuple[str, ...]
+    shared_feedback_rows: int
+
+
+@dataclass(frozen=True)
+class DailyReportInput:
+    """レポート生成に渡すもの一式。"""
+
+    product_id: str
+    base_date: date
+    aggregate: DailyAggregate
+    detection: DetectionResult
+    alert_history: tuple[Alert, ...]
+    benchmark_results: tuple[BenchmarkRunResult, ...]
+    thumbs_down_rows: tuple[ThumbsDownRow, ...]
+    detection_config: DetectionConfig

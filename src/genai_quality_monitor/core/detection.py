@@ -17,6 +17,8 @@ from .models import (
     DetectionConfig,
     DetectionResult,
 )
+from .rounding import decimal_mean as _mean
+from .rounding import decimal_percent
 from .rounding import round_decimal_for_compare as _round
 
 
@@ -30,10 +32,11 @@ def check_below_floor(agg: DailyAggregate, cfg: DetectionConfig) -> CriterionRes
     kind, threshold = AlertKind.BELOW_FLOOR, cfg.floor
     value = agg.b.average
     if value is None:
-        return _skipped(kind, threshold, "[B] の評価がありません")
+        return _skipped(kind, threshold, _round(_decimal(threshold)), "[B] の評価がありません")
     average = _round(_mean(agg.b.score_sum, agg.b.eval_count))
-    fired = average < _decimal(threshold)
-    return _judged(kind, fired, value, threshold, f"[B] の平均 {average}（floor {threshold}）")
+    compared_threshold = _round(_decimal(threshold))
+    fired = average < compared_threshold
+    return _judged(kind, fired, value, threshold, average, compared_threshold, f"[B] の平均 {average}（floor {threshold}）")
 
 
 def check_gradual_decline(agg: DailyAggregate, cfg: DetectionConfig) -> CriterionResult:
@@ -44,11 +47,14 @@ def check_gradual_decline(agg: DailyAggregate, cfg: DetectionConfig) -> Criterio
     kind, threshold = AlertKind.GRADUAL_DECLINE, cfg.gradual_threshold
     b, d = agg.b, agg.d
     if b.eval_count == 0 or d.eval_count == 0:
-        return _skipped(kind, threshold, "[B] か [D] の評価がありません")
+        return _skipped(kind, threshold, _round(_decimal(threshold)), "[B] か [D] の評価がありません")
     diff = _mean(b.score_sum, b.eval_count) - _mean(d.score_sum, d.eval_count)
     rounded = _round(diff)
-    fired = rounded <= _decimal(threshold)
-    return _judged(kind, fired, float(diff), threshold, f"[B] − [D] = {rounded}（閾値 {threshold}）")
+    compared_threshold = _round(_decimal(threshold))
+    fired = rounded <= compared_threshold
+    return _judged(
+        kind, fired, float(diff), threshold, rounded, compared_threshold, f"[B] − [D] = {rounded}（閾値 {threshold}）"
+    )
 
 
 def check_sudden_drop(agg: DailyAggregate, cfg: DetectionConfig) -> CriterionResult:
@@ -59,11 +65,14 @@ def check_sudden_drop(agg: DailyAggregate, cfg: DetectionConfig) -> CriterionRes
     kind, threshold = AlertKind.SUDDEN_DROP, cfg.sudden_threshold
     a, c = agg.a, agg.c
     if a.eval_count == 0 or c.eval_count == 0:
-        return _skipped(kind, threshold, "[A] か [C] の評価がありません")
+        return _skipped(kind, threshold, _round(_decimal(threshold)), "[A] か [C] の評価がありません")
     diff = _mean(a.score_sum, a.eval_count) - _mean(c.score_sum, c.eval_count)
     rounded = _round(diff)
-    fired = rounded <= _decimal(threshold)
-    return _judged(kind, fired, float(diff), threshold, f"[A] − [C] = {rounded}（閾値 {threshold}）")
+    compared_threshold = _round(_decimal(threshold))
+    fired = rounded <= compared_threshold
+    return _judged(
+        kind, fired, float(diff), threshold, rounded, compared_threshold, f"[A] − [C] = {rounded}（閾値 {threshold}）"
+    )
 
 
 def check_hard_gate_spike(agg: DailyAggregate, cfg: DetectionConfig) -> CriterionResult:
@@ -73,12 +82,16 @@ def check_hard_gate_spike(agg: DailyAggregate, cfg: DetectionConfig) -> Criterio
     閾値も百分率にして比べる（1/29 = 3.448…% → 3.45% > 3.00%: P6・D-24）。
     """
     kind, threshold = AlertKind.HARD_GATE_SPIKE, cfg.hard_gate_rate_threshold
+    compared_threshold = _round(_decimal(threshold) * 100)
     value = agg.a.hard_gate_rate
     if value is None:
-        return _skipped(kind, threshold, "[A] の評価がありません")
-    percent = _round(Decimal(agg.a.hard_gate_count) * 100 / Decimal(agg.a.eval_count))
-    fired = percent > _decimal(threshold) * 100
-    return _judged(kind, fired, value, threshold, f"[A] の即0点率 {percent}%（閾値 {threshold * 100:.2f}%）")
+        return _skipped(kind, threshold, compared_threshold, "[A] の評価がありません")
+    percent = _round(decimal_percent(agg.a.hard_gate_count, agg.a.eval_count))
+    fired = percent > compared_threshold
+    return _judged(
+        kind, fired, value, threshold, percent, compared_threshold,
+        f"[A] の即0点率 {percent}%（閾値 {threshold * 100:.2f}%）",
+    )
 
 
 def detect(agg: DailyAggregate, cfg: DetectionConfig) -> DetectionResult:
@@ -109,15 +122,25 @@ def _decimal(x: float) -> Decimal:
     return Decimal(str(x))
 
 
-def _mean(total: float, count: int) -> Decimal:
-    """合計 ÷ 件数を Decimal のまま出す（float に戻さない: D-54・D-67）。count ≥ 1 は呼び出し元が保証する。"""
-    return _decimal(total) / Decimal(count)
+def _skipped(kind: AlertKind, threshold: float, compared_threshold: Decimal, detail: str) -> CriterionResult:
+    return CriterionResult(
+        kind=kind, status=CriterionStatus.SKIPPED, value=None, threshold=threshold,
+        compared_threshold=compared_threshold, detail=detail,
+    )
 
 
-def _skipped(kind: AlertKind, threshold: float, detail: str) -> CriterionResult:
-    return CriterionResult(kind=kind, status=CriterionStatus.SKIPPED, value=None, threshold=threshold, detail=detail)
-
-
-def _judged(kind: AlertKind, fired: bool, value: float, threshold: float, detail: str) -> CriterionResult:
+def _judged(
+    kind: AlertKind,
+    fired: bool,
+    value: float,
+    threshold: float,
+    compared_value: Decimal,
+    compared_threshold: Decimal,
+    detail: str,
+) -> CriterionResult:
+    """value・threshold は丸める前、compared_value・compared_threshold は実際に比べた値（D-72）。"""
     status = CriterionStatus.FIRED if fired else CriterionStatus.NOT_FIRED
-    return CriterionResult(kind=kind, status=status, value=value, threshold=threshold, detail=detail)
+    return CriterionResult(
+        kind=kind, status=status, value=value, threshold=threshold,
+        compared_threshold=compared_threshold, detail=detail, compared_value=compared_value,
+    )

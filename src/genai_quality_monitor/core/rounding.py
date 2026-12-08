@@ -37,3 +37,19 @@ def diff_for_compare(new: float, base: float) -> float:
     丸めた結果がぶれるため。
     """
     return float(Decimal(str(new)) - Decimal(str(base)))
+
+
+def decimal_mean(total: float, count: int) -> Decimal:
+    """合計 ÷ 件数を Decimal のまま返す（丸めない。float に戻さない: D-54・D-67）。
+
+    検知の①〜③とレポートの日別推移が同じ式を使う（D-72）。count ≥ 1 は呼び出し側が保証する（D-48）。
+    """
+    return Decimal(str(total)) / Decimal(count)
+
+
+def decimal_percent(part: int, whole: int) -> Decimal:
+    """件数から百分率を Decimal のまま返す（丸めない）。小数の率に 100 を掛けない（D-24）。
+
+    検知の④とレポートの率が同じ式を使う（D-72）。whole ≥ 1 は呼び出し側が保証する（D-48）。
+    """
+    return Decimal(part) * 100 / Decimal(whole)

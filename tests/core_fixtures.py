@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 
 from genai_quality_monitor.core.errors import ScoringError, ScoringErrorKind
+from genai_quality_monitor.core.rounding import diff_for_compare
 from genai_quality_monitor.core.models import (
     BenchmarkKind,
     BenchmarkRunResult,
@@ -352,15 +353,9 @@ EXEC_0000 = datetime(2026, 11, 27, 0, 0, tzinfo=timezone.utc)
 EXEC_0100 = datetime(2026, 11, 27, 1, 0, tzinfo=timezone.utc)
 
 
-# R の diff（unit_test_benchmark_report.md 5-4 の表）。新 − 基準 を10進で引いた値を値で書く。
-# diff_for_compare を通さないので、丸めが未実装でも summarize_runs・build_daily_report まで届く。
-# 表に無い組は KeyError にして、要件の表と一緒に足すようにする。
-RUN_DIFFS: dict[tuple[float, float], float] = {
-    (3.5, 3.5): 0.0, (3.5, 3.6): 0.1, (3.5, 3.4): -0.1, (3.5, 3.3): -0.2, (3.5, 3.2): -0.3, (3.5, 3.1): -0.4,
-    (3.5, 3.11): -0.39, (3.5, 3.12): -0.38, (3.5, 3.205): -0.295, (3.5, 3.21): -0.29, (3.5, 3.2125): -0.2875,
-    (3.5, 3.0): -0.5, (4.0, 4.0): 0.0, (3.0, 2.8): -0.2, (3.8, 3.5): -0.3, (4.0, 3.6): -0.4, (3.5, 2.9): -0.6,
-    (3.5, 2.5): -1.0,
-}
+# R の diff・flat_diff は、compare_with_baseline と同じく diff_for_compare(新, 基準) で取る
+# （値を直接入れると、本番の差の取り方を通らないまま判定まで届いてしまう: #14 P8）。
+# 取った値は unit_test_benchmark_report.md 5-4 の表のとおり。
 
 
 def run_result(
@@ -373,12 +368,15 @@ def run_result(
     base_version: str = "v1",
     new_version: str = "v2",
     product_id: str = "product_a",
-    flat_diff: float | None = None,
+    flat: tuple[float, float] | None = None,
     new_judge_model_id: str | None = None,
     new_judge_prompt_version: str | None = None,
 ) -> BenchmarkRunResult:
-    """回帰結果1件（設計 3-9 の形）。diff は RUN_DIFFS の値、flat_diff は書かなければ diff と同じ。"""
-    diff = RUN_DIFFS[(base, new)]
+    """回帰結果1件（設計 3-9 の形）。flat は（フラットの基準, フラットの新）で、書かなければ調整後と同じ。
+
+    diff・flat_diff はどちらも diff_for_compare で取る（#14 P7・P8）。
+    """
+    base_flat, new_flat = (base, new) if flat is None else flat
     return BenchmarkRunResult(
         run_id=run_id,
         trace_id=f"t-{next(_serial):04d}",
@@ -387,10 +385,10 @@ def run_result(
         executed_at_utc=executed_at,
         base_adjusted_score=base,
         new_adjusted_score=new,
-        base_flat_score=base,
-        new_flat_score=new,
-        diff=diff,
-        flat_diff=diff if flat_diff is None else flat_diff,
+        base_flat_score=base_flat,
+        new_flat_score=new_flat,
+        diff=diff_for_compare(new, base),
+        flat_diff=diff_for_compare(new_flat, base_flat),
         base_config_version=base_version,
         new_config_version=new_version,
         new_judge_model_id=new_judge_model_id,
