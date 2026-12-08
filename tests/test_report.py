@@ -206,6 +206,18 @@ class ReportShapeTest(unittest.TestCase):
         inp = report_input()
         self.assertEqual(build_daily_report(inp).alerts, inp.detection.alerts)
 
+    def test_re47_title_days_come_from_config(self) -> None:
+        cfg = DetectionConfig(window_days=3, benchmark_report_days=30)
+        days = tuple(day_stats(day, 1, 4.0, config_versions=("v1",)) for day in DAYS[-6:])  # 11/21〜11/26
+        report = build_daily_report(
+            report_input(aggregate=aggregate(days), alert_history=(), detection_config=cfg)
+        )
+        trend = table(report, "daily_trend")
+        self.assertEqual(len(trend.rows), 6)
+        self.assertIn("6日", trend.title)
+        self.assertNotIn("14日", trend.title)
+        self.assertIn("30日", table(report, "benchmark_runs").title)
+
     def test_rows_follow_columns(self) -> None:
         # 列の位置で取り出す前提（行のキーの並び = columns）を確かめる。
         for t in build_daily_report(report_input(benchmark_results=two_runs())).tables:

@@ -71,9 +71,9 @@ def build_daily_report(inp: DailyReportInput) -> Report:
         alerts=inp.detection.alerts,
         tables=(
             _criteria_table(inp.detection.criteria),
-            _daily_trend_table(agg.days, inp.alert_history),
+            _daily_trend_table(agg.days, inp.alert_history, 2 * inp.detection_config.window_days),
             _thumbs_down_table(inp.thumbs_down_rows),
-            _benchmark_runs_table(summaries),
+            _benchmark_runs_table(summaries, inp.detection_config.benchmark_report_days),
         ),
         product_id=inp.product_id,
     )
@@ -162,7 +162,8 @@ def _criteria_table(criteria: Sequence[CriterionResult]) -> ReportTable:
     return ReportTable(name="criteria", title="劣化検知の基準", columns=columns, rows=rows)
 
 
-def _daily_trend_table(days: Sequence[DayStats], history: Sequence[Alert]) -> ReportTable:
+def _daily_trend_table(days: Sequence[DayStats], history: Sequence[Alert], span_days: int) -> ReportTable:
+    """span_days は表の日数（2×window_days）。title の日数は Config から出す（D-75）。"""
     qc_ids = sorted({qc_id for day in days for qc_id in day.qc_count})
     qc_columns = {qc_id: f"{qc_id} の平均" for qc_id in qc_ids}
     columns = (
@@ -191,7 +192,9 @@ def _daily_trend_table(days: Sequence[DayStats], history: Sequence[Alert]) -> Re
         row["版の変化"] = VERSION_BOUNDARY if boundary else ""
         row["アラート"] = _alerts_on(day, history)
         rows.append(row)
-    return ReportTable(name="daily_trend", title="日別の推移（直近14日）", columns=columns, rows=tuple(rows))
+    return ReportTable(
+        name="daily_trend", title=f"日別の推移（直近{span_days}日）", columns=columns, rows=tuple(rows)
+    )
 
 
 def _alerts_on(day: DayStats, history: Sequence[Alert]) -> str:
@@ -226,7 +229,8 @@ def _thumbs_down_table(td_rows: Sequence[ThumbsDownRow]) -> ReportTable:
     return ReportTable(name="thumbs_down", title="thumbs_down が付いた評価", columns=columns, rows=tuple(rows))
 
 
-def _benchmark_runs_table(summaries: Sequence[BenchmarkSummary]) -> ReportTable:
+def _benchmark_runs_table(summaries: Sequence[BenchmarkSummary], report_days: int) -> ReportTable:
+    """report_days は benchmark_report_days。title の日数は Config から出す（D-75）。"""
     columns = (
         "実行日時", "run_id", "種類", "版", "Judge の版", "件数",
         DECIDING_HEADER, REFERENCE_HEADER,
@@ -248,7 +252,9 @@ def _benchmark_runs_table(summaries: Sequence[BenchmarkSummary]) -> ReportTable:
         }
         for s in summaries
     )
-    return ReportTable(name="benchmark_runs", title="回帰の実行（直近90日）", columns=columns, rows=rows)
+    return ReportTable(
+        name="benchmark_runs", title=f"回帰の実行（直近{report_days}日）", columns=columns, rows=rows
+    )
 
 
 def _judge_version(s: BenchmarkSummary) -> str:
