@@ -21,6 +21,15 @@ def round_for_compare(x: float) -> float:
     return rounded if rounded != 0.0 else 0.0
 
 
+def round_decimal_for_compare(x: Decimal) -> Decimal:
+    """round_for_compare の Decimal 版。Decimal のまま出した平均や差を、float に戻さずに丸める（D-67）。
+
+    丸めた結果が 0 なら符号を落とす（−0.00 と表示しないため。round_for_compare と同じ）。
+    """
+    rounded = x.quantize(_HUNDREDTHS, rounding=ROUND_HALF_UP)
+    return rounded if rounded != 0 else Decimal("0.00")
+
+
 def diff_for_compare(new: float, base: float) -> float:
     """新 − 基準 を 10進（Decimal）で取り、float に戻す。
 

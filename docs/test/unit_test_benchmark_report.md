@@ -1,9 +1,9 @@
 # 単体テスト要件: ベンチマーク検証・キャリブレーション・レポート生成・その他
 
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
-**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
+**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69・D-70・D-71](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
-この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全139件）。
+この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全144件）。
 
 ---
 
@@ -80,8 +80,8 @@ flowchart TB
 | 名前 | 中身 |
 |---|---|
 | 基準日 | 2026-11-26（JST） |
-| `ctx_config` | `RunContext(run_id="run-1", kind=config_change, executed_at_utc=2026-11-27T00:00:00Z, new_config_version="v2", new_judge_model_id=None, new_judge_prompt_version=None)` |
-| `ctx_judge` | `RunContext(run_id="run-2", kind=judge_change, executed_at_utc=2026-11-27T01:00:00Z, new_config_version="v1", new_judge_model_id="judge-x", new_judge_prompt_version="p2")` |
+| `ctx_config` | `RunContext(run_id="run-1", kind=config_change, executed_at_utc=2026-11-27T00:00:00Z, new_judge_model_id=None, new_judge_prompt_version=None)` |
+| `ctx_judge` | `RunContext(run_id="run-2", kind=judge_change, executed_at_utc=2026-11-27T01:00:00Z, new_judge_model_id="judge-x", new_judge_prompt_version="p2")` |
 | 注記の文言 | `架空の Judge による経路確認で、値に意味はない`（3-11・D-17） |
 | `entry` | `BenchmarkPoolEntry(trace_id="t-001", product_id="product_a", base_adjusted_score=3.5, base_flat_score=3.6, config_version="v1", ...)` |
 | `scored` | `ScoredJudgement(trace_id="t-001", product_id="product_a", config_version="v2", result.adjusted_score=3.0, result.flat_score=3.4, ...)` |
@@ -153,6 +153,8 @@ flowchart TB
 | CB-15 | 異常系 | CB-14 | テストセットの1件と新スコアの `product_id` が違えば呼び出し側の誤り（黙ってどちらかを採らない: D-51） | `entry`（`product_a`）、`scored`（`product_id="product_b"`）、`ctx_config` | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_b"`、文言 `product_id が一致しません（テストセット: product_a, 新スコア: product_b）` |
 | CB-16 | 異常系 | CB-06 | `trace_id` と `product_id` の両方が違えば、先に確かめる `trace_id` の誤りを投げる（`trace_id` → `product_id` → `kind` と Judge の版: D-51） | `entry`（`t-001`・`product_a`）、`scored`（`trace_id="t-999"`・`product_id="product_b"`）、`ctx_config` | `CoreInputError`、`code=TRACE_ID_MISMATCH`、`expected="t-001"`、`actual="t-999"`（CB-06 と同じ文言） |
 | CB-17 | 異常系 | CB-07 | `product_id` の食い違いと Judge の版の誤りが両方あれば、`product_id` の誤りを投げる（D-51） | `entry`（`product_a`）、`scored`（`product_id="product_b"`）、`ctx_config` のうち `new_judge_model_id="judge-x"`・`new_judge_prompt_version="p2"` | `CoreInputError`、`code=PRODUCT_MISMATCH`、`expected="product_a"`、`actual="product_b"`（CB-15 と同じ文言） |
+| CB-18 | 異常系 | CB-05 | `judge_change` なのに Judge のモデル・プロンプト版が無ければ呼び出し側の誤り（どの Judge で評価したかが記録に残らない: D-71） | `entry`、`scored`（`config_version="v1"`）、`ctx_judge` のうち `new_judge_model_id=None`・`new_judge_prompt_version=None` | `CoreInputError`、`code=KIND_CONTEXT_MISMATCH`、`expected=None`、`actual=(None, None)`、文言 `judge_change では Judge の版が必要です（モデル: なし, プロンプト: なし）` |
+| CB-19 | 異常系 | CB-18 | Judge の版の片方だけでも欠けていれば誤り | `entry`、`scored`（`config_version="v1"`）、`ctx_judge` のうち `new_judge_prompt_version=None` | `CoreInputError`、`code=KIND_CONTEXT_MISMATCH`、`expected=None`、`actual=("judge-x", None)`、文言 `judge_change では Judge の版が必要です（モデル: judge-x, プロンプト: なし）` |
 
 ### 5-3. `is_degraded`
 
@@ -215,7 +217,7 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 
 期待される4パターンの件数: **陽性 3・陰性 3・偽陽性 2・偽陰性 2**（D-41。補助関数のテストとして、SR-13 と同じ入力で確かめる）。
 
-`run_id` が混ざった結果（D-24）。確かめる項目の順は `kind` → `new_config_version` → `new_judge_model_id` → `new_judge_prompt_version` で、最初に見つかったものを報告する。
+`run_id` が混ざった結果（D-24・D-70）。確かめる項目の順は `kind` → `new_config_version` → `executed_at_utc` → `new_judge_model_id` → `new_judge_prompt_version` で、最初に見つかったものを報告する。
 
 | ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
 |---|---|---|---|---|---|
@@ -228,9 +230,12 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | SR-20 | 正常系 | SR-11 | 同じ実行の中では `product_id` の昇順 | run-1: product_b の結果1件、product_a の結果1件（この順で渡す） | (product_a, product_b) の順 |
 | SR-21 | 正常系 | SR-10 | 並びは実行日時 → `run_id` → `product_id` の優先順 | run-a（11/27 00:00Z）の product_b・product_a、run-b（11/27 01:00Z）の product_b | (run-b/product_b, run-a/product_a, run-a/product_b) |
 | SR-22 | 異常系 | SR-14 | `kind` の混在は、プロダクトが違っても `run_id` 単位で誤り | run-1: product_a の `config_change` 1件・product_b の `judge_change` 1件 | `CoreInputError`、`code=MIXED_RUN`、`expected=None`、`actual=("config_change", "judge_change")`、文言 `1つの run_id に異なる kind が混ざっています（run_id: run-1, 値: config_change, judge_change）` |
+| SR-27 | 異常系 | SR-19 | 1つの `run_id` に実行日時が混ざっていたら、プロダクトが違っても誤り（同じ実行のまとめが別の日時で並ぶのと、範囲で切ったときに実行の一部だけが残るのを防ぐ: D-70） | run-1: product_a（11/27 01:00Z）1件・product_b（11/27 00:00Z）1件 | `CoreInputError`、`code=MIXED_RUN`、`expected=None`、`actual=(2026-11-27T00:00:00Z, 2026-11-27T01:00:00Z)`（`datetime`）、文言 `1つの run_id に異なる executed_at_utc が混ざっています（run_id: run-1, 値: 2026-11-27T00:00:00+00:00, 2026-11-27T01:00:00+00:00）`（日時は ISO 8601） |
+| SR-28 | 異常系 | SR-27 | 新しい版と実行日時の両方が混ざっていたら、先に確かめる `new_config_version` を報告する | run-1: (新しい版 "v3", 11/27 01:00Z) 1件・("v2", 11/27 00:00Z) 1件 | `CoreInputError`、`code=MIXED_RUN`、`actual=("v2", "v3")`、文言 `1つの run_id に異なる new_config_version が混ざっています（run_id: run-1, 値: v2, v3）` |
 | SR-23 | 正常系 | SR-24 | `mean_flat_diff` はフラットの差の平均（D-40） | run-1: (3.5 → 3.3、`flat_diff` −0.2)、(3.5 → 3.5、`flat_diff` 0.0) | `mean_flat_diff=−0.1`、`mean_diff=−0.1` |
 | SR-24 | 正常系 | SR-23 | フラットの差は判定に使わない（デグレ件数も実行の判定も調整後の差だけで決める: D-30・D-40） | run-1: (3.5 → 3.5、`flat_diff` −0.5)×2 | `mean_flat_diff=−0.5`、`mean_diff=0.0`、`degraded_count=0`、`run_degraded=false` |
 | SR-25 | 正常系 | SR-06 | 平均差分は10進どおりに出す（float で足して割ると −0.5549999999999999 になり、丸めると −0.55 になる: D-54） | run-1 の結果2件: `diff` −0.6・−0.51 | `mean_diff=−0.555`、`mean_flat_diff=−0.555` |
+| SR-26 | 境界値 | SR-07 | 実行の判定は `Decimal` のままの平均を丸めて行う。float に戻すと −0.29499…97 が −0.295 になり、丸めて −0.30 でデグレに変わる（D-68） | run-1 の結果3件: `diff` −0.2949999999999999・−0.295・−0.295（平均は10進で −0.29499999999999996666…） | `run_degraded=false` |
 
 ### 5-5. `build_thumbs_down_rows`
 
@@ -344,8 +349,8 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | Q3 | 1日に複数のアラート | 1つのセルに①〜④の順で「、」でつなぐ | RE-13 |
 | Q4 | `judge_change` の注記 | `benchmark_runs` の「注記」列。`config_change` は空 | RE-10・RE-11 |
 | Q5 | コメントの並び順 | 人間評価の日時の古い順 | TD-15 |
-| Q6 | `config_change` に Judge の版 | `CoreInputError(KIND_CONTEXT_MISMATCH)` | CB-07・CB-08 |
-| Q7 | 1つの `run_id` に混在 | `CoreInputError(MIXED_RUN)`。`kind` → `new_config_version` → `new_judge_model_id` → `new_judge_prompt_version` の順に確かめる | SR-14〜SR-18 |
+| Q6 | `config_change` に Judge の版、`judge_change` に Judge の版が無い | `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-71） | CB-07・CB-08・CB-18・CB-19 |
+| Q7 | 1つの `run_id` に混在 | `CoreInputError(MIXED_RUN)`。`kind` → `new_config_version` → `executed_at_utc` → `new_judge_model_id` → `new_judge_prompt_version` の順に確かめる | SR-14〜SR-18・SR-27・SR-28 |
 
 ### 決まったこと（D-25）
 

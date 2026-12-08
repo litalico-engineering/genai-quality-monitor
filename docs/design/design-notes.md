@@ -893,3 +893,39 @@ PR #12（`detection`）のレビューで、①〜③が float の平均を経�
 * 起きる見込み: 合計は小数第4位までの調整後スコアを `Decimal` で足したもので、件数は窓の評価数なので、実際の運用でずれが出るには桁違いに多い件数が要る。それでも、丸めの境目を float に任せない形にそろえておく。
 * 選ばなかった案: `WindowStats.average` を `Decimal` で返す（型が変わり、レポート・集計の後の処理がすべて変わる）。そのままにする（④と①で、境目の扱いの考え方が食い違ったままになる）。
 * 諦めること: ①〜③は `average`・`daily_score` を使わず合計と件数から計算し直すので、平均の出し方が2か所になる（式は D-54 と同じ）。検知の比較は `round_for_compare`・`diff_for_compare` を使わなくなり、P6 の丸めが `Decimal` 版（`detection._round`）と float 版の2つになる。
+
+### 6-15. 2026-12-08 に決めたこと（PR #13 ベンチマーク検証のレビュー）
+
+PR #13（`benchmark`）のレビューで、`summarize_runs` の平均の扱いが D-67 とそろっていないこと、`RunContext` に新スコアと重複する項目があること、1つの実行の中の日時と Judge の版の確かめが足りないことが分かった。
+
+| # | 論点 | 決定 | 設計概要 |
+|---|---|---|---|
+| D-68 | `run_degraded` を float に戻した平均から判定してよいか（レビュー P1） | **平均は `Decimal` のまま丸め、`Decimal(str(閾値))` と比べる（D-67 と同じ）。** `mean_diff`・`mean_flat_diff` には丸める前の値を float で持つ。丸めの `Decimal` 版は `core/rounding.py` の `round_decimal_for_compare` にまとめ、検知と共有する | 7章 DoD-6-c |
+| D-69 | `RunContext.new_config_version` と `scored.config_version` のどちらを使うか（レビュー P2） | **`RunContext` から `new_config_version` を消す。** `RunContext` は新スコアからは分からない実行1回分の情報（`run_id`・`kind`・実行日時・Judge の版）だけを持ち、新しい Config の版は `scored.config_version` から取る | 7章 DoD-6-c |
+| D-70 | 1つの実行の中で実行日時が違ってよいか（レビュー P3） | **違えば `CoreInputError(MIXED_RUN)` にする。** 確かめる順は `kind` → `new_config_version` → `executed_at_utc` → Judge のモデル → プロンプト。まとめの `executed_at_utc` は、そろっていることを確かめたうえでその値を持つ（最も早い日時を選ぶのをやめる） | 7章 DoD-6-c |
+| D-71 | `judge_change` で Judge の版が無くてよいか（レビュー P7） | **モデル・プロンプト版のどちらかでも無ければ `CoreInputError(KIND_CONTEXT_MISMATCH)` にする。** 文言は `judge_change では Judge の版が必要です（モデル: {モデル}, プロンプト: {プロンプト}）`（無い側は `なし`）。確かめる順は今までどおり `trace_id` → `product_id` → `kind` と Judge の版 | 7章 DoD-6-c |
+
+#### D-68: 回帰の平均も Decimal のまま丸める
+
+* 理由: D-54 で平均は `Decimal` で足して割ると決めたが、`summarize_runs` は割った後に float に戻し、`is_degraded` が `str()` で 10進に戻して丸めていた。10進で −0.29499…97 の平均が float の −0.295 と同じ値になると、−0.29（デグレでない）が −0.30（デグレ）に変わる（`diff` が −0.2949999999999999・−0.295・−0.295 の3件）。D-67 で検知の①〜③を `Decimal` のまま丸める形にしたので、回帰の判定もそろえる。
+* 起きる見込み: `diff` は小数第4位までのスコアの差なので、平均が .xx5 の境目から離れる幅は 1e-4 ÷ 件数 より小さくならず、float の誤差がそれを超えるには桁違いに多い件数が要る。実際の運用では起きないが、境目を float に任せない形にそろえる。
+* 選ばなかった案: `BenchmarkSummary.mean_diff` を `Decimal` にする（型が変わり、レポートの後の処理が変わる。D-67 で `WindowStats.average` を変えなかったのと同じ理由）。そのままにする（検知と回帰で、境目の扱いの考え方が食い違ったままになる）。
+* 諦めること: 1件ずつの `degraded_count` は今までどおり `is_degraded`（float 版）で数える。`diff` は `diff_for_compare` の出力で、小数第4位までの値が float でそのまま表せるので、ずれは起きない。
+
+#### D-69: RunContext には新スコアから分からないものだけを持たせる
+
+* 理由: `compare_with_baseline` は新しい版を `scored.config_version` から取る（3-9）ので、`RunContext.new_config_version` はどこでも使われていなかった。main ではどちらも同じ新しい Config から来るが、2か所にあると、食い違ったときにどちらが正しいかが決まらない。
+* 選ばなかった案: 残して、`scored.config_version` と違えば `CoreInputError` にする（main では必ず同じ値になるので、確かめが働く場面がほぼ無く、項目とエラーの種類だけが増える）。
+* 影響: `RunContext` の項目が1つ減る（破壊的変更）。`RunContext` を作るのは main（未実装）とテストだけなので、ほかに直すところは無い。
+
+#### D-70: 1つの実行の中の実行日時はそろっていなければ誤りにする
+
+* 理由: 実行日時は `RunContext` から1回の実行に1つ入る前提だが、どこでも確かめていなかった。日時がばらつくと、(1) 同じ実行のプロダクトごとのまとめがレポートに違う日時で並び、同じ実行かどうかが見て分からない、(2) レポートの「直近90日」のように日時の範囲で切ると、実行の一部の件だけが残り、件数・平均・判定が変わる（D-33 の「渡した範囲に関わらず同じ判定」が崩れる）。モックの `mock_smoke` は1件ごとに `datetime.now()` を呼んでいて、実際にばらついていた。
+* 選ばなかった案: 最も早い日時を採ると決めて書く（ばらつきを黙って受け入れるので、(2) が防げない）。
+* 文言の値: 日時は ISO 8601（`datetime.isoformat()`）で書き、古い順に並べる。
+
+#### D-71: judge_change では Judge の版を必須にする
+
+* 理由: `judge_change` の回帰結果は、新しい Judge（モデル・プロンプト版）で評価し直した結果なので、版が無いとどの Judge で評価したかが分からず、結果を読み解けない。`config_change` で版を指定できない（D-24）のと対にする。
+* 片方だけ欠けている場合も誤りにする。モデルが同じでもプロンプトが違えば別の Judge として扱うため。
+* 選ばなかった案: 新しいエラーの種類を足す（`kind` と Judge の版の組み合わせの誤りという点で同じなので、`KIND_CONTEXT_MISMATCH` の文言を分けるだけにした）。

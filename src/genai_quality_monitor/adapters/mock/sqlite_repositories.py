@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 from ...core.models import (
+    BenchmarkKind,
     BenchmarkPoolEntry,
     BenchmarkRunResult,
     ContentRecord,
@@ -280,8 +281,9 @@ def _row_to_pool_entry(row: sqlite3.Row) -> BenchmarkPoolEntry:
 
 
 _RUN_COLUMNS = (
-    "run_id, trace_id, base_adjusted_score, new_adjusted_score, diff, new_model_id, "
-    "new_prompt_version, config_version, executed_at_utc"
+    "run_id, trace_id, product_id, kind, executed_at_utc, base_adjusted_score, "
+    "new_adjusted_score, base_flat_score, new_flat_score, diff, flat_diff, "
+    "base_config_version, new_config_version, new_judge_model_id, new_judge_prompt_version"
 )
 
 
@@ -338,17 +340,23 @@ class SQLiteBenchmarkRepository:
         with self._conn:
             self._conn.execute(
                 f"INSERT OR REPLACE INTO benchmark_runs ({_RUN_COLUMNS}) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     result.run_id,
                     result.trace_id,
+                    result.product_id,
+                    result.kind.value,
+                    to_utc_iso(result.executed_at_utc),
                     result.base_adjusted_score,
                     result.new_adjusted_score,
+                    result.base_flat_score,
+                    result.new_flat_score,
                     result.diff,
-                    result.new_model_id,
-                    result.new_prompt_version,
-                    result.config_version,
-                    to_utc_iso(result.executed_at_utc),
+                    result.flat_diff,
+                    result.base_config_version,
+                    result.new_config_version,
+                    result.new_judge_model_id,
+                    result.new_judge_prompt_version,
                 ),
             )
 
@@ -361,12 +369,19 @@ class SQLiteBenchmarkRepository:
             BenchmarkRunResult(
                 run_id=r["run_id"],
                 trace_id=r["trace_id"],
+                product_id=r["product_id"],
+                kind=BenchmarkKind(r["kind"]),
+                executed_at_utc=parse_utc(r["executed_at_utc"]),
                 base_adjusted_score=r["base_adjusted_score"],
                 new_adjusted_score=r["new_adjusted_score"],
-                new_model_id=r["new_model_id"],
-                new_prompt_version=r["new_prompt_version"],
-                config_version=r["config_version"],
-                executed_at_utc=parse_utc(r["executed_at_utc"]),
+                base_flat_score=r["base_flat_score"],
+                new_flat_score=r["new_flat_score"],
+                diff=r["diff"],
+                flat_diff=r["flat_diff"],
+                base_config_version=r["base_config_version"],
+                new_config_version=r["new_config_version"],
+                new_judge_model_id=r["new_judge_model_id"],
+                new_judge_prompt_version=r["new_judge_prompt_version"],
             )
             for r in rows
         ]

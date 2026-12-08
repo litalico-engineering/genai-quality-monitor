@@ -108,15 +108,21 @@ LEFT JOIN feedbacks f
 
 -- ベンチマーク回帰の実行結果
 CREATE TABLE IF NOT EXISTS benchmark_runs (
-    run_id               TEXT NOT NULL,
-    trace_id             TEXT NOT NULL,
-    base_adjusted_score  REAL NOT NULL,
-    new_adjusted_score   REAL NOT NULL,
-    diff                 REAL NOT NULL,
-    new_model_id         TEXT,
-    new_prompt_version   TEXT,
-    config_version       TEXT NOT NULL,
-    executed_at_utc      TEXT NOT NULL,
+    run_id                    TEXT NOT NULL,
+    trace_id                  TEXT NOT NULL,
+    product_id                TEXT NOT NULL,
+    kind                      TEXT NOT NULL,   -- config_change / judge_change
+    executed_at_utc           TEXT NOT NULL,
+    base_adjusted_score       REAL NOT NULL,
+    new_adjusted_score        REAL NOT NULL,
+    base_flat_score           REAL NOT NULL,
+    new_flat_score            REAL NOT NULL,
+    diff                      REAL NOT NULL,   -- diff_for_compare(新, 基準)。判定に使う
+    flat_diff                 REAL NOT NULL,   -- フラットの差。記録だけ（D-30）
+    base_config_version       TEXT NOT NULL,
+    new_config_version        TEXT NOT NULL,
+    new_judge_model_id        TEXT,            -- judge_change のときだけ
+    new_judge_prompt_version  TEXT,
     PRIMARY KEY (run_id, trace_id)
 );
 

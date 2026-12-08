@@ -222,7 +222,7 @@ classDiagram
 | `CriterionStatus` | `FIRED` / `NOT_FIRED` / `SKIPPED` | 基準1つの判定結果 |
 | `CriterionResult` | `kind: AlertKind`, `status`, `value: float \| None`, `threshold: float`, `detail: str` | 基準1つ分 |
 | `DetectionResult` | `product_id`, `base_date`, `criteria: tuple[CriterionResult, ...]`（①〜④の順で必ず4つ）, `alerts: tuple[Alert, ...]` | 劣化検知の結果 |
-| `RunContext` | `run_id`, `kind: BenchmarkKind`, `executed_at_utc`, `new_config_version`, `new_judge_model_id`, `new_judge_prompt_version` | 回帰の実行1回分の情報（main が決める） |
+| `RunContext` | `run_id`, `kind: BenchmarkKind`, `executed_at_utc`, `new_judge_model_id`, `new_judge_prompt_version` | 回帰の実行1回分の情報（main が決める）。新スコアからは分からないものだけを持つ（新しい Config の版は `scored.config_version` から取る: D-69） |
 | `BenchmarkSummary` | `run_id`, `product_id`, `kind`, `executed_at_utc`, `base_config_versions: tuple[str, ...]`, `new_config_version`, `count`, `mean_diff: float \| None`, `mean_flat_diff: float \| None`, `degraded_count`, `run_degraded: bool` | 実行1回分のまとめ（`mean_flat_diff` は判定に使わず、レポートで見せるだけ: D-40） |
 | `ThumbsDownRow` | `target_date`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]`, `shared_feedback_rows: int`（同じ人間評価が付いた行数。D-37） | thumbs_down の付いた評価1件 |
 | `DailyReportInput` | `product_id`, `base_date`, `aggregate`, `detection`, `alert_history: tuple[Alert, ...]`, `benchmark_results: tuple[BenchmarkRunResult, ...]`, `thumbs_down_rows`, `detection_config` | レポート生成に渡すもの一式 |
@@ -569,7 +569,7 @@ def compare_with_baseline(
 | | |
 |---|---|
 | 役割 | テストセットの1件の基準スコアと、新しいスコアを並べる。差分は2つ持つ: **`diff` = 調整後スコアの差**（新 − 基準。デグレ判定に使う）、**`flat_diff` = フラットスコアの差**（重みの影響かマッピングの影響かを切り分けるために記録する）（D-30） |
-| 規則 | ・`entry.trace_id` と `scored.trace_id` が違えば `CoreInputError(TRACE_ID_MISMATCH)`<br/>・`entry.product_id` と `scored.product_id` が違えば `CoreInputError(PRODUCT_MISMATCH)`。`product_id` は `entry`（テストセット）から取る（F6・D-51）<br/>・確かめる順は `trace_id` → `product_id` → `kind` と Judge の版（最初に見つかった1つを投げる）<br/>・`base_adjusted_score` / `base_flat_score` は `entry` の基準スコア、`new_adjusted_score` / `new_flat_score` は `scored.result` の調整後・フラットスコア<br/>・`ctx.kind` が `config_change` なのに Judge のモデル・プロンプト版が入っていれば `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-24）<br/>・`diff` / `flat_diff` は `diff_for_compare(新, 基準)` で取る（float で引かない。D-32）<br/>・`base_config_version` は `entry.config_version`（`judge_change` では main が基準スコアを今の Config で計算し直した entry を渡すので、今の版になる: D-42）、`new_config_version` は `scored.config_version`<br/>・Judge のモデル・プロンプト版は `judge_change` のときだけ入れる |
+| 規則 | ・`entry.trace_id` と `scored.trace_id` が違えば `CoreInputError(TRACE_ID_MISMATCH)`<br/>・`entry.product_id` と `scored.product_id` が違えば `CoreInputError(PRODUCT_MISMATCH)`。`product_id` は `entry`（テストセット）から取る（F6・D-51）<br/>・確かめる順は `trace_id` → `product_id` → `kind` と Judge の版（最初に見つかった1つを投げる）<br/>・`base_adjusted_score` / `base_flat_score` は `entry` の基準スコア、`new_adjusted_score` / `new_flat_score` は `scored.result` の調整後・フラットスコア<br/>・`ctx.kind` が `config_change` なのに Judge のモデル・プロンプト版が入っていれば `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-24）<br/>・`ctx.kind` が `judge_change` なのに Judge のモデル・プロンプト版のどちらかが無ければ `CoreInputError(KIND_CONTEXT_MISMATCH)`（どの Judge で評価したかが記録に残らないため: D-71）<br/>・`diff` / `flat_diff` は `diff_for_compare(新, 基準)` で取る（float で引かない。D-32）<br/>・`base_config_version` は `entry.config_version`（`judge_change` では main が基準スコアを今の Config で計算し直した entry を渡すので、今の版になる: D-42）、`new_config_version` は `scored.config_version`<br/>・Judge のモデル・プロンプト版は `judge_change` のときだけ入れる |
 
 ### `is_degraded`
 
@@ -594,7 +594,7 @@ def summarize_runs(
 | | |
 |---|---|
 | 役割 | 回帰結果を **`run_id` × `product_id`** ごとにまとめる（main が実行直後に1回分を渡しても、レポート用に90日分を渡しても、同じ実行・同じプロダクトなら同じ判定になる。プロダクトを混ぜない: D-14・D-33） |
-| 規則 | ・`mean_diff` = 差分（調整後）の平均（件数0なら `None`）。差分を `Decimal(str(値))` で足し、`Decimal` のまま件数で割ってから float に戻す（`mean_flat_diff` も同じ: D-54）<br/>・`mean_flat_diff` = フラットの差分の平均（件数0なら `None`）。判定には使わない（D-40）<br/>・`degraded_count` = `is_degraded` が true の件数<br/>・`run_degraded` = `mean_diff` があり、`is_degraded(mean_diff)` が true（D-7）<br/>・`base_config_versions` は出てきた版を重複なく昇順で<br/>・1つの `run_id` の中で `kind`・`new_config_version`・Judge の版のどれかが混ざっていたら `CoreInputError(MIXED_RUN)`（D-24） |
+| 規則 | ・`mean_diff` = 差分（調整後）の平均（件数0なら `None`）。差分を `Decimal(str(値))` で足し、`Decimal` のまま件数で割ってから float に戻す（`mean_flat_diff` も同じ: D-54）。丸める前の値を持つ<br/>・`mean_flat_diff` = フラットの差分の平均（件数0なら `None`）。判定には使わない（D-40）<br/>・`degraded_count` = `is_degraded` が true の件数<br/>・`run_degraded` = `Decimal` のままの平均を `round_decimal_for_compare` で丸め、`Decimal(str(threshold))` 以下なら true（D-7）。float に戻した `mean_diff` から判定しない（D-67・D-68）<br/>・`base_config_versions` は出てきた版を重複なく昇順で<br/>・1つの `run_id` の中で `kind`・`new_config_version`・実行日時・Judge の版のどれかが混ざっていたら `CoreInputError(MIXED_RUN)`（D-24・D-70）<br/>・`executed_at_utc` はそろっていることを確かめたうえで、その値を持つ |
 | 並び順 | 実行日時の新しい順、同じなら `run_id` の昇順、その中で `product_id` の昇順 |
 | 注意 | スコア化エラーの件数・本文切れでスキップした件数は回帰結果に保存されないので、ここでは数えない（実行直後に main がコンソールに出す） |
 
@@ -649,8 +649,9 @@ def build_daily_report(inp: DailyReportInput) -> Report
 | `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **カレンダーで `retention_years` 年前の同じ日付**（閏年を考える。2/29 の1年前は 2/28 にする。標準ライブラリの `date.replace(year=...)` で求め、外部パッケージは使わない）。テストセットは `today − pool_retention_days`（90日。日数で数える）。各リポジトリの `purge_before` は「この日より前」を消す。`IngestLedger.purge_before` には `evaluations` の日付を渡し、台帳に記録した基準日で消す（F10・D-52）。エラーはなし（`today` は cli が決める日付、日数・年数は検証済み: D-48） | これから |
 | `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32）。エラーはなし（前提「有限の数」は `round_for_compare` と同じ: D-48） | 済 |
 | `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30）。丸めた結果が 0 のときは `0.0` を返す（`−0.0` にしない。丸めた差はレポートにも出すので、`−0.004` が `-0.00` と表示されないようにする: PR #7 R1）。エラーはなし。前提「有限の数」は、スコアがマッピングの値からしか作られず、マッピング・閾値の `nan`・`inf` を Config の検証で弾く（D-47）ので保証される（D-48） | 済 |
+| `round_decimal_for_compare` | `(x: Decimal) -> Decimal` | `round_for_compare` の `Decimal` 版。`Decimal` のまま出した平均や差を、float に戻さずに丸める（検知の①〜④・回帰の実行の判定: D-67・D-68）。結果が 0 なら符号を落とす | 🟧 実装済み |
 
-`diff_for_compare`・`round_for_compare` は `core/rounding.py` に置く。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ（`alert_runs` は `alerts` の日付で一緒に消す: D-44）。
+`diff_for_compare`・`round_for_compare`・`round_decimal_for_compare` は `core/rounding.py` に置く。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ（`alert_runs` は `alerts` の日付で一緒に消す: D-44）。
 
 ---
 
@@ -1209,8 +1210,8 @@ class CoreInputError(ValueError):
 | `PRODUCT_MISMATCH` | `aggregate_daily` | 引数の `product_id` / データの `product_id`（データが1プロダクト分のとき。混在は `MIXED_PRODUCTS` を先に返す: D-66） | `product_id が一致しません（指定: {expected}, データ: {actual}）` |
 | `MIXED_PRODUCTS` | `daily_stats` / `aggregate_daily` / `build_thumbs_down_rows` | `None` / 出てきた `product_id` の一覧（昇順） | `1プロダクト分のデータに複数の product_id が含まれています（{一覧}）` |
 | `TRACE_ID_MISMATCH` | `compare_with_baseline` | テストセットの `trace_id` / 新スコアの `trace_id` | `trace_id が一致しません（テストセット: {expected}, 新スコア: {actual}）` |
-| `KIND_CONTEXT_MISMATCH` | `compare_with_baseline` | `None` / （モデル, プロンプト） | `config_change では Judge の版を指定できません（モデル: {モデル}, プロンプト: {プロンプト}）`（無い側は `なし`） |
-| `MIXED_RUN` | `summarize_runs` | `None` / 混ざった値の一覧（昇順） | `1つの run_id に異なる {項目名} が混ざっています（run_id: {run_id}, 値: {一覧}）`。項目名は `kind` → `new_config_version` → `new_judge_model_id` → `new_judge_prompt_version` の順に確かめ、最初に見つかったもの |
+| `KIND_CONTEXT_MISMATCH` | `compare_with_baseline` | `None` / （モデル, プロンプト） | `config_change` で版がある: `config_change では Judge の版を指定できません（モデル: {モデル}, プロンプト: {プロンプト}）`。`judge_change` で版が欠けている: `judge_change では Judge の版が必要です（モデル: {モデル}, プロンプト: {プロンプト}）`（D-71）。どちらも無い側は `なし` |
+| `MIXED_RUN` | `summarize_runs` | `None` / 混ざった値の一覧（昇順） | `1つの run_id に異なる {項目名} が混ざっています（run_id: {run_id}, 値: {一覧}）`。項目名は `kind` → `new_config_version` → `executed_at_utc` → `new_judge_model_id` → `new_judge_prompt_version` の順に確かめ、最初に見つかったもの |
 
 ### `IdempotencyKeyError`（既存）
 
