@@ -234,14 +234,22 @@ def d(month: int, day: int) -> date:
     return date(2026, month, day)
 
 
-def fb(key: str, day: date, rating: str, comment: str | None = None, *, message_id: str = "m-1") -> FeedbackRecord:
-    """人間評価1件（idempotency_key = key、日付 = day）。"""
+def fb(
+    key: str,
+    day: date,
+    rating: str,
+    comment: str | None = None,
+    *,
+    message_id: str = "m-1",
+    at: datetime | None = None,
+) -> FeedbackRecord:
+    """人間評価1件（idempotency_key = key、日付 = day）。at を省くと day の 03:00 UTC。"""
     return FeedbackRecord(
         idempotency_key=key,
         product_id="p1",
         message_id=message_id,
         rating=rating,
-        timestamp_utc=datetime(day.year, day.month, day.day, 3, tzinfo=timezone.utc),
+        timestamp_utc=at if at is not None else datetime(day.year, day.month, day.day, 3, tzinfo=timezone.utc),
         target_date_jst=day,
         comment=comment,
     )
