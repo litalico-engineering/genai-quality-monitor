@@ -242,6 +242,32 @@ class MarkdownCsvReportWriterTest(unittest.TestCase):
         self.assertIn("| a\\|b | a b | a b | a b |", md)
         self.assertNotIn("\r", md)
 
+    def test_rw05_unsafe_product_id_is_rejected_before_writing(self) -> None:
+        for product_id in ("../x", "a/b", "a.b", "a b", "", "x\n"):
+            with self.subTest(product_id=product_id), tempfile.TemporaryDirectory() as d:
+                out = Path(d) / "out"
+                with self.assertRaises(ValueError):
+                    MarkdownCsvReportWriter(out).write(
+                        Report("r", date(2026, 11, 23), tables=(ReportTable("t", "t", ("a",), ()),),
+                               product_id=product_id)
+                    )
+                self.assertEqual(list(Path(d).rglob("*")), [])
+
+    def test_rw06_safe_product_id_is_used_as_is(self) -> None:
+        for product_id in ("product-a", "product_c"):
+            with self.subTest(product_id=product_id), tempfile.TemporaryDirectory() as d:
+                paths = MarkdownCsvReportWriter(d).write(Report("r", date(2026, 11, 23), product_id=product_id))
+                self.assertEqual([Path(p).name for p in paths], [f"report_{product_id}_2026-11-23.md"])
+
+    def test_rw07_table_name_is_checked_as_a_whole(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "out"
+            with self.assertRaises(ValueError):
+                MarkdownCsvReportWriter(out).write(
+                    Report("r", date(2026, 11, 23), tables=(ReportTable("x\n", "t", ("a",), ()),))
+                )
+            self.assertEqual(list(Path(d).rglob("*")), [])
+
     def test_rw08_decimal_two_places_same_in_markdown_and_csv(self) -> None:
         values = [Decimal("3.5"), Decimal("3.50"), Decimal("-0.30"), Decimal("0.00"), Decimal("-0.001")]
         expected = ["3.50", "3.50", "-0.30", "0.00", "0.00"]

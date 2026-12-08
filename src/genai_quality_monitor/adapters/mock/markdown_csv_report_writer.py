@@ -13,7 +13,9 @@ from ...core.models import Report, ReportTable
 from ...core.rounding import round_decimal_for_compare, round_for_compare
 from .console_notifier import ALERT_LABELS
 
-_SAFE_NAME = re.compile(r"^[A-Za-z0-9_]+$")
+# ファイル名に入れる文字。fullmatch で全体を確かめる（`$` は末尾の改行を通すため: D-79）
+_SAFE_NAME = re.compile(r"[A-Za-z0-9_]+")
+_SAFE_PRODUCT_ID = re.compile(r"[A-Za-z0-9_-]+")
 # 表計算ソフトが式として読む先頭の文字（D-78）
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
@@ -52,12 +54,15 @@ class MarkdownCsvReportWriter:
         self._dir = Path(output_dir)
 
     def write(self, report: Report) -> Sequence[str]:
+        # 1つも書く前に確かめる。書き換え・置き換えはしない（別のプロダクトと同じ名前になりうるため: D-79）
+        if report.product_id is not None and not _SAFE_PRODUCT_ID.fullmatch(report.product_id):
+            raise ValueError(f"product_id は英数字・アンダースコア・ハイフンのみ: {report.product_id!r}")
         for table in report.tables:
-            if not _SAFE_NAME.match(table.name):
+            if not _SAFE_NAME.fullmatch(table.name):
                 raise ValueError(f"テーブル名は英数字とアンダースコアのみ: {table.name!r}")
         self._dir.mkdir(parents=True, exist_ok=True)
         suffix = report.target_date.isoformat()
-        if report.product_id:
+        if report.product_id is not None:
             suffix = f"{report.product_id}_{suffix}"
 
         written: list[Path] = []
