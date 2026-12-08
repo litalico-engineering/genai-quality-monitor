@@ -18,7 +18,7 @@ from typing import Mapping, Sequence
 
 from genai_quality_monitor.core.calibration import build_thumbs_down_rows
 from genai_quality_monitor.core.errors import CoreInputError, CoreInputErrorCode
-from genai_quality_monitor.core.models import EvaluationRecord, EvaluationWithFeedback, FeedbackRecord
+from genai_quality_monitor.core.models import EvaluationRecord, EvaluationWithFeedback, FeedbackRecord, ThumbsDownRow
 from genai_quality_monitor.core.timeutil import target_date_jst
 
 from .core_fixtures import d
@@ -244,6 +244,31 @@ class ThumbsDownSharedRowsTest(unittest.TestCase):
     def test_td21_duplicate_key_on_same_row_counts_rows(self) -> None:
         result = rows(E("t1", feedbacks=[down("k1", "A"), down("k1", "A")]))
         self.assertEqual(result[0].shared_feedback_rows, 1)
+
+
+
+class ThumbsDownRowImmutabilityTest(unittest.TestCase):
+    def test_im09_qc_mappings_cannot_be_assigned_or_deleted(self) -> None:
+        row = rows(E("t1", feedbacks=[down("k1")], qc_scores={"QC-01": 2.0}, qc_reasons={"QC-01": "根拠が無い"}))[0]
+        for name in ("qc_scores", "qc_reasons"):
+            mapping = getattr(row, name)
+            with self.subTest(name=name, op="assign"), self.assertRaises(TypeError):
+                mapping["QC-01"] = None  # type: ignore[index]
+            with self.subTest(name=name, op="delete"), self.assertRaises(TypeError):
+                del mapping["QC-01"]  # type: ignore[attr-defined]
+
+    def test_im10_changing_source_dicts_does_not_affect_row(self) -> None:
+        qc_scores: dict[str, float | None] = {"QC-01": 2.0}
+        qc_reasons: dict[str, str | None] = {"QC-01": "根拠が無い"}
+        row = ThumbsDownRow(
+            target_date=END, product_id="product_a", trace_id="t1", message_id="m-t1",
+            adjusted_score=2.0, adjusted_score_unclamped=2.0, hard_gate_triggered=False,
+            qc_scores=qc_scores, qc_reasons=qc_reasons, comments=(), shared_feedback_rows=1,
+        )
+        qc_scores["QC-01"] = 0.0
+        qc_reasons["QC-02"] = "後から足した"
+        self.assertEqual(dict(row.qc_scores), {"QC-01": 2.0})
+        self.assertEqual(dict(row.qc_reasons), {"QC-01": "根拠が無い"})
 
 
 if __name__ == "__main__":

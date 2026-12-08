@@ -68,8 +68,8 @@ def _row(record: EvaluationWithFeedback, downs: list[FeedbackRecord], shared: in
         adjusted_score=e.adjusted_score,
         adjusted_score_unclamped=e.adjusted_score_unclamped,
         hard_gate_triggered=e.hard_gate_triggered,
-        qc_scores=dict(e.qc_scores),
-        qc_reasons=dict(e.qc_reasons),
+        qc_scores=e.qc_scores,  # 読み取り専用に写すのは ThumbsDownRow（D-93）
+        qc_reasons=e.qc_reasons,
         comments=tuple(f.comment for f in ordered if f.comment is not None and f.comment.strip()),
         shared_feedback_rows=shared,
     )
