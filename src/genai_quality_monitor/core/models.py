@@ -310,7 +310,11 @@ def _mean(total: float, count: int) -> float | None:
 
 @dataclass(frozen=True)
 class DayStats:
-    """1日分の集計。人間評価は人間評価の日付で数える。"""
+    """1日分の集計。人間評価は人間評価の日付で数える。
+
+    作った後は書き換えられない。qc_score_sum・qc_count は渡された Mapping を写した読み取り専用の
+    Mapping にするので、書き換えようとすると TypeError になり、渡した元の dict を後で変えても影響しない（D-65）。
+    """
 
     date: date
     eval_count: int
@@ -321,6 +325,10 @@ class DayStats:
     feedback_count: int
     thumbs_down_count: int
     config_versions: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        for name in ("qc_score_sum", "qc_count"):
+            object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
 
     @property
     def daily_score(self) -> float | None:

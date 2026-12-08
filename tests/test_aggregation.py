@@ -15,6 +15,7 @@ from genai_quality_monitor.core.aggregation import (
     window_stats,
 )
 from genai_quality_monitor.core.errors import CoreInputError, CoreInputErrorCode
+from genai_quality_monitor.core.models import DayStats
 
 from .core_fixtures import BASE_DATE, d, day, ev, evs, fb
 
@@ -269,6 +270,40 @@ class AggregateDailyDaysAndInputTest(MixedProductsAssertions):
         self.assertEqual(last_day.eval_count, 1)
         self.assertEqual(last_day.feedback_count, 0)
         self.assertIsNone(last_day.human_bad_rate)
+
+
+
+# --- 5-4b. 1日分の集計を書き換えられないこと（D-65） ------------------------------
+
+
+class DayStatsImmutabilityTest(unittest.TestCase):
+    def test_im07_qc_mappings_cannot_be_assigned_or_deleted(self) -> None:
+        stats = daily_stats([ev(BASE_DATE, 4.0)], BASE_DATE)
+        for name in ("qc_score_sum", "qc_count"):
+            mapping = getattr(stats, name)
+            with self.subTest(name=name, op="assign"), self.assertRaises(TypeError):
+                mapping["QC-01"] = 0  # type: ignore[index]
+            with self.subTest(name=name, op="delete"), self.assertRaises(TypeError):
+                del mapping["QC-01"]  # type: ignore[attr-defined]
+
+    def test_im08_changing_source_dicts_does_not_affect_day_stats(self) -> None:
+        qc_score_sum = {"QC-01": 4.0}
+        qc_count = {"QC-01": 1}
+        stats = DayStats(
+            date=BASE_DATE,
+            eval_count=1,
+            score_sum=4.0,
+            hard_gate_count=0,
+            qc_score_sum=qc_score_sum,
+            qc_count=qc_count,
+            feedback_count=0,
+            thumbs_down_count=0,
+            config_versions=("v1",),
+        )
+        qc_score_sum["QC-01"] = 0.0
+        qc_count["QC-02"] = 5
+        self.assertEqual(dict(stats.qc_score_sum), {"QC-01": 4.0})
+        self.assertEqual(dict(stats.qc_count), {"QC-01": 1})
 
 
 if __name__ == "__main__":
