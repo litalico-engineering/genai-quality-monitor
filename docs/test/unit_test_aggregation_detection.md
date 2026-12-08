@@ -223,6 +223,21 @@ flowchart LR
 | DT-21 | 正常系 | — | アラートに種別・基準日・プロダクト・丸める前の値・閾値が入る | DT-01 と同じ（[B] 平均 3.194）、`product_id = p1` | `Alert(kind=below_floor, target_date=2026-11-26, value=3.194, threshold=3.2, product_id="p1")` |
 | DT-22 | 正常系 | — | 件数が1件の日でも判定する（最小件数でスキップしない: D-5） | [A] 件数 1・合計 0.0・即0点 1、[C] 平均 4.0 | ③ FIRED（値 −4.0）、④ FIRED（値 1.0） |
 
+### 5-9b. 既定以外の閾値
+
+異常検知 Config を `floor` 3.5、`gradual_threshold` −0.5、`sudden_threshold` −0.5、`hard_gate_rate_threshold` 0.05 にする（Config-X）。入力は、**既定値（3.2・−0.3・0.03）なら逆の結果になる値** を選ぶ。閾値を Config から読まずに既定値を書き込んだ実装を見分けるため。
+
+| ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
+|---|---|---|---|---|---|
+| DT-34 | 境界値 | DT-35 | ①は Config の `floor` と比べる（3.49 は既定の 3.2 なら発火しない） | Config-X、[B] 件数 100・合計 349.0（平均 3.49） | FIRED、値 3.49 |
+| DT-35 | 境界値 | DT-34 | Config の `floor` ちょうどは発火しない | Config-X、[B] 件数 10・合計 35.0（平均 3.5） | NOT_FIRED、値 3.5 |
+| DT-36 | 境界値 | DT-37 | ②は Config の `gradual_threshold` と比べる | Config-X、[B] 平均 3.0、[D] 平均 3.5 | FIRED、値 −0.5 |
+| DT-37 | 境界値 | DT-36 | −0.49 は発火しない（既定の −0.3 なら発火する） | Config-X、[B] 件数 100・合計 301.0（平均 3.01）、[D] 平均 3.5 | NOT_FIRED、値 −0.49 |
+| DT-38 | 境界値 | DT-39 | ③は Config の `sudden_threshold` と比べる | Config-X、[A] 日次スコア 3.0、[C] 平均 3.5 | FIRED、値 −0.5 |
+| DT-39 | 境界値 | DT-38 | −0.49 は発火しない（既定の −0.3 なら発火する） | Config-X、[A] 件数 100・合計 301.0（日次スコア 3.01）、[C] 平均 3.5 | NOT_FIRED、値 −0.49 |
+| DT-40 | 境界値 | DT-41 | ④は Config の `hard_gate_rate_threshold` を百分率にして比べる（5.01% > 5.00%） | Config-X、[A] 件数 10000・即0点 501 | FIRED、値 0.0501 |
+| DT-41 | 境界値 | DT-40 | ちょうど 5.00% は発火しない（既定の 3% なら発火する） | Config-X、[A] 件数 100・即0点 5 | NOT_FIRED、値 0.05 |
+
 ### 5-10. 運用開始の直後（D-39 K8）
 
 この節だけは、`aggregate_daily` → `detect` を通して確かめる（データが少ない期間に、集計と検知を組み合わせてどう振る舞うかを固定するため）。基準日 2026-11-26、`window_days = 7`、`product_id = p1`。

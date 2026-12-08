@@ -201,6 +201,49 @@ class DetectTest(CriterionAssertions):
         self.assertCriterion(spike, FIRED, 1.0)
 
 
+# --- 5-9b. 既定以外の閾値 ------------------------------------------------------
+# 既定値（floor 3.2、差 −0.3、率 0.03）では逆の結果になる値を選び、閾値を Config から
+# 読んでいることを確かめる（既定値を書き込んだ実装なら落ちる）。
+
+CFG_ALT = DetectionConfig(
+    floor=3.5, gradual_threshold=-0.5, sudden_threshold=-0.5, hard_gate_rate_threshold=0.05
+)
+
+
+class NonDefaultThresholdTest(CriterionAssertions):
+    def test_dt34_below_floor_uses_configured_floor(self) -> None:
+        # 3.49 は既定の floor 3.2 なら発火しない。
+        self.assertCriterion(check_below_floor(agg(b=(100, 349.0)), CFG_ALT), FIRED, 3.49)
+
+    def test_dt35_exactly_configured_floor_does_not_fire(self) -> None:
+        self.assertCriterion(check_below_floor(agg(b=(10, 35.0)), CFG_ALT), NOT_FIRED, 3.5)
+
+    def test_dt36_gradual_uses_configured_threshold(self) -> None:
+        result = check_gradual_decline(agg(b=(10, 30.0), d_=(10, 35.0)), CFG_ALT)
+        self.assertCriterion(result, FIRED, -0.5)
+
+    def test_dt37_gradual_above_configured_threshold_does_not_fire(self) -> None:
+        # −0.49 は既定の −0.3 なら発火する。
+        result = check_gradual_decline(agg(b=(100, 301.0), d_=(10, 35.0)), CFG_ALT)
+        self.assertCriterion(result, NOT_FIRED, -0.49)
+
+    def test_dt38_sudden_uses_configured_threshold(self) -> None:
+        result = check_sudden_drop(agg(a=(1, 3.0, 0), c=(1, 3.5)), CFG_ALT)
+        self.assertCriterion(result, FIRED, -0.5)
+
+    def test_dt39_sudden_above_configured_threshold_does_not_fire(self) -> None:
+        # −0.49 は既定の −0.3 なら発火する。
+        result = check_sudden_drop(agg(a=(100, 301.0, 0), c=(1, 3.5)), CFG_ALT)
+        self.assertCriterion(result, NOT_FIRED, -0.49)
+
+    def test_dt40_hard_gate_uses_configured_rate(self) -> None:
+        self.assertCriterion(check_hard_gate_spike(agg(a=(10000, 0.0, 501)), CFG_ALT), FIRED, 0.0501)
+
+    def test_dt41_exactly_configured_rate_does_not_fire(self) -> None:
+        # 5.00% は既定の 3% なら発火する。
+        self.assertCriterion(check_hard_gate_spike(agg(a=(100, 0.0, 5)), CFG_ALT), NOT_FIRED, 0.05)
+
+
 # --- 5-10. 運用開始の直後（aggregate_daily → detect）---------------------------
 
 
