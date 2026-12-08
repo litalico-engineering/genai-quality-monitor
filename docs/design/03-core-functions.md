@@ -550,7 +550,7 @@ flowchart LR
 
 | | |
 |---|---|
-| `detect` の規則 | ・①〜④を必ず全部呼び、`criteria` に①〜④の順で4つ入れる（スキップも結果として残す）<br/>・`FIRED` のものだけ `Alert(kind, target_date=base_date, value, threshold, product_id, message)` にする<br/>・比較は P6 の丸めをしてから。②③の差は `diff_for_compare` で取る（D-32）（④は **件数から `Decimal` で** 百分率を出して丸め、`3.00` と比べる。`Decimal(即0点件数) × 100 ÷ Decimal(有効件数)`。小数の率に 100 を掛けない: D-24）。`value` は丸めずに持つ<br/>・最小件数による判定スキップは設けない（D-5） |
+| `detect` の規則 | ・①〜④を必ず全部呼び、`criteria` に①〜④の順で4つ入れる（スキップも結果として残す）<br/>・`FIRED` のものだけ `Alert(kind, target_date=base_date, value, threshold, product_id, message)` にする<br/>・比較は P6 の丸めをしてから。①は **合計と件数から `Decimal` のまま** 平均を出して丸め、`Decimal(str(floor))` と比べる（float の平均を経由しない: D-67）。②③の差は `diff_for_compare` で取る（D-32）（④は **件数から `Decimal` で** 百分率を出して丸め、`3.00` と比べる。`Decimal(即0点件数) × 100 ÷ Decimal(有効件数)`。小数の率に 100 を掛けない: D-24）。`value` は丸めずに持つ<br/>・最小件数による判定スキップは設けない（D-5） |
 | エラー（`check_*` ×4・`detect`） | なし。入力は `aggregate_daily` の出力と検証済みの異常検知 Config だけ（閾値が有限の数であることは D-47）。窓が空のときは誤りではなく `SKIPPED`。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48） |
 | 例 | [B] 平均 3.15・[D] 平均 3.50・[A] 0件 → ① FIRED、② FIRED（−0.35）、③④ SKIPPED |
 
