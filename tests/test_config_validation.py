@@ -147,6 +147,19 @@ class ValidateScoringConfigKeysTest(ConfigErrorAssertions):
         del raw["defaults"]["weights"]
         self.assertProblems(validate_scoring_config, raw, [("defaults.weights", "必須の項目がありません")])
 
+    def test_vs50_empty_defaults_reports_missing_eligible_and_weights(self) -> None:
+        raw = yaml_s()
+        raw["defaults"] = {}
+        del raw["products"]
+        self.assertProblems(
+            validate_scoring_config,
+            raw,
+            [
+                ("defaults.eligible", "必須の項目がありません"),
+                ("defaults.weights", "必須の項目がありません"),
+            ],
+        )
+
 
 class ValidateScoringConfigMappingValueTest(ConfigErrorAssertions):
     def test_vs09_mapping_upper_bound_4_0_passes(self) -> None:

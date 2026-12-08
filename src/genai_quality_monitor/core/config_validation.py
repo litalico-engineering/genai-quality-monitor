@@ -198,11 +198,12 @@ def validate_scoring_config(raw: Mapping[str, Any]) -> ScoringConfig:
     fmt = _judge_output_format(problems, raw)
     normalization = _normalization(problems, raw, fmt)
 
-    defaults = _mapping(problems, raw, "defaults", "defaults") or {}
+    defaults = _mapping(problems, raw, "defaults", "defaults")
     qc_ids: tuple[str, ...] = ()
     default_eligible: dict[str, bool] = {}
     default_weights: dict[str, float] = {}
-    if defaults:
+    # 無い・対応表でないときは報告済み。空の対応表 {} は読めているので中を確かめる。
+    if defaults is not None:
         eligible_raw = _mapping(problems, defaults, "eligible", "defaults.eligible")
         if eligible_raw is not None:
             qc_ids = tuple(str(qc_id) for qc_id in eligible_raw)
