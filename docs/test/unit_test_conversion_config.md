@@ -274,7 +274,7 @@ flowchart TD
 
 ### 5-5b. 書き換えられないこと
 
-`ProductScoringConfig` と、`normalize`・`decide_eligibility`・`decide_weights` が返す Mapping は読み取り専用（`types.MappingProxyType`）。後の処理（`score_one` など）が誤って書き換えても、他の評価やプロダクトに影響しないようにする。
+`ProductScoringConfig` と、`normalize`・`decide_eligibility`・`decide_weights` が返す Mapping は読み取り専用（`types.MappingProxyType`。D-60）。後の処理（`score_one` など）が誤って書き換えても、他の評価やプロダクトに影響しないようにする。
 
 | ケースID | 区分 | 検証目的 | 入力値 | 期待される出力 |
 |---|---|---|---|---|
@@ -328,7 +328,7 @@ flowchart TD
 * 期待値の計算例: SE-02 は QC-03 = 2.0・重み 2.0 なので、調整後 `4.0 − 0.5 × 2.0 × 2.0² = 0.0`、フラット `4.0 − 0.5 × 1.0 × 2.0² = 2.0`。SE-03 は QC-04 が算出対象外なので減点なしの 4.0。
 * SE-01〜SE-03 の `result` の値は、計算の正しさではなく「成功の経路を通ったこと」を見るために書いている。計算そのものは関連文書で確かめる。
 * VS-08 の「余分」のラベルは文字列の昇順（大文字が先）なので `OK, critical, warning` になる。
-* ID は他の文書（HG・N・B・IH・PS・SO・EX・PN・FL・CL など）とかぶらないようにしている。5-7 の AX は「評価軸（axis）の追加」、5-3b の CF は「共通の前提（fixture）」。
+* ID は他の文書（HG・N・B・IH・PS・SO・EX・PN・FL・CL など）とかぶらないようにしている。5-7 の AX は「評価軸（axis）の追加」、5-3b の CF は「共通の前提（fixture）」、5-5b の IM は「書き換えられない（immutable）」。
 * 5-7 は Config の検証と1件スコア化までを見る。足した QC が日次集計の QC ごとの平均にどう出るか（算出対象外の評価やスコアが `None` の評価は数えないので、足す前の日は件数0で `None`）は、[集計・検知の文書](unit_test_aggregation_detection.md) の DS-04・DS-05 と同じ規則で決まる。
 * 以前ここに挙げていた未確認11点（`ConfigError` の持ち方、weights だけにある QC、`products` が無いとき、必須キーが無いとき、整数・真偽値、算出対象フラグの型、`timezone`、閾値の桁数、算出対象が無い上書き、null の未定義 QC、`detail` の文言）は、[設計検討メモ D-24](../design/design-notes.md) と [3章 3-15](../design/03-core-functions.md) で決まり、ケースに入れた。
 

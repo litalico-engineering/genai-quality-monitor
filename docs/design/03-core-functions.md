@@ -227,7 +227,7 @@ classDiagram
 | `ThumbsDownRow` | `target_date`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]`, `shared_feedback_rows: int`（同じ人間評価が付いた行数。D-37） | thumbs_down の付いた評価1件 |
 | `DailyReportInput` | `product_id`, `base_date`, `aggregate`, `detection`, `alert_history: tuple[Alert, ...]`, `benchmark_results: tuple[BenchmarkRunResult, ...]`, `thumbs_down_rows`, `detection_config` | レポート生成に渡すもの一式 |
 
-`ScoringConfig`・`QcOverride` の `Mapping` の項目は、検証（3-4）が作った dict を `MappingProxyType` で包んだもので、書き換えられない（書き換えると `TypeError`。D-58）。書き換えてよいのは検証の中だけ。
+`ScoringConfig`・`QcOverride` の `Mapping` の項目は、検証（3-4）が作った dict を `MappingProxyType` で包んだもので、書き換えられない（書き換えると `TypeError`。D-58）。書き換えてよいのは検証の中だけ。`ProductScoringConfig` の `Mapping` の項目も、作るときに dict に写してから `MappingProxyType` で包むので書き換えられない（渡した元の dict を後で変えても影響しない。D-60）。
 
 ---
 
@@ -334,7 +334,7 @@ def decide_weights(config: ProductScoringConfig) -> Mapping[str, float]
 | | |
 |---|---|
 | 役割 | 全 QC の算出対象フラグ・重みを返す |
-| 規則 | プロダクト用 Config から取り出すだけ。モデル図の Step を、コード上でも1つずつ見えるようにするために関数にしておく |
+| 規則 | プロダクト用 Config から取り出すだけ。モデル図の Step を、コード上でも1つずつ見えるようにするために関数にしておく。返す対応表は書き換えられない（`MappingProxyType`。`normalize` の返り値も同じ: D-60） |
 | エラー | なし |
 
 ---
