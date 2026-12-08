@@ -200,6 +200,35 @@ class DetectTest(CriterionAssertions):
         self.assertCriterion(sudden, FIRED, -4.0)
         self.assertCriterion(spike, FIRED, 1.0)
 
+    def assertAlert(self, alert, kind: AlertKind, value: float, threshold: float) -> None:
+        self.assertEqual(alert.kind, kind)
+        self.assertEqual(alert.target_date, BASE_DATE)
+        self.assertAlmostEqual(alert.value, value, places=9)
+        self.assertEqual(alert.threshold, threshold)
+        self.assertEqual(alert.product_id, "p1")
+
+    def test_dt42_gradual_alert_carries_raw_diff_and_threshold(self) -> None:
+        result = detect(agg(b=(200, 641.0), d_=(10, 35.0)), CFG)
+        self.assertEqual(len(result.alerts), 1)
+        self.assertAlert(result.alerts[0], AlertKind.GRADUAL_DECLINE, -0.295, -0.3)
+
+    def test_dt43_sudden_alert_carries_raw_diff_and_threshold(self) -> None:
+        result = detect(agg(a=(200, 641.0, 0), c=(10, 35.0)), CFG)
+        self.assertEqual(len(result.alerts), 1)
+        self.assertAlert(result.alerts[0], AlertKind.SUDDEN_DROP, -0.295, -0.3)
+
+    def test_dt44_hard_gate_alert_carries_rate_not_percent(self) -> None:
+        # value・threshold はどちらも率（0.0344…・0.03）。百分率（3.45・3.00）にしない。
+        result = detect(agg(a=(29, 0.0, 1)), CFG)
+        self.assertEqual(len(result.alerts), 1)
+        self.assertAlert(result.alerts[0], AlertKind.HARD_GATE_SPIKE, 1 / 29, 0.03)
+
+    def test_dt45_result_carries_product_and_base_date_without_alerts(self) -> None:
+        other_day = d(11, 27)
+        result = detect(agg(product_id="p2", base_date=other_day), CFG)
+        self.assertEqual((result.product_id, result.base_date), ("p2", other_day))
+        self.assertEqual(result.alerts, ())
+
 
 # --- 5-9b. 既定以外の閾値 ------------------------------------------------------
 # 既定値（floor 3.2、差 −0.3、率 0.03）では逆の結果になる値を選び、閾値を Config から

@@ -82,7 +82,7 @@ flowchart LR
 
 | 名前 | 中身 |
 |---|---|
-| プロダクト | `p1`（混在のケースだけ `p2` も使う） |
+| プロダクト | `p1`（混在のケースと DT-45 だけ `p2` も使う） |
 | 基準日 | 2026-11-26、`window_days = 7` |
 | 異常検知 Config | 既定値（`floor` 3.2、`gradual_threshold` −0.3、`sudden_threshold` −0.3、`hard_gate_rate_threshold` 0.03） |
 | `ev(day, score, hard_gate=False, qc=..., eligible=..., feedbacks=(), config_version="v1")` | `p1` の評価1件（`EvaluationWithFeedback`）を作る。`qc` を省くと全 QC 4.0・算出対象 |
@@ -222,6 +222,10 @@ flowchart LR
 | DT-20 | 正常系 | — | 複数の基準が独立に発火する（設計 3-8 の例） | [B] 平均 3.15、[D] 平均 3.5、[A] 件数 0 | ① FIRED、② FIRED（値 −0.35）、③④ SKIPPED、`alerts` は①②の2件（この順） |
 | DT-21 | 正常系 | — | アラートに種別・基準日・プロダクト・丸める前の値・閾値が入る | DT-01 と同じ（[B] 平均 3.194）、`product_id = p1` | `Alert(kind=below_floor, target_date=2026-11-26, value=3.194, threshold=3.2, product_id="p1")` |
 | DT-22 | 正常系 | — | 件数が1件の日でも判定する（最小件数でスキップしない: D-5） | [A] 件数 1・合計 0.0・即0点 1、[C] 平均 4.0 | ③ FIRED（値 −4.0）、④ FIRED（値 1.0） |
+| DT-42 | 正常系 | — | ②のアラートに、丸める前の差と閾値が入る | DT-25 と同じ（[B] 平均 3.205、[D] 平均 3.5） | `alerts` は1件。`Alert(kind=gradual_decline, target_date=2026-11-26, value=−0.295, threshold=−0.3, product_id="p1")` |
+| DT-43 | 正常系 | — | ③のアラートに、丸める前の差と閾値が入る | DT-26 と同じ（[A] 日次スコア 3.205、[C] 平均 3.5） | `alerts` は1件。`Alert(kind=sudden_drop, target_date=2026-11-26, value=−0.295, threshold=−0.3, product_id="p1")` |
+| DT-44 | 正常系 | — | ④のアラートの値と閾値は、どちらも **率** で入る（判定に使った百分率ではない） | DT-13 と同じ（[A] 件数 29・即0点 1） | `alerts` は1件。`Alert(kind=hard_gate_spike, target_date=2026-11-26, value=1/29（0.0344…）, threshold=0.03, product_id="p1")` |
+| DT-45 | 正常系 | — | アラートが無くても、結果にプロダクトと基準日が入る（引数の `DailyAggregate` から取る） | `product_id = p2`、基準日 2026-11-27、すべての窓が0件 | `product_id = "p2"`、`base_date = 2026-11-27`、`alerts` = () |
 
 ### 5-9b. 既定以外の閾値
 
