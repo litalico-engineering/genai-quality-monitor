@@ -57,7 +57,7 @@ DoD は [設計概要 7章](../design/design-overview.md) のもの。DoD-1-b・
 
 | DoD | 単体テストで確かめる部分（ケース） | 結合・シナリオ・アダプタのテストに回す部分 |
 |---|---|---|
-| DoD-1 データ保持・拡張性 | 調整後とフラットの両方を出す（FL-01〜FL-09・CL-01〜CL-06・N-05）。**1-b** 評価軸を足しても既存の評価が通る（AX-01〜AX-08）。冪等性キー（IK-01〜IK-08）と基準日（TJ-01〜TJ-03） | 両方のスコアを保存する（`EvaluationRepository`）。集計用DBとベンチマーク用DBが分かれている（構成） |
+| DoD-1 データ保持・拡張性 | 調整後とフラットの両方を出す（FL-01〜FL-09・CL-01〜CL-04・N-05）。**1-b** 評価軸を足しても既存の評価が通る（AX-01〜AX-08）。冪等性キー（IK-01〜IK-08）と基準日（TJ-01〜TJ-03） | 両方のスコアを保存する（`EvaluationRepository`）。集計用DBとベンチマーク用DBが分かれている（構成） |
 | DoD-2 設定の分離 | 正規化マッピング・算出対象フラグ・重みを別々に検証して適用する（VS-01〜VS-61・VD-01〜VD-40・RP-01〜RP-07・DE-01・DW-01・NM-01〜NM-25・SE-02）。テストの前提が検証・合成の出力と同じこと（CF-01〜CF-03） | YAML を読み込む（cli） |
 | DoD-3 スコア算出 | ハードゲート（HG-01〜HG-07・IH-01〜IH-05・SO-01〜SO-09）、減点合算の式と重み（N-01〜N-07・B-01〜B-03・PN-01〜PN-16・PS-01〜PS-03・EX-01〜EX-04）、エラーの経路（SE-01〜SE-12） | — |
 | DoD-4 日次移動平均・アラート | 集計（DP・DS・WS・AG）、4つの基準を独立に判定（DT-01〜DT-26）、件数0のスキップ（DT-04・DT-07・DT-08 ほか）、運用開始の直後（DT-27〜DT-30） | 昨日を起点にした日次バッチを組む（daily の main）。アラートを保存する（`AlertRepository`） |
@@ -80,7 +80,7 @@ DoD は [設計概要 7章](../design/design-overview.md) のもの。DoD-1-b・
 | `conversion.py` | `resolve_product_config` | conversion 5-3 | 誤りにしない（3-5）。受け取るのは検証済みの Config だけ。上書きの無いプロダクト（打ち間違いを含む）は誤りではなく既定値で動く（RP-01・RP-07） |
 | `conversion.py` | `normalize` | conversion 5-4 | — |
 | `conversion.py` | `decide_eligibility` / `decide_weights` | conversion 5-5 | 誤りにしない（3-5）。プロダクト用 Config が全 QC のフラグと重みを持つことは Config 検証が保証する（VS-15・VS-36） |
-| `scoring.py` | `is_hard_gate` / `penalty_score` / `compute_total_score` | scoring 5-1〜5-4、penalty_flat 5-1〜5-5 | 確かめない。前提「算出対象の QC が1つ以上あり、そのスコアがすべてある」は呼び出し元の `score_one` が保証する（`NO_ELIGIBLE_QC`: SE-07、`MISSING_QC`: SE-04・SE-05）。「スコア・重みが有限の数」は Config 検証が保証する（VS-10・VS-12・VS-48・VS-49） |
+| `scoring.py` | `is_hard_gate` / `penalty_score` / `compute_total_score` | scoring 5-1〜5-4、penalty_flat 5-1〜5-6 | 確かめない。前提「算出対象の QC が1つ以上あり、そのスコアがすべてある」は呼び出し元の `score_one` が保証する（`NO_ELIGIBLE_QC`: SE-07、`MISSING_QC`: SE-04・SE-05）。「スコア・重みが有限の数」は Config 検証が保証する（VS-10・VS-12・VS-48・VS-49） |
 | `scoring.py` | `score_one` | scoring 5-5・5-6、conversion 5-6・5-7 | — |
 | `aggregation.py` | `discover_products` / `window_stats` | aggregation 5-1・5-3 | 誤りにしない。`discover_products` は受け付けない入力が無い（0件は DP-02）。`window_stats` の前提「`start` ≤ `end`」は呼び出し元の `aggregate_daily` が `window_days` ≥ 1（VD-14・VD-15）から窓を作るので保証される。件数0は境界値（P7）で見る |
 | `aggregation.py` | `daily_stats` / `aggregate_daily` | aggregation 5-2・5-4 | — |

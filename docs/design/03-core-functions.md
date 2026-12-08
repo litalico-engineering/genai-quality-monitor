@@ -227,7 +227,7 @@ classDiagram
 | `ThumbsDownRow` | `target_date`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]`, `shared_feedback_rows: int`（同じ人間評価が付いた行数。D-37） | thumbs_down の付いた評価1件 |
 | `DailyReportInput` | `product_id`, `base_date`, `aggregate`, `detection`, `alert_history: tuple[Alert, ...]`, `benchmark_results: tuple[BenchmarkRunResult, ...]`, `thumbs_down_rows`, `detection_config` | レポート生成に渡すもの一式 |
 
-`ScoringConfig`・`QcOverride` の `Mapping` の項目は、検証（3-4）が作った dict を `MappingProxyType` で包んだもので、書き換えられない（書き換えると `TypeError`。D-58）。書き換えてよいのは検証の中だけ。`ProductScoringConfig` の `Mapping` の項目も、作るときに dict に写してから `MappingProxyType` で包むので書き換えられない（渡した元の dict を後で変えても影響しない。D-60）。
+`ScoringConfig`・`QcOverride` の `Mapping` の項目は、検証（3-4）が作った dict を `MappingProxyType` で包んだもので、書き換えられない（書き換えると `TypeError`。D-58）。書き換えてよいのは検証の中だけ。`ProductScoringConfig` の `Mapping` の項目も、作るときに dict に写してから `MappingProxyType` で包むので書き換えられない（渡した元の dict を後で変えても影響しない。D-60）。`ScoredJudgement` の `qc_scores`・`qc_eligible` も同じく、作るときに写して包む（D-63）。
 
 ---
 
@@ -388,7 +388,7 @@ def penalty_score(
 | | |
 |---|---|
 | 役割 | `4.0 - 0.5 × Σ{重み × (4.0 - スコア)^2}` を算出対象の QC だけで計算する |
-| 規則 | 下限で止めない（負の値も返す）。上限は式の形から 4.0 |
+| 規則 | ・下限で止めない（負の値も返す）。上限は式の形から 4.0<br/>・スコア・重みを `Decimal(str(値))` にしてから計算し、最後に float に戻す。float のまま計算すると、10進でちょうど 2.555 になる値が `2.5549999999999997` になり、P6 の丸めで 2.55 になるため（D-62） |
 | エラー | なし（前提は `is_hard_gate` と同じ。前提が守られない入力は呼び出し側の誤りで、挙動は決めない（D-48）） |
 | 例 | 重み 1.0 で 1軸 2.0 → `4.0 - 0.5 × 4 = 2.0`／2軸 1.0 → `4.0 - 0.5 × 18 = -5.0` |
 

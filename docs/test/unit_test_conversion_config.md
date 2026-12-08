@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-4 Config の検証](../design/03-core-functions.md#3-4-config-の検証coreconfig_validationpy)、[3-5 変換ステップ](../design/03-core-functions.md#3-5-変換ステップcoreconversionpy)、[3-6 `score_one`](../design/03-core-functions.md#3-6-総合品質スコア化corescoringpy)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md)、[設計検討メモ D-10・D-14・D-20・D-22・D-23・D-24・D-47・D-55〜D-59](../design/design-notes.md)
 **関連**: [単体テスト要件: 総合品質スコア化（正常系・ハードゲート）](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)、[要件定義 前準備④ 設定ファイル](../requirements/mock_prep_requirements.md)
 
-この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全158件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
+この文書は、総合品質スコア化に **入る前** の処理（Config の検証、プロダクト用 Config の合成、正規化）と、`score_one` が返す **エラー** の単体テストケースを並べたもの（全160件）。即0点・減点合算・フラットスコアの計算は、上の関連文書で扱う。5-7 は、評価軸（QC）を足しても既存の評価が通ること（DoD-1-b。D-46 で単体テストの設計のときに書くと決めたもの）を確かめる。
 
 ---
 
@@ -274,7 +274,7 @@ flowchart TD
 
 ### 5-5b. 書き換えられないこと
 
-`ProductScoringConfig` と、`normalize`・`decide_eligibility`・`decide_weights` が返す Mapping は読み取り専用（`types.MappingProxyType`。D-60）。後の処理（`score_one` など）が誤って書き換えても、他の評価やプロダクトに影響しないようにする。
+`ProductScoringConfig` と、`normalize`・`decide_eligibility`・`decide_weights` が返す Mapping は読み取り専用（`types.MappingProxyType`。D-60）。`score_one` が返す `ScoredJudgement` の `qc_scores`・`qc_eligible` も同じ（D-63）。後の処理（`score_one` など）が誤って書き換えても、他の評価やプロダクトに影響しないようにする。
 
 | ケースID | 区分 | 検証目的 | 入力値 | 期待される出力 |
 |---|---|---|---|---|
@@ -282,6 +282,8 @@ flowchart TD
 | IM-02 | 正常系 | `ProductScoringConfig` を作った後に、渡した元の dict を書き換えても影響しない | Config-B と同じ値の dict で作り、元の dict を書き換える | Config-B と等しいまま |
 | IM-03 | 正常系 | 合成しても、元の `ScoringConfig` は変わらない | ScoringConfig-S を `product_a` で合成 | ScoringConfig-S と等しいまま |
 | IM-04 | 異常系 | `normalize`・`decide_eligibility`・`decide_weights` が返す Mapping には代入できない | Config-B・Raw-B／Config-A | `TypeError` |
+| IM-05 | 異常系 | `score_one` が返す `ScoredJudgement` の `qc_scores`・`qc_eligible` は、値の代入も削除もできない（D-63） | Config-A、`product_id: "product_a"`、QC-04 を消す、他は `"OK"` | どちらも `TypeError` |
+| IM-06 | 正常系 | `ScoredJudgement` を作った後に、渡した元の dict を書き換えても影響しない（D-63） | `qc_scores` = {QC-01: 4.0, QC-02: `None`}、`qc_eligible` = {QC-01: `true`, QC-02: `false`} の dict で作り、元の dict を書き換える | 作ったときの値のまま |
 
 ### 5-6. `score_one`: 成功時の値の形とエラーの経路
 
