@@ -1,6 +1,8 @@
 """compute_idempotency_key（IK）・target_date_jst（TJ）・to_utc_iso / parse_utc（TU）の単体テスト。
 
 ケースは docs/test/unit_test_benchmark_report.md の IK・TJ・TU。文言は 3-15 の形。
+`{値}` は repr() で書く決まり（D-25 U4）なので、TJ・TU の期待値は datetime の repr() の形に頼る。
+repr() の形は Python の版で変わりにくく、決まりどおりなので、この依存はわざと残している。
 """
 
 from __future__ import annotations
