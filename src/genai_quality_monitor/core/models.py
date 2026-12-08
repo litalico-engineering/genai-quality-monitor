@@ -376,3 +376,33 @@ class DailyAggregate:
     c: WindowStats
     d: WindowStats
     days: tuple[DayStats, ...]
+
+
+# --- 劣化検知（設計 3-3・3-8）---------------------------------------------------
+
+
+class CriterionStatus(StrEnum):
+    FIRED = "fired"
+    NOT_FIRED = "not_fired"
+    SKIPPED = "skipped"
+
+
+@dataclass(frozen=True)
+class CriterionResult:
+    """基準1つ分。value は丸める前の値（スキップなら None）。"""
+
+    kind: AlertKind
+    status: CriterionStatus
+    value: float | None
+    threshold: float
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class DetectionResult:
+    """劣化検知の結果。criteria は①〜④の順で必ず4つ、alerts は FIRED の分だけ。"""
+
+    product_id: str
+    base_date: date
+    criteria: tuple[CriterionResult, ...]
+    alerts: tuple[Alert, ...]
