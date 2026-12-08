@@ -105,6 +105,9 @@ flowchart TB
     | RW-02 | CSV で、数の負の値には付けない。判断は型で行う（D-78） | `Decimal("-0.30")`・`-3`（`int`）・文字列の `"-0.30"` | `-0.30`・`-3`・`'-0.30` |
     | RW-03 | CSV で、式になりうる列見出しにも付ける（D-78） | 列見出し `=QC` | 見出しが `'=QC`。行の値はその列に並ぶ |
     | RW-04 | Markdown で、`\|` と改行（`\r\n`・`\n`・`\r`）で表が崩れない（D-78） | `a\|b`・`a\r\nb`・`a\nb`・`a\rb` | `a\\|b`・`a b`・`a b`・`a b`（1行に収まる） |
+    | RW-05 | 安全でない `product_id` は書かずに誤りにする（D-79） | `product_id` が `../x`・`a/b`・`a.b`・`a b`・`""`・`x\n` | `ValueError`。出力先にファイルが1つも無い |
+    | RW-06 | 英数字・`_`・`-` の `product_id` はそのままファイル名に使う（D-79） | `product-a`・`product_c` | `report_product-a_2026-11-23.md` など |
+    | RW-07 | 表の名前は全体で確かめる（D-79） | 表の名前 `x\n` | `ValueError`。出力先にファイルが1つも無い |
 * 台帳（`IngestLedger`）を `PurgeCutoffs.evaluations` の日付と、台帳に記録した基準日で消すこと（F10・D-52）→ リポジトリ（アダプタ）のテスト。main が `evaluations` の日付を渡すことは結合のテスト。コアの `purge_cutoffs` は変わらず、`evaluations` の日付は PC-01・PC-03 で確かめる
 
 ---
