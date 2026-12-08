@@ -358,7 +358,7 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | PC-11 | 正常系 | PC-07 | `pool_since` は基準日を含めて `pool_retention_days` 日分の起点 | base_date = 2028-03-01、`pool_retention_days` = 1・30・90 | （base_date − 起点）+ 1 = 1・30・90。既定値（90）なら 2027-12-03 |
 | PC-12 | 異常系 | — | 時刻付きの日時（`datetime` は `date` の子クラス）は誤りにする。リポジトリが文字列で比べると、残すはずの基準日の行まで消えるため（D-84） | today = `datetime(2026, 11, 27, 9, 30, tzinfo=UTC)` | `CoreInputError`、code = `NOT_A_DATE`、expected = None、actual = 渡した値、文言 = `today は時刻の無い日付（date）で渡してください（値: datetime.datetime(2026, 11, 27, 9, 30, tzinfo=datetime.timezone.utc)）` |
 
-### 5-8. `compute_idempotency_key`・`target_date_jst`・`parse_utc`（実装済み）
+### 5-8. `compute_idempotency_key`・`target_date_jst`・`to_utc_iso`・`parse_utc`（実装済み）
 
 | ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
 |---|---|---|---|---|---|
@@ -384,6 +384,10 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | TJ-01 | 境界値 | TJ-02 | UTC 14:59:59 は JST で同じ日（23:59:59） | 2026-11-25T14:59:59Z | 2026-11-25 |
 | TJ-02 | 境界値 | TJ-01 | UTC 15:00:00 は JST で翌日（0:00） | 2026-11-25T15:00:00Z | 2026-11-26 |
 | TJ-03 | 異常系 | — | タイムゾーンの無い日時はエラー（D-25 R1） | `datetime(2026, 11, 25)` | `ValueError`、文言 `日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）` |
+| TJ-04 | 異常系 | TJ-03 | `datetime` でない値（`date`・文字列）は呼び出し側の誤り（D-88） | `date(2026, 11, 25)`・`"2026-11-25"` | `CoreInputError`、code = `NOT_A_DATE`、expected = None、actual = 渡した値、文言 `日時（datetime）で渡してください（値: datetime.date(2026, 11, 25)）` など |
+| TJ-05 | 異常系 | TJ-03 | `tzinfo` があっても `utcoffset()` が `None` なら naive。実行環境のタイムゾーンで黙って読まない（D-88） | `utcoffset()` が `None` を返す `tzinfo` 付きの `datetime(2026, 11, 25, 20, 0)` | `ValueError`、文言 `日時にタイムゾーンがありません（値: {repr}）` |
+| TU-01 | 異常系 | TJ-03・TJ-04 | `to_utc_iso` も `target_date_jst` と同じ確かめ方と文言（D-88） | `datetime(2026, 11, 25)`、`date(2026, 11, 25)` | `ValueError`（タイムゾーン）、`CoreInputError(NOT_A_DATE)` |
+| TU-02 | 異常系 | — | `parse_utc` の文言（D-88） | `"2026-11-26T01:00:00"`・`"not-a-date"`・`"9999-12-31T23:59:59-01:00"`・`1764118800` | `ValueError`、文言 `日時にタイムゾーンがありません（値: '2026-11-26T01:00:00'）`、ほかは `日時として読めません（値: {値}）` |
 | TU-03 | 境界値 | IK-14 | `parse_utc` はマイクロ秒まで持ち、7桁目からは切り捨てる（キーは全桁: D-86） | `"2026-11-26T10:00:00.1234567+09:00"`・`"2026-11-26T01:00:00.5Z"` | `datetime(2026, 11, 26, 1, 0, 0, 123456, UTC)`・`microsecond=500000` |
 
 ---

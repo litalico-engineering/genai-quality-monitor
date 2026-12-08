@@ -1,4 +1,4 @@
-"""compute_idempotency_key（IK）・target_date_jst（TJ）・parse_utc（TU）の単体テスト。
+"""compute_idempotency_key（IK）・target_date_jst（TJ）・to_utc_iso / parse_utc（TU）の単体テスト。
 
 ケースは docs/test/unit_test_benchmark_report.md の IK・TJ・TU。文言は 3-15 の形。
 """
@@ -6,13 +6,27 @@
 from __future__ import annotations
 
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 
+from genai_quality_monitor.core.errors import CoreInputError, CoreInputErrorCode
 from genai_quality_monitor.core.idempotency import IdempotencyKeyError, compute_idempotency_key
-from genai_quality_monitor.core.timeutil import parse_utc, target_date_jst
+from genai_quality_monitor.core.timeutil import parse_utc, target_date_jst, to_utc_iso
 
 TS = "2026-11-26T01:00:00Z"
 TRACE = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B"
+
+
+class _NoOffset(tzinfo):
+    """tzinfo はあるが utcoffset() が None（Python の定義では naive）。"""
+
+    def utcoffset(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def dst(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def tzname(self, dt: datetime | None) -> str | None:
+        return None
 
 
 def judge(evaluated_at: object, trace_id: object = "t1") -> dict:
@@ -151,9 +165,45 @@ class TargetDateJstTest(unittest.TestCase):
             target_date_jst(datetime(2026, 11, 25))
         self.assertEqual(str(cm.exception), "日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）")
 
+    def test_tj04_not_a_datetime_is_not_a_date_error(self) -> None:
+        for value, shown in [(date(2026, 11, 25), "datetime.date(2026, 11, 25)"), ("2026-11-25", "'2026-11-25'")]:
+            with self.subTest(value=value), self.assertRaises(CoreInputError) as cm:
+                target_date_jst(value)  # type: ignore[arg-type]
+            self.assertEqual(cm.exception.code, CoreInputErrorCode.NOT_A_DATE)
+            self.assertIsNone(cm.exception.expected)
+            self.assertEqual(cm.exception.actual, value)
+            self.assertEqual(str(cm.exception), f"日時（datetime）で渡してください（値: {shown}）")
+
+    def test_tj05_tzinfo_without_offset_is_naive(self) -> None:
+        # 実行環境のタイムゾーンで黙って読まない（D-88）
+        dt = datetime(2026, 11, 25, 20, 0, tzinfo=_NoOffset())
+        with self.assertRaises(ValueError) as cm:
+            target_date_jst(dt)
+        self.assertEqual(str(cm.exception), f"日時にタイムゾーンがありません（値: {dt!r}）")
 
 
 class UtcConversionTest(unittest.TestCase):
+    def test_tu01_to_utc_iso_rejects_naive_and_non_datetime(self) -> None:
+        with self.assertRaises(ValueError) as cm:
+            to_utc_iso(datetime(2026, 11, 25))
+        self.assertEqual(str(cm.exception), "日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）")
+        with self.assertRaises(CoreInputError) as cm:
+            to_utc_iso(date(2026, 11, 25))  # type: ignore[arg-type]
+        self.assertEqual(cm.exception.code, CoreInputErrorCode.NOT_A_DATE)
+        self.assertEqual(str(cm.exception), "日時（datetime）で渡してください（値: datetime.date(2026, 11, 25)）")
+
+    def test_tu02_parse_utc_messages(self) -> None:
+        cases = [
+            ("2026-11-26T01:00:00", "日時にタイムゾーンがありません（値: '2026-11-26T01:00:00'）"),
+            ("not-a-date", "日時として読めません（値: 'not-a-date'）"),
+            ("9999-12-31T23:59:59-01:00", "日時として読めません（値: '9999-12-31T23:59:59-01:00'）"),
+            (1764118800, "日時として読めません（値: 1764118800）"),
+        ]
+        for value, message in cases:
+            with self.subTest(value=value), self.assertRaises(ValueError) as cm:
+                parse_utc(value)  # type: ignore[arg-type]
+            self.assertEqual(str(cm.exception), message)
+
     def test_tu03_parse_utc_keeps_microseconds_and_truncates_beyond(self) -> None:
         # datetime はマイクロ秒までしか持てない。7桁目からは切り捨て（キーは normalize_utc_iso で全桁: D-86）
         self.assertEqual(

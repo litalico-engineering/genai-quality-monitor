@@ -1,6 +1,7 @@
 """日時の扱い。イベントは UTC、日次の基準日判定は JST で行う。
 
 文字列の日時は RFC 3339 の date-time（正本スキーマの `format: date-time`）として読む（D-86）。
+文言は設計 3-15 の形（D-88）。
 """
 
 from __future__ import annotations
@@ -8,6 +9,8 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
+
+from .errors import CoreInputError, CoreInputErrorCode
 
 JST = ZoneInfo("Asia/Tokyo")
 
@@ -25,6 +28,25 @@ def _unreadable(value: object) -> ValueError:
 
 def _no_timezone(value: object) -> ValueError:
     return ValueError(f"日時にタイムゾーンがありません（値: {value!r}）")
+
+
+def _require_aware(dt: object) -> datetime:
+    """aware な datetime であることを確かめる（D-88）。
+
+    `datetime` でなければ（`date` や文字列も）`CoreInputError(NOT_A_DATE)`。
+    タイムゾーンの判定は `utcoffset()` で行う。`tzinfo` があっても `utcoffset()` が `None` なら naive
+    （Python の定義）で、`astimezone` が実行環境のタイムゾーンとみなしてしまうため。
+    """
+    if not isinstance(dt, datetime):
+        raise CoreInputError(
+            CoreInputErrorCode.NOT_A_DATE,
+            expected=None,
+            actual=dt,
+            message=f"日時（datetime）で渡してください（値: {dt!r}）",
+        )
+    if dt.utcoffset() is None:
+        raise _no_timezone(dt)
+    return dt
 
 
 def _parse(timestamp: object) -> tuple[datetime, str]:
@@ -66,14 +88,11 @@ def normalize_utc_iso(timestamp: str) -> str:
 
 
 def to_utc_iso(dt: datetime) -> str:
-    if dt.tzinfo is None:
-        raise ValueError("naive datetime は扱いません")
+    _require_aware(dt)
     return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def target_date_jst(dt: datetime) -> date:
-    """基準日判定用の JST 日付。タイムゾーンの無い日時は ValueError（文言は 3-15: D-25 R1）。"""
-    if dt.tzinfo is None:
-        raise ValueError(f"日時にタイムゾーンがありません（値: {dt!r}）")
-    return dt.astimezone(JST).date()
+    """基準日判定用の JST 日付。文言は 3-15（D-25 R1・D-88）。"""
+    return _require_aware(dt).astimezone(JST).date()
 
