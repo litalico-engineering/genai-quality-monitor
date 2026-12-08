@@ -65,6 +65,7 @@ flowchart LR
         I1["compute_idempotency_key"]:::exist
         I2["target_date_jst"]:::exist
         I3["purge_cutoffs"]
+        I5["pool_since"]
         I4["round_for_compare"]
     end
 
@@ -97,7 +98,7 @@ flowchart LR
 | `benchmark.py` | `compare_with_baseline` / `is_degraded` / `summarize_runs` | 1件の差分、デグレか、実行1回分のまとめ | ベースライン突合 |
 | `calibration.py` | `build_thumbs_down_rows` | 人が悪いとした評価の一覧 | 人間フィードバックの並記 |
 | `report.py` | `build_daily_report` | レポートの中身を組み立てる | レポート生成 |
-| `idempotency.py` / `timeutil.py` / `retention.py` / `rounding.py` | `compute_idempotency_key` / `target_date_jst` / `purge_cutoffs` / `round_for_compare` | 冪等性キー、JST の基準日、削除の基準日、閾値と比べる前の丸め | — |
+| `idempotency.py` / `timeutil.py` / `retention.py` / `rounding.py` | `compute_idempotency_key` / `target_date_jst` / `purge_cutoffs`・`pool_since` / `round_for_compare` | 冪等性キー、JST の基準日、削除の基準日、閾値と比べる前の丸め | — |
 
 ---
 
@@ -657,13 +658,14 @@ def build_daily_report(inp: DailyReportInput) -> Report
 | `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。`feedback` で `trace_id` が無い（null）ときは、捨てずに **`feedback#{product_id}/{message_id}#{UTC に正規化した timestamp}`** を使う（ADR 0001 6章・8章の暫定。本番の形は U11 で確認する。D-29）。それでも必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み |
 | `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。タイムゾーンの無い日時は `ValueError`（文言は 3-15、D-25 R1） | 🟧 実装済み（文言は実装のときに 3-15 の形へ直す） |
 | `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **`today − 366 × retention_years` 日**、テストセットは `today − pool_retention_days`（90日）。どちらも日数で数える。各リポジトリの `purge_before` は「この日より前」を消すので、前日（基準日）から数えて、評価・人間評価・アラートは 366 × `retention_years` 日分、テストセットは `pool_retention_days` 日分が残る。1年を 366 日で数えるのは、2/29 をまたいでも1年分を必ず残すため（閏日をまたがなければ1年と1日が残る: D-81）。`IngestLedger.purge_before` には `evaluations` の日付を渡し、台帳に記録した基準日で消す（F10・D-52）。エラーはなし（`today` は cli が決める日付、日数・年数は検証済み: D-48） | 🟧 実装済み |
+| `pool_since` | `(base_date: date, cfg: DetectionConfig) -> date` | 回帰の件を選ぶ起点（`sample_pool` の `since`）。`base_date − (pool_retention_days − 1)` で、基準日を含めて `pool_retention_days` 日分になる。`purge_cutoffs(基準日の翌日).benchmark_pool` と同じ日になる（D-46・D-82）。エラーはなし（`purge_cutoffs` と同じ: D-48） | 🟧 実装済み |
 | `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32）。エラーはなし（前提「有限の数」は `round_for_compare` と同じ: D-48） | 済 |
 | `round_for_compare` | `(x: float) -> float` | `Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)` を float に戻す。Python の `round()` は偶数丸めで、`2.675` が `2.67` になるなど四捨五入にならないため使わない。負の数は 0 から遠い側へ丸める（−0.295 → −0.30）。丸めた結果が 0 のときは `0.0` を返す（`−0.0` にしない。丸めた差はレポートにも出すので、`−0.004` が `-0.00` と表示されないようにする: PR #7 R1）。エラーはなし。前提「有限の数」は、スコアがマッピングの値からしか作られず、マッピング・閾値の `nan`・`inf` を Config の検証で弾く（D-47）ので保証される（D-48） | 済 |
 | `round_decimal_for_compare` | `(x: Decimal) -> Decimal` | `round_for_compare` の `Decimal` 版。`Decimal` のまま出した平均や差を、float に戻さずに丸める（検知の①〜④・回帰の実行の判定: D-67・D-68）。結果が 0 なら符号を落とす | 🟧 実装済み |
 | `decimal_mean` | `(total: float, count: int) -> Decimal` | `Decimal(str(total)) ÷ Decimal(count)` を `Decimal` のまま返す（丸めない）。検知の①〜③と、レポートの日別推移の平均が同じ式を使う（D-54・D-67・D-72）。前提 `count ≥ 1` は呼び出し側が件数0を先に見て保証する（D-48） | これから |
 | `decimal_percent` | `(part: int, whole: int) -> Decimal` | `Decimal(part) × 100 ÷ Decimal(whole)` を `Decimal` のまま返す（丸めない）。小数の率に 100 を掛けない（D-24）。検知の④と、レポートの即0点率・人間bad率が同じ式を使う（D-72）。前提 `whole ≥ 1` は呼び出し側が保証する（D-48） | これから |
 
-`diff_for_compare`・`round_for_compare`・`round_decimal_for_compare`・`decimal_mean`・`decimal_percent` は `core/rounding.py` に、`purge_cutoffs` は `core/retention.py` に置く（`PurgeCutoffs` の型は `core/models.py`）。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ（`alert_runs` は `alerts` の日付で一緒に消す: D-44）。
+`diff_for_compare`・`round_for_compare`・`round_decimal_for_compare`・`decimal_mean`・`decimal_percent` は `core/rounding.py` に、`purge_cutoffs`・`pool_since` は `core/retention.py` に置く（`PurgeCutoffs` の型は `core/models.py`）。`PurgeCutoffs` は `evaluations` / `feedbacks` / `alerts` / `benchmark_pool` の4つの日付を持つ（`alert_runs` は `alerts` の日付で一緒に消す: D-44）。
 
 ---
 
@@ -695,6 +697,7 @@ flowchart LR
     subgraph BEN["🟢 benchmark"]
         b1["resolve_product_config"]
         b2["score_one"]
+        b0["pool_since"]
         b3["compare_with_baseline"]
         b4["summarize_runs"]
     end
@@ -704,7 +707,7 @@ flowchart LR
     CLI ==>|検証済み Config・基準日・run_id| ING & DAY & BEN & PUR
 
     classDef co fill:#ffedd5,stroke:#ea580c,color:#1f2937
-    class v1,v2,td,i1,i2,i3,d1,d2,d3,d4,d5,b1,b2,b3,b4,p1 co
+    class v1,v2,td,i1,i2,i3,d1,d2,d3,d4,d5,b0,b1,b2,b3,b4,p1 co
 ```
 
 | コアの関数 | cli | ingest | daily | benchmark | purge |
@@ -715,7 +718,7 @@ flowchart LR
 | `score_one` | | ● | | ● | |
 | `discover_products` / `aggregate_daily` / `detect` | | | ● | | |
 | `build_thumbs_down_rows` / `build_daily_report` | | | ● | | |
-| `compare_with_baseline` / `summarize_runs` | | | | ● | |
+| `pool_since` / `compare_with_baseline` / `summarize_runs` | | | | ● | |
 | `purge_cutoffs` | | | | | ● |
 | `compute_idempotency_key` | （⚪ `EventSource` の実装が呼ぶ: F1） | | | | |
 
@@ -937,7 +940,7 @@ sequenceDiagram
     participant SC as 🟠 scoring
     participant BM as 🟠 benchmark
 
-    M->>BR: sample_pool(件数, since=基準日−89日, trace_ids=指定があれば)（D-31）
+    M->>BR: sample_pool(件数, since=pool_since(基準日), trace_ids=指定があれば)（D-31・D-82）
     BR-->>M: テストセット（基準スコア）
     loop 1件ずつ
         M->>ER: get(trace_id)
@@ -975,7 +978,7 @@ sequenceDiagram
 def benchmark(kind, pool, evaluations, contents, judge, new_scoring: ScoringConfig,
               ctx: RunContext, det: DetectionConfig, sample_size: int, base_date,
               trace_ids: Sequence[str] | None = None) -> BenchmarkReport:
-    entries = pool.sample_pool(sample_size, since=base_date - timedelta(days=det.pool_retention_days - 1),
+    entries = pool.sample_pool(sample_size, since=pool_since(base_date, det),  # 🟠 削除の基準日と同じ日（D-82）
                                trace_ids=trace_ids)                # [P] 指定があればその件だけ（D-31）
     configs, results = {}, []
     for e in entries:

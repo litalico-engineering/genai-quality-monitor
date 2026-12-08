@@ -476,7 +476,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | PC-01 | 正常系 | 評価・人間評価・アラートは366日前（D-81） | `det` 既定値（`retention_years` 1、`pool_retention_days` 90） | today = 2026-11-27 | `evaluations` / `feedbacks` / `alerts` = 2025-11-26 |
 | PC-03 | 境界値 | 2/29 をまたぐと、残るのはちょうど1年（2/29 を含む366日） | `det` 既定値（`retention_years` 1、`pool_retention_days` 90） | today = 2028-03-01（基準日 2028-02-29） | `evaluations` = 2027-03-01 |
-| PC-07 | 境界値 | テストセットの削除の基準日は、前日（基準日）から回帰の件を選ぶときの起点（基準日 − `pool_retention_days` + 1 日）と同じ日になる。消える件を回帰に使わず、使える件を消さないため（DoD-6-a-2・D-46） | `det` 既定値（`retention_years` 1、`pool_retention_days` 90） | today = 2026-11-27（基準日 2026-11-26）、`pool_retention_days` = 90 | `benchmark_pool` = 2026-08-29（= 2026-11-26 − 89日。3章 3-13-5 の `sample_pool(since=…)` と同じ日） |
+| PC-07 | 境界値 | テストセットの削除の基準日は、前日（基準日）から回帰の件を選ぶときの起点 `pool_since(基準日)` と同じ日になる。消える件を回帰に使わず、使える件を消さないため（DoD-6-a-2・D-46・D-82） | `det` 既定値（`retention_years` 1、`pool_retention_days` 90） | today = 2026-11-27（基準日 2026-11-26）、`pool_retention_days` = 90 | `benchmark_pool` = `pool_since(2026-11-26)` = 2026-08-29 |
 
 ### `compute_idempotency_key`（実装済み）
 

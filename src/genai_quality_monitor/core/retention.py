@@ -25,3 +25,12 @@ def purge_cutoffs(today: date, cfg: DetectionConfig) -> PurgeCutoffs:
         alerts=retained_from,
         benchmark_pool=today - timedelta(days=cfg.pool_retention_days),
     )
+
+
+def pool_since(base_date: date, cfg: DetectionConfig) -> date:
+    """回帰の件を選ぶ起点（sample_pool の since）。基準日を含めて pool_retention_days 日分になる。
+
+    purge_cutoffs(基準日の翌日).benchmark_pool と同じ日になり、消える件を回帰に使わず、
+    使える件を消さない（D-46・D-82）。
+    """
+    return base_date - timedelta(days=cfg.pool_retention_days - 1)

@@ -10,7 +10,7 @@ import unittest
 from datetime import date, timedelta
 
 from genai_quality_monitor.core.models import DetectionConfig
-from genai_quality_monitor.core.retention import purge_cutoffs
+from genai_quality_monitor.core.retention import pool_since, purge_cutoffs
 
 DET = DetectionConfig()
 
@@ -44,12 +44,19 @@ class PurgeCutoffsTest(unittest.TestCase):
     def test_pc06_ninety_days_counted_in_days_across_leap_year(self) -> None:
         self.assertEqual(purge_cutoffs(date(2028, 3, 1), DET).benchmark_pool, date(2027, 12, 2))
 
-    def test_pc07_pool_cutoff_equals_sample_pool_since(self) -> None:
+    def test_pc07_pool_cutoff_equals_pool_since_of_previous_day(self) -> None:
         today = date(2026, 11, 27)
-        base_date = today - timedelta(days=1)
-        since = base_date - timedelta(days=DET.pool_retention_days - 1)  # 3-13-5 の sample_pool(since=…)
-        self.assertEqual(since, date(2026, 8, 29))
-        self.assertEqual(purge_cutoffs(today, DET).benchmark_pool, since)
+        self.assertEqual(pool_since(date(2026, 11, 26), DET), date(2026, 8, 29))
+        self.assertEqual(purge_cutoffs(today, DET).benchmark_pool, date(2026, 8, 29))
+        # 日数・日付を変えても、削除の基準日は前日（基準日）から回帰の件を選ぶ起点と同じ日になる
+        for days in (1, 30, 90, 365):
+            cfg = DetectionConfig(pool_retention_days=days)
+            for today in (date(2026, 11, 27), date(2028, 3, 1), date(2029, 1, 1)):
+                with self.subTest(days=days, today=today):
+                    self.assertEqual(
+                        purge_cutoffs(today, cfg).benchmark_pool,
+                        pool_since(today - timedelta(days=1), cfg),
+                    )
 
     def test_pc08_always_keeps_366_days_through_leap_years(self) -> None:
         # 閏日を2回（2028-02-29・2032-02-29）含む6年分の毎日で、基準日から数えて 366 日（= 365 日以上）残る
@@ -73,6 +80,14 @@ class PurgeCutoffsTest(unittest.TestCase):
             purge_cutoffs(date(2026, 11, 27), DetectionConfig(pool_retention_days=30)).benchmark_pool,
             date(2026, 10, 28),
         )
+
+    def test_pc11_pool_since_keeps_pool_retention_days_including_base_date(self) -> None:
+        for days in (1, 30, 90):
+            base_date = date(2028, 3, 1)
+            since = pool_since(base_date, DetectionConfig(pool_retention_days=days))
+            with self.subTest(days=days):
+                self.assertEqual((base_date - since).days + 1, days)
+        self.assertEqual(pool_since(date(2028, 3, 1), DET), date(2027, 12, 3))
 
 
 if __name__ == "__main__":
