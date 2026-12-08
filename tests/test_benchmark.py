@@ -153,6 +153,24 @@ class CompareWithBaselineTest(CoreInputErrorAssertions):
             "config_change では Judge の版を指定できません（モデル: judge-x, プロンプト: なし）",
         )
 
+    def test_cb18_judge_change_without_judge_versions_is_rejected(self) -> None:
+        ctx = replace(CTX_JUDGE, new_judge_model_id=None, new_judge_prompt_version=None)
+        with self.assertRaises(CoreInputError) as cm:
+            compare_with_baseline(entry(), scored(config_version="v1"), ctx)
+        self.assertCoreInputError(
+            cm, CoreInputErrorCode.KIND_CONTEXT_MISMATCH, None, (None, None),
+            "judge_change では Judge の版が必要です（モデル: なし, プロンプト: なし）",
+        )
+
+    def test_cb19_judge_change_with_one_judge_version_is_rejected(self) -> None:
+        ctx = replace(CTX_JUDGE, new_judge_prompt_version=None)
+        with self.assertRaises(CoreInputError) as cm:
+            compare_with_baseline(entry(), scored(config_version="v1"), ctx)
+        self.assertCoreInputError(
+            cm, CoreInputErrorCode.KIND_CONTEXT_MISMATCH, None, ("judge-x", None),
+            "judge_change では Judge の版が必要です（モデル: judge-x, プロンプト: なし）",
+        )
+
     def test_cb09_diff_uses_decimal_and_is_degraded(self) -> None:
         result = compare_with_baseline(entry(adjusted=3.5), scored(adjusted=3.205), CTX_CONFIG)
         self.assertEqual(result.diff, -0.295)

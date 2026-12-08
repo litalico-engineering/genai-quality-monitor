@@ -569,7 +569,7 @@ def compare_with_baseline(
 | | |
 |---|---|
 | 役割 | テストセットの1件の基準スコアと、新しいスコアを並べる。差分は2つ持つ: **`diff` = 調整後スコアの差**（新 − 基準。デグレ判定に使う）、**`flat_diff` = フラットスコアの差**（重みの影響かマッピングの影響かを切り分けるために記録する）（D-30） |
-| 規則 | ・`entry.trace_id` と `scored.trace_id` が違えば `CoreInputError(TRACE_ID_MISMATCH)`<br/>・`entry.product_id` と `scored.product_id` が違えば `CoreInputError(PRODUCT_MISMATCH)`。`product_id` は `entry`（テストセット）から取る（F6・D-51）<br/>・確かめる順は `trace_id` → `product_id` → `kind` と Judge の版（最初に見つかった1つを投げる）<br/>・`base_adjusted_score` / `base_flat_score` は `entry` の基準スコア、`new_adjusted_score` / `new_flat_score` は `scored.result` の調整後・フラットスコア<br/>・`ctx.kind` が `config_change` なのに Judge のモデル・プロンプト版が入っていれば `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-24）<br/>・`diff` / `flat_diff` は `diff_for_compare(新, 基準)` で取る（float で引かない。D-32）<br/>・`base_config_version` は `entry.config_version`（`judge_change` では main が基準スコアを今の Config で計算し直した entry を渡すので、今の版になる: D-42）、`new_config_version` は `scored.config_version`<br/>・Judge のモデル・プロンプト版は `judge_change` のときだけ入れる |
+| 規則 | ・`entry.trace_id` と `scored.trace_id` が違えば `CoreInputError(TRACE_ID_MISMATCH)`<br/>・`entry.product_id` と `scored.product_id` が違えば `CoreInputError(PRODUCT_MISMATCH)`。`product_id` は `entry`（テストセット）から取る（F6・D-51）<br/>・確かめる順は `trace_id` → `product_id` → `kind` と Judge の版（最初に見つかった1つを投げる）<br/>・`base_adjusted_score` / `base_flat_score` は `entry` の基準スコア、`new_adjusted_score` / `new_flat_score` は `scored.result` の調整後・フラットスコア<br/>・`ctx.kind` が `config_change` なのに Judge のモデル・プロンプト版が入っていれば `CoreInputError(KIND_CONTEXT_MISMATCH)`（D-24）<br/>・`ctx.kind` が `judge_change` なのに Judge のモデル・プロンプト版のどちらかが無ければ `CoreInputError(KIND_CONTEXT_MISMATCH)`（どの Judge で評価したかが記録に残らないため: D-71）<br/>・`diff` / `flat_diff` は `diff_for_compare(新, 基準)` で取る（float で引かない。D-32）<br/>・`base_config_version` は `entry.config_version`（`judge_change` では main が基準スコアを今の Config で計算し直した entry を渡すので、今の版になる: D-42）、`new_config_version` は `scored.config_version`<br/>・Judge のモデル・プロンプト版は `judge_change` のときだけ入れる |
 
 ### `is_degraded`
 
@@ -1210,7 +1210,7 @@ class CoreInputError(ValueError):
 | `PRODUCT_MISMATCH` | `aggregate_daily` | 引数の `product_id` / データの `product_id`（データが1プロダクト分のとき。混在は `MIXED_PRODUCTS` を先に返す: D-66） | `product_id が一致しません（指定: {expected}, データ: {actual}）` |
 | `MIXED_PRODUCTS` | `daily_stats` / `aggregate_daily` / `build_thumbs_down_rows` | `None` / 出てきた `product_id` の一覧（昇順） | `1プロダクト分のデータに複数の product_id が含まれています（{一覧}）` |
 | `TRACE_ID_MISMATCH` | `compare_with_baseline` | テストセットの `trace_id` / 新スコアの `trace_id` | `trace_id が一致しません（テストセット: {expected}, 新スコア: {actual}）` |
-| `KIND_CONTEXT_MISMATCH` | `compare_with_baseline` | `None` / （モデル, プロンプト） | `config_change では Judge の版を指定できません（モデル: {モデル}, プロンプト: {プロンプト}）`（無い側は `なし`） |
+| `KIND_CONTEXT_MISMATCH` | `compare_with_baseline` | `None` / （モデル, プロンプト） | `config_change` で版がある: `config_change では Judge の版を指定できません（モデル: {モデル}, プロンプト: {プロンプト}）`。`judge_change` で版が欠けている: `judge_change では Judge の版が必要です（モデル: {モデル}, プロンプト: {プロンプト}）`（D-71）。どちらも無い側は `なし` |
 | `MIXED_RUN` | `summarize_runs` | `None` / 混ざった値の一覧（昇順） | `1つの run_id に異なる {項目名} が混ざっています（run_id: {run_id}, 値: {一覧}）`。項目名は `kind` → `new_config_version` → `executed_at_utc` → `new_judge_model_id` → `new_judge_prompt_version` の順に確かめ、最初に見つかったもの |
 
 ### `IdempotencyKeyError`（既存）

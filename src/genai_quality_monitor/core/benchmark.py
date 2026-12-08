@@ -27,6 +27,7 @@ def compare_with_baseline(
     """テストセットの1件の基準スコアと新スコアを並べる。差は diff_for_compare で取る。
 
     確かめる順は trace_id → product_id → kind と Judge の版。product_id はテストセットから取る（D-51）。
+    Judge の版は judge_change では両方必須、config_change では指定できない（D-24・D-71）。
     """
     if entry.trace_id != scored.trace_id:
         raise CoreInputError(
@@ -44,13 +45,21 @@ def compare_with_baseline(
         )
     judge_versions = (ctx.new_judge_model_id, ctx.new_judge_prompt_version)
     is_judge_change = ctx.kind is BenchmarkKind.JUDGE_CHANGE
+    model, prompt = (_or_nashi(v) for v in judge_versions)
     if not is_judge_change and any(v is not None for v in judge_versions):
-        model, prompt = (_or_nashi(v) for v in judge_versions)
         raise CoreInputError(
             CoreInputErrorCode.KIND_CONTEXT_MISMATCH,
             expected=None,
             actual=judge_versions,
             message=f"config_change では Judge の版を指定できません（モデル: {model}, プロンプト: {prompt}）",
+        )
+    if is_judge_change and any(v is None for v in judge_versions):
+        # どの Judge で評価したかが記録に残らなくなるので、片方でも欠けていれば誤り（D-71）
+        raise CoreInputError(
+            CoreInputErrorCode.KIND_CONTEXT_MISMATCH,
+            expected=None,
+            actual=judge_versions,
+            message=f"judge_change では Judge の版が必要です（モデル: {model}, プロンプト: {prompt}）",
         )
 
     result = scored.result

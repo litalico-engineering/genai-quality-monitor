@@ -168,6 +168,7 @@ def main(argv: list[str] | None = None) -> int:
             base_config_version=entry.config_version,
             new_config_version="placeholder",
             new_judge_model_id=jr.judge_model_id,
+            new_judge_prompt_version=jr.judge_prompt_version,
         ))
     runs = benchmark.list_run_results(run_id)
     print(f"[Benchmark] 回帰結果 {len(runs)} 件 / 90日超の削除 "
