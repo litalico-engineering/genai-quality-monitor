@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import unittest
 from dataclasses import replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Mapping, Sequence
 
 from genai_quality_monitor.core.calibration import build_thumbs_down_rows
@@ -70,7 +70,8 @@ def E(
         message_id=message_id or f"m-{trace_id}",
         product_id=product_id,
         idempotency_key=f"judge#{trace_id}",
-        evaluated_at_utc=datetime(day.year, day.month, day.day, 3, tzinfo=timezone.utc),
+        # JST の朝（UTC では前の日）にして、UTC の日付と取り違えたら分かるようにする
+        evaluated_at_utc=datetime(day.year, day.month, day.day, tzinfo=timezone.utc) - timedelta(hours=4),
         target_date_jst=day,
         adjusted_score=adjusted,
         adjusted_score_unclamped=unclamped,
@@ -183,14 +184,26 @@ class ThumbsDownOrderTest(unittest.TestCase):
         self.assertEqual([r.trace_id for r in result], ["t1", "t2"])
 
     def test_td14_row_carries_judge_scoring_as_is(self) -> None:
-        result = rows(E("t1", adjusted=2.0, unclamped=2.0, feedbacks=[down("k1")],
+        result = rows(E("t1", d(11, 20), adjusted=2.0, unclamped=2.0, feedbacks=[down("k1")], message_id="m-x",
                         qc_scores={"QC-01": 2.0}, qc_reasons={"QC-01": "根拠が無い"}))
         row = result[0]
+        self.assertEqual(row.target_date, d(11, 20))
+        self.assertEqual(row.message_id, "m-x")
         self.assertEqual(row.adjusted_score, 2.0)
         self.assertEqual(row.adjusted_score_unclamped, 2.0)
         self.assertIs(row.hard_gate_triggered, False)
         self.assertEqual(row.qc_scores["QC-01"], 2.0)
         self.assertEqual(row.qc_reasons["QC-01"], "根拠が無い")
+
+    def test_td24_hard_gate_row_carries_flag_and_none(self) -> None:
+        result = rows(E("t1", adjusted=0.0, unclamped=None, feedbacks=[down("k1")],
+                        qc_scores={"QC-01": 0.0}, qc_reasons={"QC-01": "事実と異なる"}))
+        row = result[0]
+        self.assertEqual(row.adjusted_score, 0.0)
+        self.assertIsNone(row.adjusted_score_unclamped)
+        self.assertIs(row.hard_gate_triggered, True)
+        self.assertEqual(row.qc_scores["QC-01"], 0.0)
+        self.assertEqual(row.qc_reasons["QC-01"], "事実と異なる")
 
     def test_td22_row_carries_evaluation_product_id(self) -> None:
         # レポート生成が、ほかの入力と同じプロダクトかを確かめるため（D-74）

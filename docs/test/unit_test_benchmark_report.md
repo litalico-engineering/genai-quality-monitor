@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
 **関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69・D-70・D-71・D-72・D-73・D-74・D-75・D-76・D-77・D-81・D-82・D-83・D-84・D-90](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
-この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全171件）。
+この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全172件）。
 
 ---
 
@@ -272,8 +272,9 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | TD-11 | 正常系 | — | 調整後スコアが同じなら、止める前の値の高い順 | E(t1, 0.0, −5.0, [down])、E(t2, 0.0, −0.5, [down]) | (t2, t1) の順 |
 | TD-12 | 正常系 | — | 止める前の値が None（即0点）のものは、同じ調整後スコアの中で最後 | E(t1, 0.0, None, [down])、E(t2, 0.0, −5.0, [down]) | (t2, t1) の順 |
 | TD-13 | 正常系 | — | 調整後スコアも止める前の値も同じなら `trace_id` の昇順 | E(t2, 3.0, 3.0, [down])、E(t1, 3.0, 3.0, [down]) | (t1, t2) の順 |
-| TD-14 | 正常系 | — | 行に Judge の採点（調整後・止める前・即0点・QCごとのスコアと判定理由）がそのまま入る | E(t1, 11/26, 2.0, 2.0, QC-01 = 2.0・理由 "根拠が無い", [down]) | `adjusted_score=2.0`、`adjusted_score_unclamped=2.0`、`hard_gate_triggered=false`、`qc_scores["QC-01"]=2.0`、`qc_reasons["QC-01"]="根拠が無い"` |
+| TD-14 | 正常系 | TD-24 | 行に評価の日付・`message_id` と Judge の採点（調整後・止める前・即0点・QCごとのスコアと判定理由）がそのまま入る | E(t1, 11/20, 2.0, 2.0, msg m-x, QC-01 = 2.0・理由 "根拠が無い", [down]) | `target_date=2026-11-20`、`message_id="m-x"`、`adjusted_score=2.0`、`adjusted_score_unclamped=2.0`、`hard_gate_triggered=false`、`qc_scores["QC-01"]=2.0`、`qc_reasons["QC-01"]="根拠が無い"` |
 | TD-15 | 境界値 | TD-23 | 日をまたいだ付け直しは数えず、最初の日の thumbs_down で載る（D-64） | E(t1, 11/25, …, [down(k1, 11/25 09:00) "A", up(u1, 11/26 10:00)]) | 1行（t1）、`comments=("A",)` |
+| TD-24 | 境界値 | TD-14 | 即0点の行には、即0点の印と止める前の値 `None` がそのまま入る | E(t1, 11/26, 0.0, None, QC-01 = 0.0・理由 "事実と異なる", [down]) | `adjusted_score=0.0`、`adjusted_score_unclamped=None`、`hard_gate_triggered=true`、`qc_scores["QC-01"]=0.0`、`qc_reasons["QC-01"]="事実と異なる"` |
 | TD-16 | 異常系 | — | 1プロダクト分のはずのデータに複数のプロダクトが混ざっていたら誤り（P8） | E(t1, 11/26, …, [down], product_b)、E(t2, 11/26, …, [down], product_a) | `CoreInputError`、`code=MIXED_PRODUCTS`、`expected=None`、`actual=("product_a", "product_b")`、文言 `1プロダクト分のデータに複数の product_id が含まれています（product_a, product_b）` |
 | TD-17 | 境界値 | TD-07 | 日時が同じなら `idempotency_key` の大きいほうを採り、入力の順番によらない（D-64） | E(t1, 11/26, …, [down(k1, 11/26 10:00) "A", down(k2, 11/26 10:00) "B"])。この順と逆の順の2通りで渡す | どちらの順でも 1行、`comments=("B",)` |
 | TD-18 | 正常系 | TD-01 | 同じ 👎 が複数の評価に付いていれば、各行にその行数を出す（D-37） | E(t1, 11/26, msg m1, …, [down(k1)])、E(t2, 11/26, msg m1, …, [down(k1)]) | 2行、どちらも `shared_feedback_rows=2` |
