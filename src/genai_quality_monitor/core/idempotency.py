@@ -9,39 +9,54 @@ Conditional Write でこのキーの存在をチェックする。
 - feedback は `trace_id` が null になり得る（正本スキーマ上）。その場合は
   `product_id` + `message_id` を代わりに使う（ADR に記載がないため要確認）
 - judge_result（モック用の暫定イベント）は `evaluated_at` を timestamp とみなす
-- timestamp は UTC の ISO 8601 に正規化してから使う（`+09:00` と `Z` の表記ゆれ対策）
+- timestamp は RFC 3339 として読み、UTC の `Z` 付きにそろえてから使う（`+09:00` と `Z` の表記ゆれ対策）。
+  小数秒は全桁を残す（D-86）
+- キーに入れる ID は英数字・`_`・`-` だけ（D-79 と同じ）。区切りの `#`・`/` が値に入ると、
+  別のイベントが同じキーになるため（D-87）
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any, Mapping
 
 from .models import EventType
-from .timeutil import parse_utc, to_utc_iso
+from .timeutil import normalize_utc_iso
+
+_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
 class IdempotencyKeyError(ValueError):
-    """冪等性キーを作るための項目が足りない。"""
+    """冪等性キーを作るための項目が足りない・不正。"""
 
 
-def _require(value: Any, name: str) -> str:
-    if not isinstance(value, str) or not value:
+def _present(value: Any) -> bool:
+    """項目がある（None でも空文字でもない）か。"""
+    return value is not None and value != ""
+
+
+def _require_id(value: Any, name: str) -> str:
+    if not _present(value):
         raise IdempotencyKeyError(f"{name} がありません")
+    if not isinstance(value, str) or not _ID.fullmatch(value):
+        raise IdempotencyKeyError(f"{name} に使えない文字があります（値: {value!r}）")
     return value
 
 
 def _normalize_ts(value: Any, name: str) -> str:
+    if not _present(value):
+        raise IdempotencyKeyError(f"{name} がありません")
     try:
-        return to_utc_iso(parse_utc(_require(value, name)))
-    except IdempotencyKeyError:
-        raise
+        return normalize_utc_iso(value)
     except ValueError as e:
-        raise IdempotencyKeyError(f"{name} が不正です: {e}") from e
+        # 文字列でない値・RFC 3339 の形でない値・範囲の外の日時をまとめて扱う（D-85）。
+        # 文言は固定し、Python の例外メッセージは付けない（3-15）。値は repr() で書く（D-25 U4）。
+        raise IdempotencyKeyError(f"{name} が不正な日時です（値: {value!r}）") from e
 
 
 def compute_idempotency_key(event_type: str, payload: Mapping[str, Any]) -> str:
     if event_type == EventType.JUDGE_RESULT:
-        trace_id = _require(payload.get("trace_id"), "trace_id")
+        trace_id = _require_id(payload.get("trace_id"), "trace_id")
         ts = _normalize_ts(payload.get("evaluated_at"), "evaluated_at")
         return f"{event_type}#{trace_id}#{ts}"
 
@@ -50,8 +65,8 @@ def compute_idempotency_key(event_type: str, payload: Mapping[str, Any]) -> str:
         raise IdempotencyKeyError("identity がありません")
     ts = _normalize_ts(payload.get("timestamp"), "timestamp")
     trace_id = identity.get("trace_id")
-    if event_type == EventType.FEEDBACK and not trace_id:
-        product_id = _require(identity.get("product_id"), "identity.product_id")
-        message_id = _require(identity.get("message_id"), "identity.message_id")
+    if event_type == EventType.FEEDBACK and not _present(trace_id):
+        product_id = _require_id(identity.get("product_id"), "identity.product_id")
+        message_id = _require_id(identity.get("message_id"), "identity.message_id")
         return f"{event_type}#{product_id}/{message_id}#{ts}"
-    return f"{event_type}#{_require(trace_id, 'identity.trace_id')}#{ts}"
+    return f"{event_type}#{_require_id(trace_id, 'identity.trace_id')}#{ts}"

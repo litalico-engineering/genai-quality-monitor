@@ -655,8 +655,8 @@ def build_daily_report(inp: DailyReportInput) -> Report
 
 | 関数 | シグネチャ | 規則 | 状態 |
 |---|---|---|---|
-| `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。`feedback` で `trace_id` が無い（null）ときは、捨てずに **`feedback#{product_id}/{message_id}#{UTC に正規化した timestamp}`** を使う（ADR 0001 6章・8章の暫定。本番の形は U11 で確認する。D-29）。それでも必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み |
-| `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。タイムゾーンの無い日時は `ValueError`（文言は 3-15、D-25 R1） | 🟧 実装済み（文言は実装のときに 3-15 の形へ直す） |
+| `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。timestamp は RFC 3339 の date-time として読み、UTC の `Z` 付きにそろえ、小数秒は全桁を残す（末尾の 0 は落とす: D-86）。キーに入れる ID は英数字・`_`・`-` だけ（D-79 と同じ。区切りの `#`・`/` が値に入ると別のイベントが同じキーになるため: D-87）。`feedback` で `trace_id` が無い（null）ときは、捨てずに **`feedback#{product_id}/{message_id}#{UTC に正規化した timestamp}`** を使う（ADR 0001 6章・8章の暫定。本番の形は U11 で確認する。D-29）。それでも必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み |
+| `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。`datetime` でなければ `CoreInputError(NOT_A_DATE)`、タイムゾーンの無い日時（`utcoffset()` が `None`）は `ValueError`（文言は 3-15、D-25 R1・D-88） | 🟧 実装済み |
 | `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **`today − 366 × retention_years` 日**、テストセットは `today − pool_retention_days`（90日）。どちらも日数で数える。各リポジトリの `purge_before` は「この日より前」を消すので、前日（基準日）から数えて、評価・人間評価・アラートは 366 × `retention_years` 日分、テストセットは `pool_retention_days` 日分が残る。1年を 366 日で数えるのは、2/29 をまたいでも1年分を必ず残すため（閏日をまたがなければ1年と1日が残る: D-81）。`IngestLedger.purge_before` には `evaluations` の日付を渡し、台帳に記録した基準日で消す（F10・D-52）。`AlertRepository.purge_before` には `alerts` の日付を渡し、アラートが発火した日（`alerts`・`alert_runs` の `target_date_jst`。検知の基準日）で消す（F9・D-83）。エラー: `today` が `date` でなければ（時刻付きの `datetime` も）`CoreInputError(NOT_A_DATE)`（データを消す基準なので D-48 の例外にする: D-84）。日数・年数は検証済みなので確かめない（D-48） | 🟧 実装済み |
 | `pool_since` | `(base_date: date, cfg: DetectionConfig) -> date` | 回帰の件を選ぶ起点（`sample_pool` の `since`）。`base_date − (pool_retention_days − 1)` で、基準日を含めて `pool_retention_days` 日分になる。`purge_cutoffs(基準日の翌日).benchmark_pool` と同じ日になる（D-46・D-82）。エラーはなし（`purge_cutoffs` と同じ: D-48） | 🟧 実装済み |
 | `diff_for_compare` | `(new: float, base: float) -> float` | `Decimal(str(new)) - Decimal(str(base))` を float に戻す。閾値と比べる差（回帰の `diff` / `flat_diff`）は必ずこれで取ってから `round_for_compare` に渡す（P6・D-32）。エラーはなし（前提「有限の数」は `round_for_compare` と同じ: D-48） | 済 |
@@ -1233,17 +1233,28 @@ class CoreInputError(ValueError):
 | `KIND_CONTEXT_MISMATCH` | `compare_with_baseline` | `None` / （モデル, プロンプト） | `config_change` で版がある: `config_change では Judge の版を指定できません（モデル: {モデル}, プロンプト: {プロンプト}）`。`judge_change` で版が欠けている: `judge_change では Judge の版が必要です（モデル: {モデル}, プロンプト: {プロンプト}）`（D-71）。どちらも無い側は `なし` |
 | `MIXED_RUN` | `summarize_runs` | `None` / 混ざった値の一覧（昇順） | `1つの run_id に異なる {項目名} が混ざっています（run_id: {run_id}, 値: {一覧}）`。項目名は `kind` → `new_config_version` → `executed_at_utc` → `new_judge_model_id` → `new_judge_prompt_version` の順に確かめ、最初に見つかったもの |
 | `NOT_A_DATE` | `purge_cutoffs` | `None` / 渡された `today`（`date` でないもの。時刻付きの `datetime` も: D-84） | `today は時刻の無い日付（date）で渡してください（値: {値}）` |
+| `NOT_A_DATE` | `target_date_jst` / `to_utc_iso` | `None` / 渡された値（`datetime` でないもの。`date`・文字列も: D-88） | `日時（datetime）で渡してください（値: {値}）` |
 
 ### `IdempotencyKeyError`（既存）
 
 | 条件 | 文言 |
 |---|---|
-| 項目が無い・空 | `{項目名} がありません`（例: `identity.trace_id がありません`） |
-| 日時として読めない | `{項目名} が不正な日時です（値: {値}）`。いまのコードは Python の例外メッセージを後ろに付けているので、実装のときにこの形へ直す |
+| 項目が無い・空（`None`・空文字） | `{項目名} がありません`（例: `identity.trace_id がありません`） |
+| 日時として読めない（文字列でない値、RFC 3339 の date-time の形でない値、存在しない日時、UTC にすると 1〜9999 年の外に出る日時: D-85・D-86） | `{項目名} が不正な日時です（値: {値}）` |
+| ID（`trace_id`・`identity.product_id`・`identity.message_id`）が英数字・`_`・`-` 以外を含む、または文字列でない（D-87） | `{項目名} に使えない文字があります（値: {値}）` |
 
-### `target_date_jst` の `ValueError`（D-25 R1）
+`EventSource` の実装は、この例外を受けたイベントを `RejectedEvent` にして `rejected()` で返す（F1・D-28）。`IdempotencyKeyError` でない例外を漏らすと読み込み全体が止まるので、日時の誤りはすべてこの例外にそろえる（D-85）。
 
-| 条件 | 文言 |
-|---|---|
-| タイムゾーンの無い日時 | `日時にタイムゾーンがありません（値: {値}）`（例: `日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）`） |
+### `core/timeutil.py` の日時の誤り（D-25 R1・D-88）
+
+`target_date_jst`・`to_utc_iso`（`datetime` を受ける）と `parse_utc`（文字列を受ける）に共通の文言。
+
+| 条件 | 例外 | 文言 |
+|---|---|---|
+| `datetime` でない（`date`・文字列も） | `CoreInputError(NOT_A_DATE)`、`expected=None`、`actual=渡した値` | `日時（datetime）で渡してください（値: {値}）` |
+| タイムゾーンの無い日時（`utcoffset()` が `None`。`tzinfo` があっても `None` を返すものを含む） | `ValueError` | `日時にタイムゾーンがありません（値: {値}）`（例: `日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）`） |
+| `parse_utc` で、タイムゾーンだけが無い文字列 | `ValueError` | 上と同じ |
+| `parse_utc` で、ほかの読めない値（文字列でない・RFC 3339 の形でない・存在しない・範囲の外） | `ValueError` | `日時として読めません（値: {値}）` |
+
+`compute_idempotency_key` はこの `ValueError` を受けて、上の `IdempotencyKeyError` の文言（項目名付き）にする。
 

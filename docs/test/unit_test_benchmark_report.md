@@ -358,7 +358,7 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | PC-11 | 正常系 | PC-07 | `pool_since` は基準日を含めて `pool_retention_days` 日分の起点 | base_date = 2028-03-01、`pool_retention_days` = 1・30・90 | （base_date − 起点）+ 1 = 1・30・90。既定値（90）なら 2027-12-03 |
 | PC-12 | 異常系 | — | 時刻付きの日時（`datetime` は `date` の子クラス）は誤りにする。リポジトリが文字列で比べると、残すはずの基準日の行まで消えるため（D-84） | today = `datetime(2026, 11, 27, 9, 30, tzinfo=UTC)` | `CoreInputError`、code = `NOT_A_DATE`、expected = None、actual = 渡した値、文言 = `today は時刻の無い日付（date）で渡してください（値: datetime.datetime(2026, 11, 27, 9, 30, tzinfo=datetime.timezone.utc)）` |
 
-### 5-8. `compute_idempotency_key`・`target_date_jst`（実装済み）
+### 5-8. `compute_idempotency_key`・`target_date_jst`・`to_utc_iso`・`parse_utc`（実装済み）
 
 | ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
 |---|---|---|---|---|---|
@@ -366,13 +366,29 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | IK-02 | 正常系 | — | 対話ログは `identity.trace_id` と `timestamp` でキーを作る | `llm_invocation`、`{"identity": {"trace_id": "t1"}, "timestamp": "2026-11-26T01:00:00Z"}` | `"llm_invocation#t1#2026-11-26T01:00:00Z"` |
 | IK-03 | 正常系 | — | `trace_id` の無い人間評価は `product_id/message_id` で代わりにキーを作る（U11 は後回しのまま） | `feedback`、`{"identity": {"product_id": "p", "message_id": "m"}, "timestamp": "2026-11-26T01:00:00Z"}` | `"feedback#p/m#2026-11-26T01:00:00Z"` |
 | IK-04 | 異常系 | — | キーに要る項目が無ければエラー | `judge_result`、`trace_id` が無い | `IdempotencyKeyError`、文言 `trace_id がありません` |
-| IK-05 | 異常系 | — | タイムゾーンの無い時刻はエラー | `judge_result`、`evaluated_at = "2026-11-26T01:00:00"` | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: '2026-11-26T01:00:00'）`（`{値}` は `repr()`: D-25 U4）（いまのコードは後ろに Python の例外メッセージを付けるので、実装のときに 3-15 の形へ直す） |
+| IK-05 | 異常系 | — | タイムゾーンの無い時刻はエラー | `judge_result`、`evaluated_at = "2026-11-26T01:00:00"` | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: '2026-11-26T01:00:00'）`（`{値}` は `repr()`: D-25 U4） |
 | IK-06 | 正常系 | IK-03 | `trace_id` が null（キーはある）の人間評価も、捨てずに代わりのキーを作る（D-29） | `feedback`、`{"identity": {"trace_id": None, "product_id": "p", "message_id": "m"}, "timestamp": "2026-11-26T01:00:00Z"}` | `"feedback#p/m#2026-11-26T01:00:00Z"` |
 | IK-07 | 正常系 | IK-03 | `trace_id` がある人間評価は `trace_id` でキーを作る（代わりのキーは無い・null のときだけ） | `feedback`、`{"identity": {"trace_id": "t1", "product_id": "p", "message_id": "m"}, "timestamp": "2026-11-26T01:00:00Z"}` | `"feedback#t1#2026-11-26T01:00:00Z"` |
 | IK-08 | 異常系 | IK-06 | 代わりのキーに要る `message_id` も無ければエラー | `feedback`、`{"identity": {"trace_id": None, "product_id": "p"}, "timestamp": "2026-11-26T01:00:00Z"}` | `IdempotencyKeyError`、文言 `identity.message_id がありません` |
+| IK-09 | 異常系 | IK-05 | UTC にすると 9999 年を超える日時も「不正な日時」にする。`OverflowError` を漏らして読み込みを止めない（D-85） | `judge_result`、`evaluated_at = "9999-12-31T23:59:59-01:00"` | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: '9999-12-31T23:59:59-01:00'）`。`LocalFileEventSource` はこの行を `rejected()` に回し、次の行を読み続ける（アダプタのテスト） |
+| IK-10 | 異常系 | IK-04 | 文字列でない値は、値があるので「ありません」ではなく「不正な日時」（D-85） | `judge_result`、`evaluated_at` = `1764118800`・`True`・`["x"]` | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: 1764118800）` など（`{値}` は `repr()`） |
+| IK-11 | 異常系 | IK-05 | 日時として読めない文字列は、`timestamp` 側も同じ文言 | `llm_invocation`、`timestamp = "not-a-date"` | `IdempotencyKeyError`、文言 `timestamp が不正な日時です（値: 'not-a-date'）` |
+| IK-12 | 異常系 | — | `identity` が無ければエラー | `llm_invocation`、`{"timestamp": "2026-11-26T01:00:00Z"}` | `IdempotencyKeyError`、文言 `identity がありません` |
+| IK-13 | 異常系 | IK-08 | 代わりのキーに要る `product_id` が無ければエラー | `feedback`、`{"identity": {"message_id": "m"}, "timestamp": "2026-11-26T01:00:00Z"}` | `IdempotencyKeyError`、文言 `identity.product_id がありません` |
+| IK-14 | 境界値 | IK-15 | 小数秒は全桁を残す。マイクロ秒より下だけが違う時刻は別のキー（D-86） | `judge_result`、`evaluated_at` = `"2026-11-26T10:00:00.123456789+09:00"` と `".123456001+09:00"` | `"judge_result#t1#2026-11-26T01:00:00.123456789Z"`。2つのキーは違う |
+| IK-15 | 境界値 | IK-14 | 小数秒の末尾の 0 は落とし、同じ時刻は同じキー（D-86） | `.120Z`・`.12Z`・`.1200000000Z`、および `Z`・`.000Z`・`10:00:00.0+09:00` | 前の3つは `…01:00:00.12Z`、後の3つは `…01:00:00Z` |
+| IK-16 | 異常系 | IK-17 | RFC 3339 の date-time でない形・存在しない日時は「不正な日時」（D-86） | 空白区切り・区切りの無い形・秒の無い形・コロンの無いオフセット・数字の無い小数点・日付だけ・2/30・閏秒（`23:59:60`）・全角の数字 | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: {値}）` |
+| IK-17 | 正常系 | IK-16 | `T`・`Z` の小文字は RFC 3339 で許されるので受け付け、大文字にそろえる | `"2026-11-26t01:00:00z"` | `"judge_result#t1#2026-11-26T01:00:00Z"` |
+| IK-18 | 異常系 | IK-19 | ID に英数字・`_`・`-` のほかの文字（区切りの `#`・`/`、改行）や文字列でない値があればエラー（D-87） | `trace_id = "t#1"`、`product_id = "p/m"`、`message_id` = `"m/x"`・`"m\n"`・`1` | `IdempotencyKeyError`、文言 `trace_id に使えない文字があります（値: 't#1'）`・`identity.product_id に使えない文字があります（値: 'p/m'）` など |
+| IK-19 | 正常系 | IK-18 | 正本・モックの形の ID は通る（D-79・D-87） | `product-a`・`product_c`・`msg-1`・`M_01`・`product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B` | そのままキーに入る |
 | TJ-01 | 境界値 | TJ-02 | UTC 14:59:59 は JST で同じ日（23:59:59） | 2026-11-25T14:59:59Z | 2026-11-25 |
 | TJ-02 | 境界値 | TJ-01 | UTC 15:00:00 は JST で翌日（0:00） | 2026-11-25T15:00:00Z | 2026-11-26 |
-| TJ-03 | 異常系 | — | タイムゾーンの無い日時はエラー（D-25 R1） | `datetime(2026, 11, 25)` | `ValueError`、文言 `日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）`（いまのコードの文言とは違うので、実装のときに 3-15 の形へ直す） |
+| TJ-03 | 異常系 | — | タイムゾーンの無い日時はエラー（D-25 R1） | `datetime(2026, 11, 25)` | `ValueError`、文言 `日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）` |
+| TJ-04 | 異常系 | TJ-03 | `datetime` でない値（`date`・文字列）は呼び出し側の誤り（D-88） | `date(2026, 11, 25)`・`"2026-11-25"` | `CoreInputError`、code = `NOT_A_DATE`、expected = None、actual = 渡した値、文言 `日時（datetime）で渡してください（値: datetime.date(2026, 11, 25)）` など |
+| TJ-05 | 異常系 | TJ-03 | `tzinfo` があっても `utcoffset()` が `None` なら naive。実行環境のタイムゾーンで黙って読まない（D-88） | `utcoffset()` が `None` を返す `tzinfo` 付きの `datetime(2026, 11, 25, 20, 0)` | `ValueError`、文言 `日時にタイムゾーンがありません（値: {repr}）` |
+| TU-01 | 異常系 | TJ-03・TJ-04 | `to_utc_iso` も `target_date_jst` と同じ確かめ方と文言（D-88） | `datetime(2026, 11, 25)`、`date(2026, 11, 25)` | `ValueError`（タイムゾーン）、`CoreInputError(NOT_A_DATE)` |
+| TU-02 | 異常系 | — | `parse_utc` の文言（D-88） | `"2026-11-26T01:00:00"`・`"not-a-date"`・`"9999-12-31T23:59:59-01:00"`・`1764118800` | `ValueError`、文言 `日時にタイムゾーンがありません（値: '2026-11-26T01:00:00'）`、ほかは `日時として読めません（値: {値}）` |
+| TU-03 | 境界値 | IK-14 | `parse_utc` はマイクロ秒まで持ち、7桁目からは切り捨てる（キーは全桁: D-86） | `"2026-11-26T10:00:00.1234567+09:00"`・`"2026-11-26T01:00:00.5Z"` | `datetime(2026, 11, 26, 1, 0, 0, 123456, UTC)`・`microsecond=500000` |
 
 ---
 
@@ -381,6 +397,7 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 * 期待値の計算例: SR-06 は `((3.3 − 3.5) + (3.11 − 3.5)) ÷ 2 = −0.295…` を丸めて −0.30。SR-13 の平均差分は `(0 + 0.1 − 0.2 − 0.3 − 0.295 − 0.5 − 0.6 − 0.4 − 0.29 − 0.2875) ÷ 10 = −2.7725 ÷ 10 = −0.27725`（丸めて −0.28 なのでデグレでない）。
 * RC-11・DF-08 の期待値は、`Decimal` を使わず整数で計算する（実装と同じ方法で期待値を作ると、同じ誤りを見逃すため）。8001個・約64万組でも1秒かからない。
 * RC-08: `-0.0 == 0.0` は true なので `assertEqual` では −0.0 を見分けられない。符号（`math.copysign(1.0, x)`）と、`f"{x:.2f}"` の文字列で確かめる。
+* TJ-03〜TJ-05・TU-01・TU-02 の期待値は `datetime` の `repr()` の形（`datetime.datetime(2026, 11, 25, 0, 0)`）に頼る。`{値}` を `repr()` で書くのは決まり（D-25 U4）で、`repr()` の形は Python の版で変わりにくいので、この依存はわざと残す（Python の例外メッセージを文言に入れない（3-15）のとは扱いが違う）。
 * `summarize_runs` は `run_id` × `product_id` でまとめる（D-33）。回帰結果に `product_id` を持たせる変更（F6）はまだ `core/models.py` に入っていないので、実装のときに足す。プロダクトで絞って読むのはリポジトリと main の仕事なので、`build_daily_report` のテストは渡された結果をそのまま使う。
 
 ### 決めたこと（D-24）と、テストしないもの

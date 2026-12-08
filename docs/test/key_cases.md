@@ -487,6 +487,9 @@ flowchart LR
 | IK-01 | 正常系 | Judge 生評価は `trace_id` と `evaluated_at` でキーを作り、時刻は UTC にそろえる | — | `judge_result`、`{"trace_id": "t1", "evaluated_at": "2026-11-26T10:00:00+09:00"}` | `"judge_result#t1#2026-11-26T01:00:00Z"` |
 | IK-03 | 正常系 | `trace_id` の無い人間評価は `product_id/message_id` で代わりにキーを作る（U11 は後回しのまま） | — | `feedback`、`{"identity": {"product_id": "p", "message_id": "m"}, "timestamp": "2026-11-26T01:00:00Z"}` | `"feedback#p/m#2026-11-26T01:00:00Z"` |
 | IK-04 | 異常系 | キーに要る項目が無ければエラー | — | `judge_result`、`trace_id` が無い | `IdempotencyKeyError`、文言 `trace_id がありません` |
+| IK-09 | 異常系 | UTC にすると 9999 年を超える日時も「不正な日時」にし、読み込みを止めない（D-85） | — | `judge_result`、`evaluated_at = "9999-12-31T23:59:59-01:00"` | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: '9999-12-31T23:59:59-01:00'）` |
+| IK-14 | 境界値 | 小数秒は全桁を残す。マイクロ秒より下だけが違う時刻は別のキー（D-86） | — | `"2026-11-26T10:00:00.123456789+09:00"` | `"judge_result#t1#2026-11-26T01:00:00.123456789Z"` |
+| IK-18 | 異常系 | ID に区切り（`#`・`/`）などがあればエラー（D-87） | — | `product_id = "p/m"` | `IdempotencyKeyError`、文言 `identity.product_id に使えない文字があります（値: 'p/m'）` |
 
 ### `target_date_jst`（実装済み）
 
@@ -496,4 +499,5 @@ flowchart LR
 |---|---|---|---|---|---|
 | TJ-01 | 境界値 | UTC 14:59:59 は JST で同じ日（23:59:59） | — | 2026-11-25T14:59:59Z | 2026-11-25 |
 | TJ-02 | 境界値 | UTC 15:00:00 は JST で翌日（0:00） | — | 2026-11-25T15:00:00Z | 2026-11-26 |
-| TJ-03 | 異常系 | タイムゾーンの無い日時はエラー（D-25 R1） | — | `datetime(2026, 11, 25)` | `ValueError`、文言 `日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）`（いまのコードの文言とは違うので、実装のときに 3-15 の形へ直す） |
+| TJ-03 | 異常系 | タイムゾーンの無い日時はエラー（D-25 R1） | — | `datetime(2026, 11, 25)` | `ValueError`、文言 `日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）` |
+| TJ-04 | 異常系 | `datetime` でない値は呼び出し側の誤り（D-88） | — | `date(2026, 11, 25)` | `CoreInputError`、code = `NOT_A_DATE`、文言 `日時（datetime）で渡してください（値: datetime.date(2026, 11, 25)）` |
