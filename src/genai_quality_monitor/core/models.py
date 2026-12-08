@@ -426,12 +426,14 @@ class DetectionResult:
 
 @dataclass(frozen=True)
 class RunContext:
-    """回帰の実行1回分の情報（main が決める）。"""
+    """回帰の実行1回分の情報（main が決める）。新スコアからは分からないものだけを持つ。
+
+    新しい Config の版は ScoredJudgement.config_version から取るので、ここには持たない（D-69）。
+    """
 
     run_id: str
     kind: BenchmarkKind
     executed_at_utc: datetime
-    new_config_version: str
     new_judge_model_id: str | None = None
     new_judge_prompt_version: str | None = None
 

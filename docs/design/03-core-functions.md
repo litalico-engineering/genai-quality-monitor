@@ -222,7 +222,7 @@ classDiagram
 | `CriterionStatus` | `FIRED` / `NOT_FIRED` / `SKIPPED` | 基準1つの判定結果 |
 | `CriterionResult` | `kind: AlertKind`, `status`, `value: float \| None`, `threshold: float`, `detail: str` | 基準1つ分 |
 | `DetectionResult` | `product_id`, `base_date`, `criteria: tuple[CriterionResult, ...]`（①〜④の順で必ず4つ）, `alerts: tuple[Alert, ...]` | 劣化検知の結果 |
-| `RunContext` | `run_id`, `kind: BenchmarkKind`, `executed_at_utc`, `new_config_version`, `new_judge_model_id`, `new_judge_prompt_version` | 回帰の実行1回分の情報（main が決める） |
+| `RunContext` | `run_id`, `kind: BenchmarkKind`, `executed_at_utc`, `new_judge_model_id`, `new_judge_prompt_version` | 回帰の実行1回分の情報（main が決める）。新スコアからは分からないものだけを持つ（新しい Config の版は `scored.config_version` から取る: D-69） |
 | `BenchmarkSummary` | `run_id`, `product_id`, `kind`, `executed_at_utc`, `base_config_versions: tuple[str, ...]`, `new_config_version`, `count`, `mean_diff: float \| None`, `mean_flat_diff: float \| None`, `degraded_count`, `run_degraded: bool` | 実行1回分のまとめ（`mean_flat_diff` は判定に使わず、レポートで見せるだけ: D-40） |
 | `ThumbsDownRow` | `target_date`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]`, `shared_feedback_rows: int`（同じ人間評価が付いた行数。D-37） | thumbs_down の付いた評価1件 |
 | `DailyReportInput` | `product_id`, `base_date`, `aggregate`, `detection`, `alert_history: tuple[Alert, ...]`, `benchmark_results: tuple[BenchmarkRunResult, ...]`, `thumbs_down_rows`, `detection_config` | レポート生成に渡すもの一式 |

@@ -901,6 +901,7 @@ PR #13（`benchmark`）のレビューで、`summarize_runs` の平均の扱い�
 | # | 論点 | 決定 | 設計概要 |
 |---|---|---|---|
 | D-68 | `run_degraded` を float に戻した平均から判定してよいか（レビュー P1） | **平均は `Decimal` のまま丸め、`Decimal(str(閾値))` と比べる（D-67 と同じ）。** `mean_diff`・`mean_flat_diff` には丸める前の値を float で持つ。丸めの `Decimal` 版は `core/rounding.py` の `round_decimal_for_compare` にまとめ、検知と共有する | 7章 DoD-6-c |
+| D-69 | `RunContext.new_config_version` と `scored.config_version` のどちらを使うか（レビュー P2） | **`RunContext` から `new_config_version` を消す。** `RunContext` は新スコアからは分からない実行1回分の情報（`run_id`・`kind`・実行日時・Judge の版）だけを持ち、新しい Config の版は `scored.config_version` から取る | 7章 DoD-6-c |
 
 #### D-68: 回帰の平均も Decimal のまま丸める
 
@@ -908,3 +909,9 @@ PR #13（`benchmark`）のレビューで、`summarize_runs` の平均の扱い�
 * 起きる見込み: `diff` は小数第4位までのスコアの差なので、平均が .xx5 の境目から離れる幅は 1e-4 ÷ 件数 より小さくならず、float の誤差がそれを超えるには桁違いに多い件数が要る。実際の運用では起きないが、境目を float に任せない形にそろえる。
 * 選ばなかった案: `BenchmarkSummary.mean_diff` を `Decimal` にする（型が変わり、レポートの後の処理が変わる。D-67 で `WindowStats.average` を変えなかったのと同じ理由）。そのままにする（検知と回帰で、境目の扱いの考え方が食い違ったままになる）。
 * 諦めること: 1件ずつの `degraded_count` は今までどおり `is_degraded`（float 版）で数える。`diff` は `diff_for_compare` の出力で、小数第4位までの値が float でそのまま表せるので、ずれは起きない。
+
+#### D-69: RunContext には新スコアから分からないものだけを持たせる
+
+* 理由: `compare_with_baseline` は新しい版を `scored.config_version` から取る（3-9）ので、`RunContext.new_config_version` はどこでも使われていなかった。main ではどちらも同じ新しい Config から来るが、2か所にあると、食い違ったときにどちらが正しいかが決まらない。
+* 選ばなかった案: 残して、`scored.config_version` と違えば `CoreInputError` にする（main では必ず同じ値になるので、確かめが働く場面がほぼ無く、項目とエラーの種類だけが増える）。
+* 影響: `RunContext` の項目が1つ減る（破壊的変更）。`RunContext` を作るのは main（未実装）とテストだけなので、ほかに直すところは無い。

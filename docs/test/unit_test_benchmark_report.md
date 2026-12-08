@@ -1,7 +1,7 @@
 # 単体テスト要件: ベンチマーク検証・キャリブレーション・レポート生成・その他
 
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
-**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
+**関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
 この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全140件）。
 
@@ -80,8 +80,8 @@ flowchart TB
 | 名前 | 中身 |
 |---|---|
 | 基準日 | 2026-11-26（JST） |
-| `ctx_config` | `RunContext(run_id="run-1", kind=config_change, executed_at_utc=2026-11-27T00:00:00Z, new_config_version="v2", new_judge_model_id=None, new_judge_prompt_version=None)` |
-| `ctx_judge` | `RunContext(run_id="run-2", kind=judge_change, executed_at_utc=2026-11-27T01:00:00Z, new_config_version="v1", new_judge_model_id="judge-x", new_judge_prompt_version="p2")` |
+| `ctx_config` | `RunContext(run_id="run-1", kind=config_change, executed_at_utc=2026-11-27T00:00:00Z, new_judge_model_id=None, new_judge_prompt_version=None)` |
+| `ctx_judge` | `RunContext(run_id="run-2", kind=judge_change, executed_at_utc=2026-11-27T01:00:00Z, new_judge_model_id="judge-x", new_judge_prompt_version="p2")` |
 | 注記の文言 | `架空の Judge による経路確認で、値に意味はない`（3-11・D-17） |
 | `entry` | `BenchmarkPoolEntry(trace_id="t-001", product_id="product_a", base_adjusted_score=3.5, base_flat_score=3.6, config_version="v1", ...)` |
 | `scored` | `ScoredJudgement(trace_id="t-001", product_id="product_a", config_version="v2", result.adjusted_score=3.0, result.flat_score=3.4, ...)` |

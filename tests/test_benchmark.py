@@ -30,7 +30,6 @@ CTX_CONFIG = RunContext(
     run_id="run-1",
     kind=CONFIG_CHANGE,
     executed_at_utc=EXEC_0000,
-    new_config_version="v2",
     new_judge_model_id=None,
     new_judge_prompt_version=None,
 )
@@ -38,7 +37,6 @@ CTX_JUDGE = RunContext(
     run_id="run-2",
     kind=JUDGE_CHANGE,
     executed_at_utc=EXEC_0100,
-    new_config_version="v1",
     new_judge_model_id="judge-x",
     new_judge_prompt_version="p2",
 )
