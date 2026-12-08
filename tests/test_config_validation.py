@@ -466,6 +466,53 @@ class ValidateScoringConfigItemNamesTest(ConfigErrorAssertions):
         )
 
 
+class ValidateScoringConfigKeyTypesTest(ConfigErrorAssertions):
+    """D-54: QC ID・ラベル・プロダクト名のキーは文字列だけ。"""
+
+    def test_vs55_integer_qc_id_is_rejected_and_left_out_of_qc_ids(self) -> None:
+        raw = yaml_s()
+        raw["defaults"]["eligible"][1] = True
+        self.assertProblems(
+            validate_scoring_config,
+            raw,
+            [("defaults.eligible.1", "キーは文字列で指定してください（値: 1）")],
+        )
+
+    def test_vs56_none_qc_id_in_override_is_rejected(self) -> None:
+        raw = yaml_s()
+        raw["products"]["product_a"]["eligible"][None] = False
+        self.assertProblems(
+            validate_scoring_config,
+            raw,
+            [("products.product_a.eligible.None", "キーは文字列で指定してください（値: None）")],
+        )
+
+    def test_vs57_integer_product_name_is_rejected(self) -> None:
+        raw = yaml_s()
+        raw["products"][1] = {"weights": {"QC-01": 2.0}}
+        self.assertProblems(
+            validate_scoring_config,
+            raw,
+            [("products.1", "キーは文字列で指定してください（値: 1）")],
+        )
+
+    def test_vs58_non_string_ternary_label_is_rejected(self) -> None:
+        raw = yaml_s()
+        raw["normalization"][True] = 3.0
+        self.assertProblems(
+            validate_scoring_config,
+            raw,
+            [("normalization.True", "キーは文字列で指定してください（値: True）")],
+        )
+
+    def test_vs59_five_level_labels_colliding_after_string_conversion_are_rejected(self) -> None:
+        raw = yaml_s5()
+        raw["normalization"]["5"] = 3.5
+        self.assertProblems(
+            validate_scoring_config, raw, [("normalization", "ラベルが重なっています（5）")]
+        )
+
+
 class ValidateScoringConfigShapeTest(ConfigErrorAssertions):
     def test_vs60_whole_config_that_is_not_a_mapping_is_rejected_once(self) -> None:
         """D-55: YAML が空なら None になる。途中で落ちずに1件だけ弾く。"""

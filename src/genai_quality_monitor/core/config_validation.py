@@ -19,6 +19,8 @@ NOT_A_MAPPING = "キーと値の組で指定してください（値: {value!r}�
 NOT_A_STRING = "文字列で指定してください（値: {value!r}）"
 NOT_A_NUMBER = "数を指定してください（値: {value!r}）"
 UNKNOWN_ITEM = "知らない項目です"
+NOT_A_STRING_KEY = "キーは文字列で指定してください（値: {value!r}）"
+DUPLICATE_LABELS = "ラベルが重なっています（{labels}）"
 UNKNOWN_QC = "defaults.eligible に無い QC です"
 NO_ELIGIBLE_QC = "算出対象の QC がありません"
 
@@ -26,6 +28,8 @@ FORMAT_LABELS: dict[str, frozenset[str]] = {
     "ternary": frozenset({"OK", "warning", "critical"}),
     "five_level": frozenset({"1", "2", "3", "4", "5"}),
 }
+# 五段階のラベルだけは、YAML の整数キー（5: 4.0）を文字列にそろえて受け付ける（VS-02・D-54）。
+FIVE_LEVEL_INT_LABELS = frozenset({1, 2, 3, 4, 5})
 
 # 名前が決まっている項目（D-53）。プロダクト名・QC ID・ラベルは名前が決まっていない。
 SCORING_ITEMS = frozenset({"config_version", "judge_output_format", "normalization", "defaults", "products"})
@@ -46,6 +50,18 @@ def _unknown_items(problems: _Problems, values: Mapping[Any, Any], parent: str, 
     for key in values:
         if key not in known:
             problems.add(f"{parent}.{key}" if parent else str(key), UNKNOWN_ITEM)
+
+
+def _string_keys(problems: _Problems, values: Mapping[Any, Any], parent: str) -> dict[str, Any]:
+    """文字列のキーだけを残す。文字列でないキーは記録して外す（str() にそろえると None が
+    "None" という QC になり、1 と "1" がぶつかって片方が黙って消えるため: D-54）。"""
+    kept: dict[str, Any] = {}
+    for key, value in values.items():
+        if isinstance(key, str):
+            kept[key] = value
+        else:
+            problems.add(f"{parent}.{key}", NOT_A_STRING_KEY.format(value=key))
+    return kept
 
 
 class _Problems:
@@ -132,34 +148,34 @@ def _optional_mapping(problems: _Problems, raw: Mapping[str, Any], key: str, pat
     return _mapping(problems, raw, key, path) or {}
 
 
-def _flags(problems: _Problems, values: Mapping[Any, Any], path: str) -> dict[str, bool]:
+def _flags(problems: _Problems, values: Mapping[str, Any], path: str) -> dict[str, bool]:
     flags: dict[str, bool] = {}
     for qc_id, flag in values.items():
         if isinstance(flag, bool):
-            flags[str(qc_id)] = flag
+            flags[qc_id] = flag
         else:
             problems.add(f"{path}.{qc_id}", f"true か false を指定してください（値: {flag!r}）")
     return flags
 
 
-def _weights(problems: _Problems, values: Mapping[Any, Any], path: str, qc_ids: tuple[str, ...]) -> dict[str, float]:
+def _weights(problems: _Problems, values: Mapping[str, Any], path: str, qc_ids: tuple[str, ...]) -> dict[str, float]:
     weights: dict[str, float] = {}
     for qc_id, weight in values.items():
         qc_path = f"{path}.{qc_id}"
-        if str(qc_id) not in qc_ids:
+        if qc_id not in qc_ids:
             problems.add(qc_path, UNKNOWN_QC)
             continue
         number = _number(problems, qc_path, weight, *_WEIGHT)
         if number is not None:
-            weights[str(qc_id)] = number
+            weights[qc_id] = number
     return weights
 
 
-def _unknown_qcs(problems: _Problems, values: Mapping[Any, Any], path: str, qc_ids: tuple[str, ...]) -> dict[Any, Any]:
+def _unknown_qcs(problems: _Problems, values: Mapping[str, Any], path: str, qc_ids: tuple[str, ...]) -> dict[str, Any]:
     """qc_ids に無い QC を記録し、残りを返す。"""
-    known = {}
+    known: dict[str, Any] = {}
     for qc_id, value in values.items():
-        if str(qc_id) in qc_ids:
+        if qc_id in qc_ids:
             known[qc_id] = value
         else:
             problems.add(f"{path}.{qc_id}", UNKNOWN_QC)
@@ -192,22 +208,44 @@ def _judge_output_format(problems: _Problems, raw: Mapping[str, Any]) -> str | N
     return value
 
 
+def _labels(problems: _Problems, values: Mapping[Any, Any], fmt: str | None) -> dict[str, Any]:
+    """ラベルのキーを文字列にそろえる。形式が不明ならキーは確かめずに str() にする（D-25 U1）。"""
+    if fmt is None:
+        return {str(label): value for label, value in values.items()}
+    labels: dict[str, Any] = {}
+    duplicates: set[str] = set()
+    for label, value in values.items():
+        # bool は int の仲間なので type で比べる（True を "1" にしない）。
+        if fmt == "five_level" and type(label) is int and label in FIVE_LEVEL_INT_LABELS:
+            label = str(label)
+        elif not isinstance(label, str):
+            problems.add(f"normalization.{label}", NOT_A_STRING_KEY.format(value=label))
+            continue
+        if label in labels:
+            duplicates.add(label)
+        labels[label] = value
+    if duplicates:
+        problems.add("normalization", DUPLICATE_LABELS.format(labels=", ".join(sorted(duplicates))))
+    return labels
+
+
 def _normalization(problems: _Problems, raw: Mapping[str, Any], fmt: str | None) -> dict[str, float]:
     values = _mapping(problems, raw, "normalization", "normalization")
     if values is None:
         return {}
+    labeled = _labels(problems, values, fmt)
     if fmt is not None:
-        labels = {str(label) for label in values}
+        labels = set(labeled)
         expected = FORMAT_LABELS[fmt]
         if labels != expected:
             missing = ", ".join(sorted(expected - labels)) or "なし"
             extra = ", ".join(sorted(labels - expected)) or "なし"
             problems.add("normalization", f"{fmt} のラベルと一致しません（足りない: {missing}, 余分: {extra}）")
     normalization: dict[str, float] = {}
-    for label, value in values.items():
+    for label, value in labeled.items():
         number = _number(problems, f"normalization.{label}", value, *_MAPPING_VALUE)
         if number is not None:
-            normalization[str(label)] = number
+            normalization[label] = number
     return normalization
 
 
@@ -229,31 +267,38 @@ def validate_scoring_config(raw: Mapping[str, Any]) -> ScoringConfig:
         _unknown_items(problems, defaults, "defaults", QC_SETTING_ITEMS)
         eligible_raw = _mapping(problems, defaults, "eligible", "defaults.eligible")
         if eligible_raw is not None:
-            qc_ids = tuple(str(qc_id) for qc_id in eligible_raw)
-            default_eligible = _flags(problems, eligible_raw, "defaults.eligible")
+            eligible_values = _string_keys(problems, eligible_raw, "defaults.eligible")
+            qc_ids = tuple(eligible_values)
+            default_eligible = _flags(problems, eligible_values, "defaults.eligible")
             # フラグに誤りがあると算出対象の数が決まらないので、そのときは確かめない。
             if len(default_eligible) == len(qc_ids) and not any(default_eligible.values()):
                 problems.add("defaults.eligible", NO_ELIGIBLE_QC)
         weights_raw = _mapping(problems, defaults, "weights", "defaults.weights")
         if weights_raw is not None and eligible_raw is not None:
-            default_weights = _weights(problems, weights_raw, "defaults.weights", qc_ids)
+            weights_values = _string_keys(problems, weights_raw, "defaults.weights")
+            default_weights = _weights(problems, weights_values, "defaults.weights", qc_ids)
             for qc_id in qc_ids:
-                if qc_id not in {str(k) for k in weights_raw}:
+                if qc_id not in weights_values:
                     problems.add(f"defaults.weights.{qc_id}", REQUIRED)
 
     product_overrides: dict[str, QcOverride] = {}
-    for product_id, override_raw in _optional_mapping(problems, raw, "products", "products").items():
+    products_raw = _optional_mapping(problems, raw, "products", "products")
+    for product_id, override_raw in _string_keys(problems, products_raw, "products").items():
         path = f"products.{product_id}"
         if not isinstance(override_raw, Mapping):
             problems.add(path, NOT_A_MAPPING.format(value=override_raw))
             continue
         _unknown_items(problems, override_raw, path, QC_SETTING_ITEMS)
-        eligible_raw = _optional_mapping(problems, override_raw, "eligible", f"{path}.eligible")
+        eligible_raw = _string_keys(
+            problems, _optional_mapping(problems, override_raw, "eligible", f"{path}.eligible"), f"{path}.eligible"
+        )
         known_eligible = _unknown_qcs(problems, eligible_raw, f"{path}.eligible", qc_ids)
         eligible = _flags(problems, known_eligible, f"{path}.eligible")
-        weights_raw = _optional_mapping(problems, override_raw, "weights", f"{path}.weights")
+        weights_raw = _string_keys(
+            problems, _optional_mapping(problems, override_raw, "weights", f"{path}.weights"), f"{path}.weights"
+        )
         weights = _weights(problems, weights_raw, f"{path}.weights", qc_ids)
-        product_overrides[str(product_id)] = QcOverride(eligible=eligible, weights=weights)
+        product_overrides[product_id] = QcOverride(eligible=eligible, weights=weights)
         # 上書きの無いプロダクトは既定値と同じなので、既定値の確かめで足りる。
         if eligible_raw and len(default_eligible) == len(qc_ids) and len(eligible) == len(known_eligible):
             merged = default_eligible | eligible
