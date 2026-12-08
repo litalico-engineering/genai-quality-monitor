@@ -97,6 +97,12 @@ class CheckGradualDeclineTest(CriterionAssertions):
         result = check_gradual_decline(agg(b=(200, 641.0), d_=(10, 35.0)), CFG)
         self.assertCriterion(result, FIRED, -0.295)
 
+    def test_dt32_averages_are_not_rounded_via_float(self) -> None:
+        # [B] 28.845000000000002 / 9 = 3.20500000000000022… なので差は −0.29499… → −0.29 で発火しない。
+        # float の平均にすると 3.205 になり、差 −0.295 → −0.30 で発火してしまう（D-67）。
+        result = check_gradual_decline(agg(b=(9, 28.845000000000002), d_=(1, 3.5)), CFG)
+        self.assertCriterion(result, NOT_FIRED, -0.295)
+
 
 # --- 5-7. ③ check_sudden_drop -------------------------------------------------
 
@@ -117,6 +123,11 @@ class CheckSuddenDropTest(CriterionAssertions):
     def test_dt26_decimal_minus_0_295_rounds_to_minus_0_30_and_fires(self) -> None:
         result = check_sudden_drop(agg(a=(200, 641.0, 0), c=(10, 35.0)), CFG)
         self.assertCriterion(result, FIRED, -0.295)
+
+    def test_dt33_daily_score_is_not_rounded_via_float(self) -> None:
+        # ③も同じ。[A] の日次スコア 3.20500000000000022… − 3.5 は −0.29 で発火しない（D-67）。
+        result = check_sudden_drop(agg(a=(9, 28.845000000000002, 0), c=(1, 3.5)), CFG)
+        self.assertCriterion(result, NOT_FIRED, -0.295)
 
 
 # --- 5-8. ④ check_hard_gate_spike ---------------------------------------------

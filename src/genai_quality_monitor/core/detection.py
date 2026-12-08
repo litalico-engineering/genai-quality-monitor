@@ -17,7 +17,6 @@ from .models import (
     DetectionConfig,
     DetectionResult,
 )
-from .rounding import diff_for_compare, round_for_compare
 
 _HUNDREDTHS = Decimal("0.01")
 
@@ -39,25 +38,33 @@ def check_below_floor(agg: DailyAggregate, cfg: DetectionConfig) -> CriterionRes
 
 
 def check_gradual_decline(agg: DailyAggregate, cfg: DetectionConfig) -> CriterionResult:
-    """② [B] − [D] ≤ gradual_threshold。[B] か [D] の件数0ならスキップ。"""
+    """② [B] − [D] ≤ gradual_threshold。[B] か [D] の件数0ならスキップ。
+
+    2つの平均を合計と件数から Decimal のまま出して引き、丸めて比べる（D-32・D-67）。
+    """
     kind, threshold = AlertKind.GRADUAL_DECLINE, cfg.gradual_threshold
-    b, d = agg.b.average, agg.d.average
-    if b is None or d is None:
+    b, d = agg.b, agg.d
+    if b.eval_count == 0 or d.eval_count == 0:
         return _skipped(kind, threshold, "[B] か [D] の評価がありません")
-    value = diff_for_compare(b, d)  # 差は Decimal で取る（D-32）
-    fired = round_for_compare(value) <= threshold
-    return _judged(kind, fired, value, threshold, f"[B] − [D] = {round_for_compare(value):.2f}（閾値 {threshold}）")
+    diff = _mean(b.score_sum, b.eval_count) - _mean(d.score_sum, d.eval_count)
+    rounded = _round(diff)
+    fired = rounded <= _decimal(threshold)
+    return _judged(kind, fired, float(diff), threshold, f"[B] − [D] = {rounded}（閾値 {threshold}）")
 
 
 def check_sudden_drop(agg: DailyAggregate, cfg: DetectionConfig) -> CriterionResult:
-    """③ [A] の日次スコア − [C] ≤ sudden_threshold。[A] か [C] の件数0ならスキップ。"""
+    """③ [A] の日次スコア − [C] ≤ sudden_threshold。[A] か [C] の件数0ならスキップ。
+
+    ②と同じく、日次スコアと [C] の平均を Decimal のまま出して引き、丸めて比べる（D-32・D-67）。
+    """
     kind, threshold = AlertKind.SUDDEN_DROP, cfg.sudden_threshold
-    a, c = agg.a.daily_score, agg.c.average
-    if a is None or c is None:
+    a, c = agg.a, agg.c
+    if a.eval_count == 0 or c.eval_count == 0:
         return _skipped(kind, threshold, "[A] か [C] の評価がありません")
-    value = diff_for_compare(a, c)  # 差は Decimal で取る（D-32）
-    fired = round_for_compare(value) <= threshold
-    return _judged(kind, fired, value, threshold, f"[A] − [C] = {round_for_compare(value):.2f}（閾値 {threshold}）")
+    diff = _mean(a.score_sum, a.eval_count) - _mean(c.score_sum, c.eval_count)
+    rounded = _round(diff)
+    fired = rounded <= _decimal(threshold)
+    return _judged(kind, fired, float(diff), threshold, f"[A] − [C] = {rounded}（閾値 {threshold}）")
 
 
 def check_hard_gate_spike(agg: DailyAggregate, cfg: DetectionConfig) -> CriterionResult:
