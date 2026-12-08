@@ -62,6 +62,18 @@ class PurgeCutoffsTest(unittest.TestCase):
                 self.assertEqual(_kept_days(today, cut.alerts), 366)
             today += timedelta(days=1)
 
+    def test_pc09_retention_years_from_config(self) -> None:
+        cut = purge_cutoffs(date(2026, 11, 27), DetectionConfig(retention_years=2))
+        self.assertEqual(cut.evaluations, date(2024, 11, 25))  # 366 × 2 = 732 日前
+        self.assertEqual(cut.feedbacks, date(2024, 11, 25))
+        self.assertEqual(cut.alerts, date(2024, 11, 25))
+
+    def test_pc10_pool_retention_days_from_config(self) -> None:
+        self.assertEqual(
+            purge_cutoffs(date(2026, 11, 27), DetectionConfig(pool_retention_days=30)).benchmark_pool,
+            date(2026, 10, 28),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

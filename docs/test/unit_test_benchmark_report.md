@@ -3,7 +3,7 @@
 **対象の仕様**: [設計ドキュメント 3章 3-9 ベンチマーク検証](../design/03-core-functions.md#3-9-ベンチマーク検証corebenchmarkpy)、[3-10 キャリブレーション](../design/03-core-functions.md#3-10-キャリブレーションcorecalibrationpy)、[3-11 レポート生成](../design/03-core-functions.md#3-11-レポート生成corereportpy)、[3-12 その他](../design/03-core-functions.md#3-12-その他coreidempotencypycoretimeutilpy)
 **関連**: [設計検討メモ D-7・D-11・D-12・D-15・D-17・D-20・D-21・D-24・D-29・D-30・D-32・D-33・D-37・D-38・D-40・D-41・D-42・D-44・D-45・D-49・D-50・D-51・D-52・D-53・D-54・D-68・D-69・D-70・D-71・D-72・D-73・D-74・D-75・D-76・D-77・D-81](../design/design-notes.md)、[3-15 エラーの型と固定の文言](../design/03-core-functions.md#3-15-エラーの型と固定の文言2026-11-27-決定-d-24)、[単体テスト要件: 総合品質スコア化](unit_test_scoring.md)、[単体テスト要件: 減点合算計算・フラットスコア](unit_test_penalty_flat.md)
 
-この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全166件）。
+この文書は、ベンチマーク検証（差分・デグレ判定・実行1回分のまとめ）、thumbs_down の一覧、日次レポートの組み立て、閾値比較の丸め、削除の基準日、冪等性キー・JST 日付の単体テストケースを並べたもの（全168件）。
 
 ---
 
@@ -63,7 +63,7 @@ flowchart TB
 | `benchmark_pool` | `today − pool_retention_days`（90日。日数で数える） |
 
 * テストセットの90日は、`BenchmarkPoolEntry.target_date_jst`（評価の基準日）で数える（DoD-6-a-2・D-46。下の「決めたこと（D-46）」）。`BenchmarkRepository.purge_before(benchmark_pool)` は `target_date_jst < benchmark_pool` の件を消す。today = 2026-11-27 なら、基準日 2026-08-28 の件は消え、2026-08-29 の件は残る。
-* 消すこと自体はリポジトリ（アダプタ）の仕事なので、ここでは基準日の値（PC-02・PC-06・PC-07）だけを確かめる。「08-28 は消え、08-29 は残る」はアダプタのテストで確かめる。
+* 消すこと自体はリポジトリ（アダプタ）の仕事なので、ここでは基準日の値（PC-02・PC-06・PC-07・PC-10）だけを確かめる。「08-28 は消え、08-29 は残る」はアダプタのテストで確かめる。
 
 ---
 
@@ -351,6 +351,8 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | PC-06 | 正常系 | — | 90日は日数で数える（閏年をまたいでも日数どおり） | today = 2028-03-01 | `benchmark_pool` = 2027-12-02 |
 | PC-07 | 境界値 | PC-02 | テストセットの削除の基準日は、前日（基準日）から回帰の件を選ぶときの起点（基準日 − `pool_retention_days` + 1 日）と同じ日になる。消える件を回帰に使わず、使える件を消さないため（DoD-6-a-2・D-46） | today = 2026-11-27（基準日 2026-11-26）、`pool_retention_days` = 90 | `benchmark_pool` = 2026-08-29（= 2026-11-26 − 89日。3章 3-13-5 の `sample_pool(since=…)` と同じ日） |
 | PC-08 | 境界値 | PC-03 | 閏日を2回含む6年分の毎日で、評価・人間評価・アラートは基準日から数えて必ず366日分が残る（365日を下回らない: D-81） | today = 2027-01-01〜2032-12-31 の毎日 | どの日も（基準日 − `evaluations`）+ 1 = 366。`feedbacks`・`alerts` も同じ |
+| PC-09 | 正常系 | PC-01 | 年数は Config の `retention_years` を使う（既定値の1年に決め打ちしない） | today = 2026-11-27、`retention_years` = 2 | `evaluations` / `feedbacks` / `alerts` = 2024-11-25（366 × 2 = 732日前） |
+| PC-10 | 正常系 | PC-02 | 日数は Config の `pool_retention_days` を使う（既定値の90日に決め打ちしない） | today = 2026-11-27、`pool_retention_days` = 30 | `benchmark_pool` = 2026-10-28 |
 
 ### 5-8. `compute_idempotency_key`・`target_date_jst`（実装済み）
 
