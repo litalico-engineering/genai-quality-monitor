@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS evaluations (
     adjusted_score        REAL NOT NULL CHECK (adjusted_score BETWEEN 0.0 AND 4.0),
     flat_score            REAL NOT NULL CHECK (flat_score BETWEEN 0.0 AND 4.0),
     hard_gate_triggered   INTEGER NOT NULL CHECK (hard_gate_triggered IN (0, 1)),
+    adjusted_score_unclamped  REAL,              -- 0.0 の下限で止める前の値（負もある）。即0点なら NULL
+    flat_score_unclamped      REAL,              -- 同上（重みを全部 1.0 にしたもの）
     qc_raw_labels         TEXT NOT NULL CHECK (json_valid(qc_raw_labels)),
     qc_scores             TEXT NOT NULL CHECK (json_valid(qc_scores)),
     qc_reasons            TEXT NOT NULL CHECK (json_valid(qc_reasons)),
@@ -59,7 +61,17 @@ CREATE TABLE IF NOT EXISTS evaluations (
     judge_prompt_version  TEXT,
     model_id              TEXT,              -- 評価対象（回答側）のモデル
     prompt_version        TEXT,
-    created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    -- 止める前の値と、調整後・即0点の印が食い違わないこと（D-92）。
+    -- 即0点なら止める前の値は2つとも NULL、調整後・フラットは 0.0。そうでなければ止める前の値があり、
+    -- 4.0 以下で、0.0 で止めると調整後・フラットになる。NaN は SQLite では NULL になるので、即0点でない行では止まる
+    CHECK ((hard_gate_triggered = 1) = (adjusted_score_unclamped IS NULL)),
+    CHECK ((hard_gate_triggered = 1) = (flat_score_unclamped IS NULL)),
+    CHECK (hard_gate_triggered = 0 OR (adjusted_score = 0.0 AND flat_score = 0.0)),
+    CHECK (adjusted_score_unclamped IS NULL
+           OR (adjusted_score_unclamped <= 4.0 AND adjusted_score = max(0.0, adjusted_score_unclamped))),
+    CHECK (flat_score_unclamped IS NULL
+           OR (flat_score_unclamped <= 4.0 AND flat_score = max(0.0, flat_score_unclamped)))
 );
 
 CREATE INDEX IF NOT EXISTS idx_evaluations_date

@@ -48,6 +48,10 @@ class EvaluationRecord:
     adjusted_score: float
     flat_score: float
     hard_gate_triggered: bool
+    # 0.0 の下限で止める前の値（ScoreResult から写す。負もある）。即0点なら None。
+    # 渡し忘れに気づけるよう既定値は付けない。
+    adjusted_score_unclamped: float | None
+    flat_score_unclamped: float | None
     qc_raw_labels: Mapping[str, Any]
     qc_scores: Mapping[str, float]
     qc_reasons: Mapping[str, str | None]
@@ -472,6 +476,8 @@ class ThumbsDownRow:
     """thumbs_down の付いた評価1件。shared_feedback_rows は同じ人間評価が付いた行数（D-37）。
 
     product_id は評価の product_id（レポート生成がほかの入力と同じプロダクトかを確かめる: D-74）。
+    作った後は書き換えられない。qc_scores・qc_reasons は渡された Mapping を写した読み取り専用の
+    Mapping にするので、書き換えようとすると TypeError になり、渡した元の dict を後で変えても影響しない（D-93）。
     """
 
     target_date: date
@@ -485,6 +491,10 @@ class ThumbsDownRow:
     qc_reasons: Mapping[str, str | None]
     comments: tuple[str, ...]
     shared_feedback_rows: int
+
+    def __post_init__(self) -> None:
+        for name in ("qc_scores", "qc_reasons"):
+            object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
 
 
 @dataclass(frozen=True)

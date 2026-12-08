@@ -120,7 +120,7 @@ flowchart LR
 
 ## 3-3. 新しく足すデータ型
 
-既存の型（`RawJudgeResult`・`EvaluationRecord`・`EvaluationWithFeedback`・`BenchmarkPoolEntry`・`BenchmarkRunResult`・`Alert`・`Report` など）は `core/models.py` にある。ここでは、純粋関数のために新しく足す型だけを並べる。既存の型には次のフィールドを足す: `BenchmarkRunResult` に `product_id`（F6）・`base_flat_score`・`new_flat_score`（フラットスコアの基準と新しい値。名前は `base_adjusted_score` / `new_adjusted_score`・`BenchmarkPoolEntry.base_flat_score` にそろえる。D-30・D-51）。
+既存の型（`RawJudgeResult`・`EvaluationRecord`・`EvaluationWithFeedback`・`BenchmarkPoolEntry`・`BenchmarkRunResult`・`Alert`・`Report` など）は `core/models.py` にある。ここでは、純粋関数のために新しく足す型だけを並べる。既存の型には次のフィールドを足す: `BenchmarkRunResult` に `product_id`（F6）・`base_flat_score`・`new_flat_score`（フラットスコアの基準と新しい値。名前は `base_adjusted_score` / `new_adjusted_score`・`BenchmarkPoolEntry.base_flat_score` にそろえる。D-30・D-51）、`EvaluationRecord` に `adjusted_score_unclamped`・`flat_score_unclamped`（0.0 の下限で止める前の値。`ScoreResult` から写し、即0点なら `None`。キャリブレーションの「止める前の値」の出どころ。既定値は付けない）。
 
 ```mermaid
 classDiagram
@@ -225,7 +225,7 @@ classDiagram
 | `DetectionResult` | `product_id`, `base_date`, `criteria: tuple[CriterionResult, ...]`（①〜④の順で必ず4つ）, `alerts: tuple[Alert, ...]` | 劣化検知の結果 |
 | `RunContext` | `run_id`, `kind: BenchmarkKind`, `executed_at_utc`, `new_judge_model_id`, `new_judge_prompt_version` | 回帰の実行1回分の情報（main が決める）。新スコアからは分からないものだけを持つ（新しい Config の版は `scored.config_version` から取る: D-69） |
 | `BenchmarkSummary` | `run_id`, `product_id`, `kind`, `executed_at_utc`, `base_config_versions: tuple[str, ...]`, `new_config_version`, `new_judge_model_id: str \| None`, `new_judge_prompt_version: str \| None`, `count`, `mean_diff: Decimal`, `mean_flat_diff: Decimal`, `degraded_count`, `run_degraded: bool` | 実行1回分のまとめ（`mean_flat_diff` は判定に使わず、レポートで見せるだけ: D-40）。平均は丸める前の `Decimal` で、`run_degraded` はこれを `round_decimal_for_compare` で丸めて決める。レポートも同じ関数で丸めて出す（D-72）。Judge の版は `judge_change` のときだけ入る（D-73） |
-| `ThumbsDownRow` | `target_date`, `product_id`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]`, `shared_feedback_rows: int`（同じ人間評価が付いた行数。D-37） | thumbs_down の付いた評価1件 |
+| `ThumbsDownRow` | `target_date`, `product_id`, `trace_id`, `message_id`, `adjusted_score`, `adjusted_score_unclamped`, `hard_gate_triggered`, `qc_scores`, `qc_reasons`, `comments: tuple[str, ...]`, `shared_feedback_rows: int`（同じ人間評価が付いた行数。D-37）。作った後は書き換えられない（`qc_scores`・`qc_reasons` は読み取り専用の Mapping。D-93） | thumbs_down の付いた評価1件 |
 | `DailyReportInput` | `product_id`, `base_date`, `aggregate`, `detection`, `alert_history: tuple[Alert, ...]`, `benchmark_results: tuple[BenchmarkRunResult, ...]`, `thumbs_down_rows`, `detection_config` | レポート生成に渡すもの一式 |
 
 `ScoringConfig`・`QcOverride` の `Mapping` の項目は、検証（3-4）が作った dict を `MappingProxyType` で包んだもので、書き換えられない（書き換えると `TypeError`。D-58）。書き換えてよいのは検証の中だけ。`ProductScoringConfig` の `Mapping` の項目も、作るときに dict に写してから `MappingProxyType` で包むので書き換えられない（渡した元の dict を後で変えても影響しない。D-60）。`ScoredJudgement` の `qc_scores`・`qc_eligible` も同じく、作るときに写して包む（D-63）。
@@ -614,7 +614,8 @@ def build_thumbs_down_rows(
 | | |
 |---|---|
 | 役割 | 人が thumbs_down を付けた評価を、Judge がどう採点したかと並べる（原因の切り分け「スコア高い × 人間評価は低い」用: D-15） |
-| 規則 | ・評価の日付が期間内で、thumbs_down が1つ以上付いた評価を対象にする<br/>・人間評価は、`daily_stats` と同じ規則（付け直しは最初の日の最新の1件だけ: D-64）で選んだものだけを見る<br/>・同じ評価に thumbs_down が複数あればコメントをまとめる（重複は `idempotency_key` で除く）<br/>・コメントが無い（`None`）thumbs_down は `comments` に入れない（空文字も入れない）。評価そのものは一覧に載せる（D-23）<br/>・`shared_feedback_rows` は、その行の thumbs_down（`idempotency_key`）が付いている、一覧の中の行数。1つの `message_id` に評価が複数あると同じ 👎 が何行にも並ぶので、件数を見誤らないよう各行に出す。1つの行に thumbs_down が複数あるときは、そのうち最大の行数を出す。ふつうは 1（D-37）<br/>・`comments` は人間評価の日時の古い順（D-24）。日時が同じなら人間評価の `idempotency_key` の昇順（D-25 R4）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8）<br/>・各行の `product_id` は評価の `product_id`（レポート生成が、ほかの入力と同じプロダクトかを確かめるため: D-74）<br/>・判定（「高い」の閾値）はしない |
+| 規則 | ・評価の日付が期間内で、選んだ人間評価が thumbs_down の評価を対象にする<br/>・人間評価は、`daily_stats` と同じ規則（同じ回答への付け直しは最初の日の最新の1件だけ: D-64）で選んだものだけを見る。選ぶときは `records` の人間評価すべて（期間の外の評価に付いたものも）を見る（`aggregation.select_feedbacks` を使う）<br/>・1つの評価に付く人間評価は同じ回答への付け直しなので、残る thumbs_down は多くて1件。`comments` は0〜1個になる（D-90）<br/>・同じ人間評価が重なって入っていても1件と数える（重複は `idempotency_key` で除く）<br/>・コメントが無い（`None`）thumbs_down は `comments` に入れない（空文字・空白だけのもの（`str.strip()` で空になるもの）も入れない: D-91）。評価そのものは一覧に載せる（D-23）。コメントは書き換えず、そのまま入れる<br/>・`shared_feedback_rows` は、その行の thumbs_down（`idempotency_key`）が付いている、一覧の中の行数。1つの `message_id` に評価が複数あると同じ 👎 が何行にも並ぶので、件数を見誤らないよう各行に出す。ふつうは 1（D-37）<br/>・前提が崩れて1つの行に thumbs_down が複数残ったときも結果が入力の順で変わらないよう、`comments` は人間評価の日時の古い順（D-24）→ `idempotency_key` の昇順（D-25 R4）に並べ、`shared_feedback_rows` はそのうち最大の行数を出す（D-90）<br/>・プロダクトが混ざっていたら `CoreInputError(MIXED_PRODUCTS)`（P8）<br/>・各行の `product_id` は評価の `product_id`（レポート生成が、ほかの入力と同じプロダクトかを確かめるため: D-74）<br/>・判定（「高い」の閾値）はしない |
+| エラー | `CoreInputError(MIXED_PRODUCTS)`（P8）だけ。人間評価が評価と同じ `product_id`・`message_id` で結び付いていることは `FeedbackRepository.list_evaluations_with_feedback`（F5）が保証し、ここでは確かめない。結び付いていない入力は呼び出し側の誤りで、挙動は決めない（P9・D-89） |
 | 並び順 | 調整後スコアの高い順 → 止める前の値の高い順（`None` は最後）→ `trace_id` の昇順。Judge が高く付けたのに人が悪いとしたものが上に来る |
 
 ---
@@ -1065,8 +1066,7 @@ flowchart TB
     rep["report.py"] --> bm["benchmark.py"]
     sc["scoring.py"] --> conv["conversion.py"]
     bm & det["detection.py"] & sc --> rnd["rounding.py"]
-    cal["calibration.py"]
-    agg["aggregation.py"]
+    cal["calibration.py"] --> agg["aggregation.py"]
     rep & bm & cal & det & agg & sc & conv & cv["config_validation.py"] & tu["timeutil.py"] & idm["idempotency.py"] --> mdl["models.py<br/>（データ型。3-3 の型もここ）"]
 
     classDef co fill:#ffedd5,stroke:#ea580c,color:#1f2937

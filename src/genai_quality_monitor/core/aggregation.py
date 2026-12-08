@@ -23,7 +23,7 @@ def daily_stats(records: Sequence[EvaluationWithFeedback], day: date) -> DayStat
     評価は評価の日付で、人間評価は人間評価の日付で数える。人間評価は渡された評価に
     結合されたものだけを数え、同じ回答への人間評価は1件だけ数える（D-64。_unique_feedbacks）。
     """
-    _ensure_single_product(records)
+    ensure_single_product(records)
     evaluations = [r.evaluation for r in records if r.evaluation.target_date_jst == day]
 
     # 合計は Decimal(str(値)) で足し、最後に float に戻す（D-54）。
@@ -71,7 +71,7 @@ def aggregate_daily(
     評価が0件でも product_id は引数の値になる。データが引数と違うプロダクトなら
     CoreInputError(PRODUCT_MISMATCH)。混在（MIXED_PRODUCTS）を先に確かめる（D-66）。
     """
-    products = _ensure_single_product(records)
+    products = ensure_single_product(records)
     if products and products[0] != product_id:
         raise CoreInputError(
             CoreInputErrorCode.PRODUCT_MISMATCH,
@@ -102,7 +102,7 @@ def _decimal_sum(values: Iterable[float]) -> float:
     return float(sum((Decimal(str(value)) for value in values), Decimal(0)))
 
 
-def _ensure_single_product(records: Sequence[EvaluationWithFeedback]) -> tuple[str, ...]:
+def ensure_single_product(records: Sequence[EvaluationWithFeedback]) -> tuple[str, ...]:
     """1プロダクト分のはずのデータに複数の product_id があれば誤り（P8）。"""
     products = discover_products(records)
     if len(products) > 1:
@@ -115,11 +115,12 @@ def _ensure_single_product(records: Sequence[EvaluationWithFeedback]) -> tuple[s
     return products
 
 
-def _unique_feedbacks(records: Sequence[EvaluationWithFeedback], day: date) -> list[FeedbackRecord]:
-    """day に数える人間評価。同じ回答（product_id・message_id）ごとに1件だけ選ぶ（D-64）。
+def select_feedbacks(records: Sequence[EvaluationWithFeedback]) -> dict[tuple[str, str], FeedbackRecord]:
+    """同じ回答（product_id・message_id）ごとに、数える人間評価を1件だけ選ぶ（D-64）。
 
     最初の日の中で timestamp_utc が最も新しいもの（同じなら idempotency_key の大きいもの）を採る。
     日をまたいだ付け直しは数えない。同じ人間評価が複数の評価に付いていても1件になる。
+    キャリブレーション（3-10）も同じ規則で選ぶので、ここに1つだけ置く。
     """
     chosen: dict[tuple[str, str], FeedbackRecord] = {}
     for record in records:
@@ -128,7 +129,12 @@ def _unique_feedbacks(records: Sequence[EvaluationWithFeedback], day: date) -> l
             current = chosen.get(answer)
             if current is None or _feedback_order(feedback) > _feedback_order(current):
                 chosen[answer] = feedback
-    return [feedback for feedback in chosen.values() if feedback.target_date_jst == day]
+    return chosen
+
+
+def _unique_feedbacks(records: Sequence[EvaluationWithFeedback], day: date) -> list[FeedbackRecord]:
+    """day に数える人間評価（D-64 で選んだもののうち、人間評価の日付が day のもの）。"""
+    return [feedback for feedback in select_feedbacks(records).values() if feedback.target_date_jst == day]
 
 
 def _feedback_order(feedback: FeedbackRecord) -> tuple[int, datetime, str]:
