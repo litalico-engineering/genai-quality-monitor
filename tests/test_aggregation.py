@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import unittest
+from datetime import date, datetime, timezone
 
 from genai_quality_monitor.core.aggregation import (
     aggregate_daily,
@@ -148,16 +149,61 @@ class DailyStatsFeedbackTest(unittest.TestCase):
         self.assertEqual(stats.thumbs_down_count, 1)
 
     def test_ds10_human_bad_rate_is_down_over_up_plus_down(self) -> None:
-        feedbacks = [fb("f-down", BASE_DATE, "thumbs_down")] + [
-            fb(f"f-up-{i}", BASE_DATE, "thumbs_up") for i in range(3)
+        # 4件とも別の回答に付いたもの（同じ回答だと付け直しとして1件になる: D-64）。
+        ratings = {"m-down": "thumbs_down", "m-up-0": "thumbs_up", "m-up-1": "thumbs_up", "m-up-2": "thumbs_up"}
+        records = [
+            ev(BASE_DATE, 4.0, message_id=m, feedbacks=[fb(f"f-{m}", BASE_DATE, r, message_id=m)])
+            for m, r in ratings.items()
         ]
-        stats = daily_stats([ev(BASE_DATE, 4.0, feedbacks=feedbacks)], BASE_DATE)
+        stats = daily_stats(records, BASE_DATE)
+        self.assertEqual(stats.feedback_count, 4)
         self.assertAlmostEqual(stats.human_bad_rate, 0.25, places=9)
 
     def test_ds11_no_feedback_gives_none_bad_rate(self) -> None:
         stats = daily_stats([ev(BASE_DATE, 4.0)], BASE_DATE)
         self.assertEqual(stats.feedback_count, 0)
         self.assertIsNone(stats.human_bad_rate)
+
+
+class DailyStatsFeedbackChangeTest(unittest.TestCase):
+    """同じ回答への付け直し（D-64）。"""
+
+    @staticmethod
+    def _at(target: date, hour: int) -> datetime:
+        return datetime(target.year, target.month, target.day, hour, tzinfo=timezone.utc)
+
+    def test_ds16_change_on_same_day_counts_only_latest(self) -> None:
+        feedbacks = [
+            fb("f1", BASE_DATE, "thumbs_up", message_id="m1", at=self._at(BASE_DATE, 9)),
+            fb("f2", BASE_DATE, "thumbs_down", message_id="m1", at=self._at(BASE_DATE, 10)),
+        ]
+        stats = daily_stats([ev(BASE_DATE, 4.0, message_id="m1", feedbacks=feedbacks)], BASE_DATE)
+        self.assertEqual(stats.feedback_count, 1)
+        self.assertEqual(stats.thumbs_down_count, 1)
+        self.assertAlmostEqual(stats.human_bad_rate, 1.0, places=9)
+
+    def test_ds17_change_on_later_day_is_not_counted(self) -> None:
+        feedbacks = [
+            fb("f1", d(11, 25), "thumbs_up", message_id="m1"),
+            fb("f2", BASE_DATE, "thumbs_down", message_id="m1"),
+        ]
+        records = [ev(d(11, 25), 4.0, message_id="m1", feedbacks=feedbacks)]
+        first_day = daily_stats(records, d(11, 25))
+        self.assertEqual(first_day.feedback_count, 1)
+        self.assertEqual(first_day.thumbs_down_count, 0)
+        later_day = daily_stats(records, BASE_DATE)
+        self.assertEqual(later_day.feedback_count, 0)
+        self.assertIsNone(later_day.human_bad_rate)
+
+    def test_ds18_same_time_takes_larger_key_regardless_of_order(self) -> None:
+        same_time = self._at(BASE_DATE, 9)
+        up = fb("f-a", BASE_DATE, "thumbs_up", message_id="m1", at=same_time)
+        down = fb("f-b", BASE_DATE, "thumbs_down", message_id="m1", at=same_time)
+        for order in ([up, down], [down, up]):
+            with self.subTest(order=[f.idempotency_key for f in order]):
+                stats = daily_stats([ev(BASE_DATE, 4.0, message_id="m1", feedbacks=order)], BASE_DATE)
+                self.assertEqual(stats.feedback_count, 1)
+                self.assertEqual(stats.thumbs_down_count, 1)
 
 
 # --- 5-3. window_stats --------------------------------------------------------
