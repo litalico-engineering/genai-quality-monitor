@@ -446,7 +446,11 @@ class RunContext:
 
 @dataclass(frozen=True)
 class BenchmarkSummary:
-    """回帰の実行1回分（run_id × product_id）のまとめ。mean_flat_diff は判定に使わない（D-40）。"""
+    """回帰の実行1回分（run_id × product_id）のまとめ。mean_flat_diff は判定に使わない（D-40）。
+
+    平均は丸める前の Decimal で持ち、run_degraded もレポートも同じ値を同じ関数で丸める（D-72）。
+    Judge の版は judge_change のときだけ入る（D-73）。
+    """
 
     run_id: str
     product_id: str
@@ -454,9 +458,11 @@ class BenchmarkSummary:
     executed_at_utc: datetime
     base_config_versions: tuple[str, ...]
     new_config_version: str
+    new_judge_model_id: str | None
+    new_judge_prompt_version: str | None
     count: int
-    mean_diff: float | None
-    mean_flat_diff: float | None
+    mean_diff: Decimal
+    mean_flat_diff: Decimal
     degraded_count: int
     run_degraded: bool
 

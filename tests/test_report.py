@@ -325,7 +325,7 @@ class BenchmarkRunsTableTest(unittest.TestCase):
         self.assertTrue(has_text(row, "config_change"))
         self.assertTrue(has_text(row, "v1") and has_text(row, "v2"))
         self.assertIn(2, cells)
-        self.assertIn(-0.2, cells)
+        self.assertIn(Decimal("-0.2"), cells)
         self.assertIn(0.0, cells)
         self.assertTrue(has_identical(row, False))
         self.assertNotIn(NOTE, cells)
@@ -333,7 +333,7 @@ class BenchmarkRunsTableTest(unittest.TestCase):
     def test_re24_run_with_mean_minus_0_3_is_degraded(self) -> None:
         row = self._rows([run_result(3.5, 3.2), run_result(3.5, 3.2)])[0]
         cells = values(row)
-        self.assertIn(-0.3, cells)
+        self.assertIn(Decimal("-0.3"), cells)
         self.assertIn(2, cells)
         self.assertTrue(has_identical(row, True))
 
@@ -345,8 +345,8 @@ class BenchmarkRunsTableTest(unittest.TestCase):
         self.assertIn(DECIDING_HEADER, columns)
         self.assertIn(REFERENCE_HEADER, columns)
         self.assertLess(columns.index(DECIDING_HEADER), columns.index(REFERENCE_HEADER))
-        self.assertAlmostEqual(bench.rows[0][DECIDING_HEADER], -0.2, places=9)
-        self.assertAlmostEqual(bench.rows[0][REFERENCE_HEADER], 0.0, places=9)
+        self.assertEqual(bench.rows[0][DECIDING_HEADER], Decimal("-0.2"))
+        self.assertEqual(bench.rows[0][REFERENCE_HEADER], Decimal("0"))
 
 
 class ProductMismatchTest(unittest.TestCase):

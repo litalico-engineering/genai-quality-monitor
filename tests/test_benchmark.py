@@ -9,6 +9,7 @@ from __future__ import annotations
 import unittest
 from dataclasses import replace
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from genai_quality_monitor.core.benchmark import compare_with_baseline, is_degraded, summarize_runs
 from genai_quality_monitor.core.errors import CoreInputError, CoreInputErrorCode
@@ -283,6 +284,17 @@ class SummarizeRunsGroupingTest(unittest.TestCase):
         self.assertEqual(summary.kind, JUDGE_CHANGE)
         self.assertEqual(summary.new_config_version, "v1")
 
+    def test_sr29_judge_versions_are_taken_from_results(self) -> None:
+        judge = run_result(
+            3.5, 3.5, run_id="run-2", executed_at=EXEC_0100, kind=JUDGE_CHANGE, new_version="v1",
+            new_judge_model_id="judge-x", new_judge_prompt_version="p2",
+        )
+        by_run = {s.run_id: s for s in summarize_runs([judge, run_result(3.5, 3.5)], THRESHOLD)}
+        self.assertEqual(
+            (by_run["run-2"].new_judge_model_id, by_run["run-2"].new_judge_prompt_version), ("judge-x", "p2")
+        )
+        self.assertEqual((by_run["run-1"].new_judge_model_id, by_run["run-1"].new_judge_prompt_version), (None, None))
+
     def test_sr19_different_products_in_same_run_are_judged_separately(self) -> None:
         results = [run_result(3.5, 3.0, product_id="product_a") for _ in range(2)] + [
             run_result(3.5, 3.5, product_id="product_b") for _ in range(2)
@@ -291,15 +303,15 @@ class SummarizeRunsGroupingTest(unittest.TestCase):
         self.assertEqual(set(by_product), {"product_a", "product_b"})
         a, b = by_product["product_a"], by_product["product_b"]
         self.assertEqual((a.count, a.run_degraded), (2, True))
-        self.assertAlmostEqual(a.mean_diff, -0.5, places=9)
+        self.assertEqual(a.mean_diff, Decimal("-0.5"))
         self.assertEqual((b.count, b.run_degraded), (2, False))
-        self.assertAlmostEqual(b.mean_diff, 0.0, places=9)
+        self.assertEqual(b.mean_diff, Decimal("0"))
 
 
 class SummarizeRunsValuesTest(unittest.TestCase):
     def test_sr04_mean_diff_is_average_of_diffs(self) -> None:
         summary = summarize_runs([run_result(3.5, 3.3), run_result(3.5, 3.1)], THRESHOLD)[0]
-        self.assertAlmostEqual(summary.mean_diff, -0.3, places=9)
+        self.assertEqual(summary.mean_diff, Decimal("-0.3"))
 
     def test_sr05_degraded_count_counts_degraded_results(self) -> None:
         results = [run_result(3.5, 3.4), run_result(3.5, 3.0), run_result(3.5, 2.5)]
@@ -326,14 +338,15 @@ class SummarizeRunsValuesTest(unittest.TestCase):
     def test_sr23_mean_flat_diff_is_average_of_flat_diffs(self) -> None:
         results = [run_result(3.5, 3.3, flat_diff=-0.2), run_result(3.5, 3.5, flat_diff=0.0)]
         summary = summarize_runs(results, THRESHOLD)[0]
-        self.assertAlmostEqual(summary.mean_flat_diff, -0.1, places=9)
-        self.assertAlmostEqual(summary.mean_diff, -0.1, places=9)
+        self.assertEqual(summary.mean_flat_diff, Decimal("-0.1"))
+        self.assertEqual(summary.mean_diff, Decimal("-0.1"))
 
     def test_sr25_mean_diff_is_decimal_mean(self) -> None:
         results = [replace(run_result(3.5, 3.5), diff=d_, flat_diff=d_) for d_ in (-0.6, -0.51)]
         summary = summarize_runs(results, THRESHOLD)[0]
-        self.assertEqual(summary.mean_diff, -0.555)
-        self.assertEqual(summary.mean_flat_diff, -0.555)
+        self.assertIsInstance(summary.mean_diff, Decimal)
+        self.assertEqual(summary.mean_diff, Decimal("-0.555"))
+        self.assertEqual(summary.mean_flat_diff, Decimal("-0.555"))
 
     def test_sr26_run_judgement_rounds_decimal_mean_without_float(self) -> None:
         diffs = (-0.2949999999999999, -0.295, -0.295)
@@ -343,8 +356,8 @@ class SummarizeRunsValuesTest(unittest.TestCase):
     def test_sr24_flat_diff_is_not_used_for_judgement(self) -> None:
         results = [run_result(3.5, 3.5, flat_diff=-0.5) for _ in range(2)]
         summary = summarize_runs(results, THRESHOLD)[0]
-        self.assertAlmostEqual(summary.mean_flat_diff, -0.5, places=9)
-        self.assertAlmostEqual(summary.mean_diff, 0.0, places=9)
+        self.assertEqual(summary.mean_flat_diff, Decimal("-0.5"))
+        self.assertEqual(summary.mean_diff, Decimal("0"))
         self.assertEqual(summary.degraded_count, 0)
         self.assertIs(summary.run_degraded, False)
 
@@ -477,7 +490,7 @@ class SummarizeRunsD41Test(unittest.TestCase):
         summary = summarize_runs([r for _, r in rows], THRESHOLD)[0]
         self.assertEqual(summary.count, 10)
         self.assertEqual(summary.degraded_count, 5)
-        self.assertAlmostEqual(summary.mean_diff, -0.27725, places=9)
+        self.assertEqual(summary.mean_diff, Decimal("-0.27725"))
         self.assertIs(summary.run_degraded, False)
         self.assertEqual(count_patterns(rows), {"陽性": 3, "陰性": 3, "偽陽性": 2, "偽陰性": 2})
 
