@@ -444,6 +444,28 @@ class ValidateScoringConfigMultipleProblemsTest(ConfigErrorAssertions):
         )
 
 
+class ValidateScoringConfigItemNamesTest(ConfigErrorAssertions):
+    """D-53: 名前が決まっている項目に、知らない名前があれば弾く。"""
+
+    def test_vs52_unknown_top_level_item_is_rejected(self) -> None:
+        raw = yaml_s()
+        raw["product"] = raw.pop("products")
+        self.assertProblems(validate_scoring_config, raw, [("product", "知らない項目です")])
+
+    def test_vs53_unknown_item_under_defaults_is_rejected(self) -> None:
+        raw = yaml_s()
+        raw["defaults"]["weight"] = {"QC-01": 1.0}
+        self.assertProblems(validate_scoring_config, raw, [("defaults.weight", "知らない項目です")])
+
+    def test_vs54_unknown_item_under_override_is_rejected(self) -> None:
+        raw = yaml_s()
+        override = raw["products"]["product_a"]
+        override["weight"] = override.pop("weights")
+        self.assertProblems(
+            validate_scoring_config, raw, [("products.product_a.weight", "知らない項目です")]
+        )
+
+
 class ValidateScoringConfigShapeTest(ConfigErrorAssertions):
     def test_vs60_whole_config_that_is_not_a_mapping_is_rejected_once(self) -> None:
         """D-55: YAML が空なら None になる。途中で落ちずに1件だけ弾く。"""
@@ -596,6 +618,12 @@ class ValidateDetectionConfigDaysAndOthersTest(DetectionConfigCase):
         self._rejected("window_days", True, "数を指定してください（値: True）")
 
 
+class ValidateDetectionConfigShapeTest(ConfigErrorAssertions):
+    def test_vd39_unknown_item_is_rejected(self) -> None:
+        """D-53: 10項目のほかの名前（打ち間違い）は弾く。"""
+        raw = yaml_d()
+        raw["flor"] = 3.2
+        self.assertProblems(validate_detection_config, raw, [("flor", "知らない項目です")])
 
     def test_vd40_whole_config_that_is_not_a_mapping_is_rejected_once(self) -> None:
         """D-55: 途中で落ちずに1件だけ弾く。"""

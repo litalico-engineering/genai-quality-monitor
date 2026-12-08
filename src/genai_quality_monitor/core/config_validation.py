@@ -18,6 +18,7 @@ REQUIRED = "必須の項目がありません"
 NOT_A_MAPPING = "キーと値の組で指定してください（値: {value!r}）"
 NOT_A_STRING = "文字列で指定してください（値: {value!r}）"
 NOT_A_NUMBER = "数を指定してください（値: {value!r}）"
+UNKNOWN_ITEM = "知らない項目です"
 UNKNOWN_QC = "defaults.eligible に無い QC です"
 NO_ELIGIBLE_QC = "算出対象の QC がありません"
 
@@ -25,6 +26,10 @@ FORMAT_LABELS: dict[str, frozenset[str]] = {
     "ternary": frozenset({"OK", "warning", "critical"}),
     "five_level": frozenset({"1", "2", "3", "4", "5"}),
 }
+
+# 名前が決まっている項目（D-53）。プロダクト名・QC ID・ラベルは名前が決まっていない。
+SCORING_ITEMS = frozenset({"config_version", "judge_output_format", "normalization", "defaults", "products"})
+QC_SETTING_ITEMS = frozenset({"eligible", "weights"})  # defaults と products.<id> の下
 
 # 値を確かめる関数。問題が無ければ None、あれば reason を返す。
 Check = Callable[[float], str | None]
@@ -34,6 +39,13 @@ def _check_whole(raw: Any) -> None:
     """Config 全体が対応表でなければ、その1件だけで止める（YAML が空なら None: D-55）。"""
     if not isinstance(raw, Mapping):
         raise ConfigError([ConfigProblem(WHOLE_FILE, NOT_A_MAPPING.format(value=raw))])
+
+
+def _unknown_items(problems: _Problems, values: Mapping[Any, Any], parent: str, known: frozenset[str]) -> None:
+    """名前が決まっている項目に、知らない名前があれば記録する（打ち間違いを黙って通さない: D-53）。"""
+    for key in values:
+        if key not in known:
+            problems.add(f"{parent}.{key}" if parent else str(key), UNKNOWN_ITEM)
 
 
 class _Problems:
@@ -203,6 +215,7 @@ def validate_scoring_config(raw: Mapping[str, Any]) -> ScoringConfig:
     """変換ステップ Config を検証し、ScoringConfig にする。不正なら ConfigError。"""
     _check_whole(raw)
     problems = _Problems()
+    _unknown_items(problems, raw, "", SCORING_ITEMS)
     config_version = _config_version(problems, raw)
     fmt = _judge_output_format(problems, raw)
     normalization = _normalization(problems, raw, fmt)
@@ -213,6 +226,7 @@ def validate_scoring_config(raw: Mapping[str, Any]) -> ScoringConfig:
     default_weights: dict[str, float] = {}
     # 無い・対応表でないときは報告済み。空の対応表 {} は読めているので中を確かめる。
     if defaults is not None:
+        _unknown_items(problems, defaults, "defaults", QC_SETTING_ITEMS)
         eligible_raw = _mapping(problems, defaults, "eligible", "defaults.eligible")
         if eligible_raw is not None:
             qc_ids = tuple(str(qc_id) for qc_id in eligible_raw)
@@ -233,6 +247,7 @@ def validate_scoring_config(raw: Mapping[str, Any]) -> ScoringConfig:
         if not isinstance(override_raw, Mapping):
             problems.add(path, NOT_A_MAPPING.format(value=override_raw))
             continue
+        _unknown_items(problems, override_raw, path, QC_SETTING_ITEMS)
         eligible_raw = _optional_mapping(problems, override_raw, "eligible", f"{path}.eligible")
         known_eligible = _unknown_qcs(problems, eligible_raw, f"{path}.eligible", qc_ids)
         eligible = _flags(problems, known_eligible, f"{path}.eligible")
@@ -267,12 +282,14 @@ _DETECTION_THRESHOLDS: dict[str, tuple[Check, ...]] = {
 }
 _DETECTION_DAYS = ("window_days", "benchmark_report_days", "pool_retention_days", "retention_years")
 _TWO_DECIMALS = _at_most_decimals(2, "2")
+DETECTION_ITEMS = frozenset(_DETECTION_THRESHOLDS) | frozenset(_DETECTION_DAYS) | {"timezone"}
 
 
 def validate_detection_config(raw: Mapping[str, Any]) -> DetectionConfig:
     """異常検知 Config を検証し、DetectionConfig にする。不正なら ConfigError。"""
     _check_whole(raw)
     problems = _Problems()
+    _unknown_items(problems, raw, "", DETECTION_ITEMS)
     values: dict[str, Any] = {}
 
     for key, checks in _DETECTION_THRESHOLDS.items():
