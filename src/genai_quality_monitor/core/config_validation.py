@@ -329,7 +329,13 @@ _DETECTION_THRESHOLDS: dict[str, tuple[Check, ...]] = {
     "hard_gate_rate_threshold": (_in_range(0.0, 1.0, "0〜1"),),
     "degrade_threshold": (_not_positive,),
 }
-_DETECTION_DAYS = ("window_days", "benchmark_report_days", "pool_retention_days", "retention_years")
+# 日数・年数の上限。業務の意味で決め、日付の計算が桁あふれしないようにする（D-57）。
+_DETECTION_DAYS: dict[str, int] = {
+    "window_days": 90,
+    "benchmark_report_days": 365,
+    "pool_retention_days": 365,
+    "retention_years": 10,
+}
 _TWO_DECIMALS = _at_most_decimals(2, "2")
 DETECTION_ITEMS = frozenset(_DETECTION_THRESHOLDS) | frozenset(_DETECTION_DAYS) | {"timezone"}
 
@@ -347,15 +353,15 @@ def validate_detection_config(raw: Mapping[str, Any]) -> DetectionConfig:
             continue
         values[key] = _number(problems, key, raw[key], *checks, _TWO_DECIMALS)
 
-    for key in _DETECTION_DAYS:
+    for key, upper in _DETECTION_DAYS.items():
         if key not in raw:
             problems.add(key, REQUIRED)
             continue
         value = raw[key]
         if not _is_number(value):
             problems.add(key, NOT_A_NUMBER.format(value=value))
-        elif not isinstance(value, int) or value < 1:
-            problems.add(key, f"1 以上の整数を指定してください（値: {value!r}）")
+        elif not isinstance(value, int) or not 1 <= value <= upper:
+            problems.add(key, f"1〜{upper} の整数で指定してください（値: {value!r}）")
         else:
             values[key] = value
 

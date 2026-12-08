@@ -651,19 +651,19 @@ class ValidateDetectionConfigDaysAndOthersTest(DetectionConfigCase):
         self._passes("window_days", 1)
 
     def test_vd15_window_days_0_is_rejected(self) -> None:
-        self._rejected("window_days", 0, "1 以上の整数を指定してください（値: 0）")
+        self._rejected("window_days", 0, "1〜90 の整数で指定してください（値: 0）")
 
     def test_vd16_non_integer_window_days_is_rejected(self) -> None:
-        self._rejected("window_days", 7.5, "1 以上の整数を指定してください（値: 7.5）")
+        self._rejected("window_days", 7.5, "1〜90 の整数で指定してください（値: 7.5）")
 
     def test_vd17_benchmark_report_days_0_is_rejected(self) -> None:
-        self._rejected("benchmark_report_days", 0, "1 以上の整数を指定してください（値: 0）")
+        self._rejected("benchmark_report_days", 0, "1〜365 の整数で指定してください（値: 0）")
 
     def test_vd18_pool_retention_days_0_is_rejected(self) -> None:
-        self._rejected("pool_retention_days", 0, "1 以上の整数を指定してください（値: 0）")
+        self._rejected("pool_retention_days", 0, "1〜365 の整数で指定してください（値: 0）")
 
     def test_vd19_retention_years_0_is_rejected(self) -> None:
-        self._rejected("retention_years", 0, "1 以上の整数を指定してください（値: 0）")
+        self._rejected("retention_years", 0, "1〜10 の整数で指定してください（値: 0）")
 
     def test_vd20_timezone_other_than_asia_tokyo_is_rejected(self) -> None:
         self._rejected("timezone", "UTC", "Asia/Tokyo だけ指定できます（値: 'UTC'）")
@@ -674,10 +674,41 @@ class ValidateDetectionConfigDaysAndOthersTest(DetectionConfigCase):
         self.assertProblems(validate_detection_config, raw, [("floor", "必須の項目がありません")])
 
     def test_vd25_non_integer_retention_years_is_rejected(self) -> None:
-        self._rejected("retention_years", 1.5, "1 以上の整数を指定してください（値: 1.5）")
+        self._rejected("retention_years", 1.5, "1〜10 の整数で指定してください（値: 1.5）")
 
     def test_vd28_boolean_window_days_is_rejected(self) -> None:
         self._rejected("window_days", True, "数を指定してください（値: True）")
+
+
+class ValidateDetectionConfigUpperBoundsTest(DetectionConfigCase):
+    """D-57: 日数・年数の上限。"""
+
+    def test_vd32_window_days_upper_bound_90_passes(self) -> None:
+        self.assertEqual(self._passes("window_days", 90).window_days, 90)
+
+    def test_vd33_window_days_above_90_is_rejected(self) -> None:
+        self._rejected("window_days", 91, "1〜90 の整数で指定してください（値: 91）")
+
+    def test_vd34_benchmark_report_days_upper_bound_365_passes(self) -> None:
+        self.assertEqual(
+            self._passes("benchmark_report_days", 365).benchmark_report_days, 365
+        )
+
+    def test_vd35_benchmark_report_days_above_365_is_rejected(self) -> None:
+        self._rejected(
+            "benchmark_report_days", 366, "1〜365 の整数で指定してください（値: 366）"
+        )
+
+    def test_vd36_pool_retention_days_above_365_is_rejected(self) -> None:
+        self._rejected(
+            "pool_retention_days", 366, "1〜365 の整数で指定してください（値: 366）"
+        )
+
+    def test_vd37_retention_years_upper_bound_10_passes(self) -> None:
+        self.assertEqual(self._passes("retention_years", 10).retention_years, 10)
+
+    def test_vd38_retention_years_above_10_is_rejected(self) -> None:
+        self._rejected("retention_years", 11, "1〜10 の整数で指定してください（値: 11）")
 
 
 class ValidateDetectionConfigShapeTest(ConfigErrorAssertions):
