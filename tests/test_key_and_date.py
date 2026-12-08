@@ -1,6 +1,6 @@
-"""compute_idempotency_key（IK）と target_date_jst（TJ）の単体テスト。
+"""compute_idempotency_key（IK）・target_date_jst（TJ）・parse_utc（TU）の単体テスト。
 
-ケースは docs/test/unit_test_benchmark_report.md の IK・TJ。文言は 3-15 の形。
+ケースは docs/test/unit_test_benchmark_report.md の IK・TJ・TU。文言は 3-15 の形。
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import unittest
 from datetime import date, datetime, timezone
 
 from genai_quality_monitor.core.idempotency import IdempotencyKeyError, compute_idempotency_key
-from genai_quality_monitor.core.timeutil import target_date_jst
+from genai_quality_monitor.core.timeutil import parse_utc, target_date_jst
 
 TS = "2026-11-26T01:00:00Z"
 
@@ -81,6 +81,42 @@ class IdempotencyKeyTest(unittest.TestCase):
         payload = {"identity": {"message_id": "m"}, "timestamp": TS}
         self.assertKeyError("feedback", payload, "identity.product_id がありません")
 
+    def test_ik14_fraction_digits_are_all_kept(self) -> None:
+        # RFC 3339 の小数秒は桁数に上限が無い。マイクロ秒で切ると別のイベントが同じキーになる（D-86）
+        a = compute_idempotency_key("judge_result", judge("2026-11-26T10:00:00.123456789+09:00"))
+        b = compute_idempotency_key("judge_result", judge("2026-11-26T10:00:00.123456001+09:00"))
+        self.assertEqual(a, "judge_result#t1#2026-11-26T01:00:00.123456789Z")
+        self.assertNotEqual(a, b)
+
+    def test_ik15_trailing_zeros_of_fraction_are_the_same_instant(self) -> None:
+        keys = {compute_idempotency_key("judge_result", judge(ts)) for ts in
+                ["2026-11-26T01:00:00.120Z", "2026-11-26T01:00:00.12Z", "2026-11-26T01:00:00.1200000000Z"]}
+        self.assertEqual(keys, {"judge_result#t1#2026-11-26T01:00:00.12Z"})
+        keys = {compute_idempotency_key("judge_result", judge(ts)) for ts in
+                ["2026-11-26T01:00:00Z", "2026-11-26T01:00:00.000Z", "2026-11-26T10:00:00.0+09:00"]}
+        self.assertEqual(keys, {"judge_result#t1#2026-11-26T01:00:00Z"})
+
+    def test_ik16_not_rfc3339_is_invalid(self) -> None:
+        # ISO 8601 でも RFC 3339 の date-time ではない形と、存在しない日時（閏秒の 60 秒を含む）（D-86）
+        for ts in [
+            "2026-11-26 01:00:00Z",       # 日付と時刻の間が空白
+            "20261126T010000Z",           # 区切りの無い形
+            "2026-11-26T01:00Z",          # 秒が無い
+            "2026-11-26T01:00:00+0900",   # オフセットにコロンが無い
+            "2026-11-26T01:00:00.Z",      # 小数点の後に数字が無い
+            "2026-11-26",                 # 日付だけ
+            "2026-02-30T01:00:00Z",       # 存在しない日付
+            "2026-12-31T23:59:60Z",       # 閏秒（RFC 3339 では書けるが、datetime で表せない）
+            "２０２６-11-26T01:00:00Z",   # 全角の数字
+        ]:
+            with self.subTest(ts=ts):
+                self.assertKeyError("judge_result", judge(ts), f"evaluated_at が不正な日時です（値: {ts!r}）")
+
+    def test_ik17_lowercase_t_and_z_are_accepted(self) -> None:
+        # RFC 3339 5.6 の NOTE で小文字も許される
+        key = compute_idempotency_key("judge_result", judge("2026-11-26t01:00:00z"))
+        self.assertEqual(key, f"judge_result#t1#{TS}")
+
 
 
 class TargetDateJstTest(unittest.TestCase):
@@ -95,6 +131,16 @@ class TargetDateJstTest(unittest.TestCase):
             target_date_jst(datetime(2026, 11, 25))
         self.assertEqual(str(cm.exception), "日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）")
 
+
+
+class UtcConversionTest(unittest.TestCase):
+    def test_tu03_parse_utc_keeps_microseconds_and_truncates_beyond(self) -> None:
+        # datetime はマイクロ秒までしか持てない。7桁目からは切り捨て（キーは normalize_utc_iso で全桁: D-86）
+        self.assertEqual(
+            parse_utc("2026-11-26T10:00:00.1234567+09:00"),
+            datetime(2026, 11, 26, 1, 0, 0, 123456, tzinfo=timezone.utc),
+        )
+        self.assertEqual(parse_utc("2026-11-26T01:00:00.5Z"), datetime(2026, 11, 26, 1, 0, 0, 500000, tzinfo=timezone.utc))
 
 
 if __name__ == "__main__":

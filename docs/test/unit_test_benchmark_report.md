@@ -358,7 +358,7 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | PC-11 | 正常系 | PC-07 | `pool_since` は基準日を含めて `pool_retention_days` 日分の起点 | base_date = 2028-03-01、`pool_retention_days` = 1・30・90 | （base_date − 起点）+ 1 = 1・30・90。既定値（90）なら 2027-12-03 |
 | PC-12 | 異常系 | — | 時刻付きの日時（`datetime` は `date` の子クラス）は誤りにする。リポジトリが文字列で比べると、残すはずの基準日の行まで消えるため（D-84） | today = `datetime(2026, 11, 27, 9, 30, tzinfo=UTC)` | `CoreInputError`、code = `NOT_A_DATE`、expected = None、actual = 渡した値、文言 = `today は時刻の無い日付（date）で渡してください（値: datetime.datetime(2026, 11, 27, 9, 30, tzinfo=datetime.timezone.utc)）` |
 
-### 5-8. `compute_idempotency_key`・`target_date_jst`（実装済み）
+### 5-8. `compute_idempotency_key`・`target_date_jst`・`parse_utc`（実装済み）
 
 | ケースID | 区分 | ペア | 検証目的 | 入力値 | 期待される出力 |
 |---|---|---|---|---|---|
@@ -375,9 +375,14 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | IK-11 | 異常系 | IK-05 | 日時として読めない文字列は、`timestamp` 側も同じ文言 | `llm_invocation`、`timestamp = "not-a-date"` | `IdempotencyKeyError`、文言 `timestamp が不正な日時です（値: 'not-a-date'）` |
 | IK-12 | 異常系 | — | `identity` が無ければエラー | `llm_invocation`、`{"timestamp": "2026-11-26T01:00:00Z"}` | `IdempotencyKeyError`、文言 `identity がありません` |
 | IK-13 | 異常系 | IK-08 | 代わりのキーに要る `product_id` が無ければエラー | `feedback`、`{"identity": {"message_id": "m"}, "timestamp": "2026-11-26T01:00:00Z"}` | `IdempotencyKeyError`、文言 `identity.product_id がありません` |
+| IK-14 | 境界値 | IK-15 | 小数秒は全桁を残す。マイクロ秒より下だけが違う時刻は別のキー（D-86） | `judge_result`、`evaluated_at` = `"2026-11-26T10:00:00.123456789+09:00"` と `".123456001+09:00"` | `"judge_result#t1#2026-11-26T01:00:00.123456789Z"`。2つのキーは違う |
+| IK-15 | 境界値 | IK-14 | 小数秒の末尾の 0 は落とし、同じ時刻は同じキー（D-86） | `.120Z`・`.12Z`・`.1200000000Z`、および `Z`・`.000Z`・`10:00:00.0+09:00` | 前の3つは `…01:00:00.12Z`、後の3つは `…01:00:00Z` |
+| IK-16 | 異常系 | IK-17 | RFC 3339 の date-time でない形・存在しない日時は「不正な日時」（D-86） | 空白区切り・区切りの無い形・秒の無い形・コロンの無いオフセット・数字の無い小数点・日付だけ・2/30・閏秒（`23:59:60`）・全角の数字 | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: {値}）` |
+| IK-17 | 正常系 | IK-16 | `T`・`Z` の小文字は RFC 3339 で許されるので受け付け、大文字にそろえる | `"2026-11-26t01:00:00z"` | `"judge_result#t1#2026-11-26T01:00:00Z"` |
 | TJ-01 | 境界値 | TJ-02 | UTC 14:59:59 は JST で同じ日（23:59:59） | 2026-11-25T14:59:59Z | 2026-11-25 |
 | TJ-02 | 境界値 | TJ-01 | UTC 15:00:00 は JST で翌日（0:00） | 2026-11-25T15:00:00Z | 2026-11-26 |
 | TJ-03 | 異常系 | — | タイムゾーンの無い日時はエラー（D-25 R1） | `datetime(2026, 11, 25)` | `ValueError`、文言 `日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）` |
+| TU-03 | 境界値 | IK-14 | `parse_utc` はマイクロ秒まで持ち、7桁目からは切り捨てる（キーは全桁: D-86） | `"2026-11-26T10:00:00.1234567+09:00"`・`"2026-11-26T01:00:00.5Z"` | `datetime(2026, 11, 26, 1, 0, 0, 123456, UTC)`・`microsecond=500000` |
 
 ---
 
