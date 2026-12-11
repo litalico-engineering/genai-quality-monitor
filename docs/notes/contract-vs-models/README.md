@@ -2,7 +2,7 @@
 
 正本の契約スキーマ（`genai-quality-contracts` の `schemas/`）の項目が、取り込みで作るレコード（`core/models.py`）と保存先（`adapters/mock/schema.sql`）のどこに入るかをまとめる。あわせて、変換先レコードの必須項目と重複排除キーを書き出す。
 
-* 読んだ正本: `litalico-engineering/genai-quality-contracts` のコミット `86b21186ce1a84faed3701844129d33591a06653`（2026-11-15）
+* 読んだ正本: `litalico-engineering/genai-quality-contracts` のコミット `86b21186ce1a84faed3701844129d33591a06653`（2026-11-15）。`product_id` と `trace_id` の行だけ、G8 の解決に合わせて `c15db4cacb479df77b8ad1805f813e926f8849ab`（2026-12-11）で直した
 * 読んだ実装: `core/models.py`・`core/idempotency.py`・`core/judge_result.py`・`cli/mock_smoke.py`・`adapters/mock/schema.sql`（2026-12-11 の main）
 * このリポジトリにはまだ `schemas/` が無い（要件 前準備② で置くことになっている）
 * **`judge-result-v0` は正本の契約ではない。** 正本にあるのは `event-v1`・`llm-invocation-v1`・`feedback-v1`（と、モックでは使わない `agent-step-v1`・`review-result-v1`）だけ。`judge-result-v0` は、このリポジトリがモック用に暫定で決めた形（理由は [1-1](#1-1-judge-result-v0-を暫定で決めた理由)）
@@ -73,7 +73,7 @@ Judge が決まると、この形は差し替わる。Judge の出力を共通�
 | `event_type` | **必** | `"feedback"` | — | — | — | キーの先頭に使う |
 | `timestamp` | **必** | date-time | `timestamp_utc` | **必** | NOT NULL | `parse_utc`（UTC の datetime。小数秒は6桁まで） |
 | （`timestamp` から） | — | — | `target_date_jst` | **必** | NOT NULL | JST の日付 |
-| `identity.product_id` | **必** | `^[a-z0-9][a-z0-9._-]{0,127}$` | `product_id` | **必** | NOT NULL | そのまま |
+| `identity.product_id` | **必** | `^[a-z0-9][a-z0-9-]{0,62}$`（`trace_id` の各部分と同じ。G8） | `product_id` | **必** | NOT NULL | そのまま |
 | `identity.message_id` | **必** | 文字列 1〜256 | `message_id` | **必** | NOT NULL | そのまま（人間評価の主軸） |
 | `identity.trace_id` | 任・null可 | 文字列 | `trace_id` | 任 | NULL可 | そのまま |
 | `identity.tenant_id`・`user_code`・`session_id` | 任・null可 | 文字列 | — | — | — | 持たない |
@@ -88,8 +88,8 @@ Judge が決まると、この形は差し替わる。Judge の出力を共通�
 | 契約の項目 | 契約 | 型・制約 | レコードの項目 | レコード | DDL | 変換 |
 |---|---|---|---|---|---|---|
 | `timestamp` | **必** | date-time | `ContentRecord.timestamp_utc`・`target_date_jst` | **必** | NOT NULL | `parse_utc`。評価の基準日にも使う（回答日時。F2・D-27） |
-| `identity.product_id` | **必** | `^[a-z0-9][a-z0-9._-]{0,127}$` | `product_id` | **必** | NOT NULL | そのまま |
-| `identity.trace_id` | **必** | `{product_id}_{use_case}_{ULID}` の形 | `trace_id` | **必** | PK | そのまま |
+| `identity.product_id` | **必** | `^[a-z0-9][a-z0-9-]{0,62}$`（`trace_id` の各部分と同じ。G8） | `product_id` | **必** | NOT NULL | そのまま |
+| `identity.trace_id` | **必** | `{product_id}_{feature_id}_{ULID}` の形（feature_id は省略可）。SDK が組み立てるときの決まりで、スキーマも取り込みも `product_id` との一致は確かめない（G8） | `trace_id` | **必** | PK | そのまま |
 | `identity.message_id` | 任・null可 | 文字列 1〜256 | `message_id` | 任 | NULL可 | そのまま |
 | `identity.run_id`・`conversation_id`・`turn_index` ほか | 任・null可 | — | — | — | — | 持たない |
 | `model.model_id` | **必** | 版まで固定した ID | `model_id`（`ContentRecord`・`EvaluationRecord`） | 任 | NULL可 | そのまま |
@@ -163,8 +163,8 @@ flowchart TD
 
 | # | 内容 | 影響 | 案 |
 |---|---|---|---|
-| G1 | 契約の `product_id` は `.` を許す（`^[a-z0-9][a-z0-9._-]{0,127}$`）が、キーの ID は `.` を許さない（D-87）。`feedback` の `message_id` も契約は1〜256文字なら何でもよいが、`trace_id` が無いときのキーでは英数字・`_`・`-` だけ | `trace_id` の無い 👎 のうち、`product_id` に `.` を含むもの・`message_id` に記号を含むものが、スキーマ違反ではないのに `rejected()` になる（`trace_id` がある場合は `trace_id` しか確かめないので通る）。また D-79 により、`.` を含む `product_id` はレポートのファイル名で `ValueError` になる | **設計は D-94 で決めた（契約を優先）。** 形を確かめるのは契約スキーマの検証だけにし、キーでは区切りの文字を置き換え、ファイル名は契約の `product_id` の形で確かめる。コードの直しは別の PR |
-| G8 | 契約の中の食い違い: `trace_id` の頭のプロダクト名の部分は `[a-z0-9][a-z0-9-]{0,62}` で `.`・`_` を使えないが、`product_id` は `.`・`_` を使える。要件は `trace_id` を `{product_id}_{use_case}_{ULID}` としている | `product_id` に `.`・`_` を含むプロダクト（モック・テストの `product_c` など）は、`trace_id` に `product_id` をそのまま入れられない | 正本側に、`trace_id` の頭に何を入れるのか（`product_id` そのものか、別の短い名前か）を確かめる。こちらの設計は `trace_id` から `product_id` を取り出さないので、今は影響しない |
+| G1 | 契約の `product_id` は `.` を許す（`^[a-z0-9][a-z0-9._-]{0,127}$`。**c15db4c で `.` は使えなくなった: G8**）が、キーの ID は `.` を許さない（D-87）。`feedback` の `message_id` も契約は1〜256文字なら何でもよいが、`trace_id` が無いときのキーでは英数字・`_`・`-` だけ | `trace_id` の無い 👎 のうち、`product_id` に `.` を含むもの・`message_id` に記号を含むものが、スキーマ違反ではないのに `rejected()` になる（`trace_id` がある場合は `trace_id` しか確かめないので通る）。また D-79 により、`.` を含む `product_id` はレポートのファイル名で `ValueError` になる | **設計は D-94 で決めた（契約を優先）。** 形を確かめるのは契約スキーマの検証だけにし、キーでは区切りの文字を置き換え、ファイル名は契約の `product_id` の形で確かめる。コードの直しは別の PR |
+| G8 | **解決済み（2026-12-11）。** 契約の中の食い違い: `product_id` は `.`・`_` と128文字までを許していたが、`trace_id` の各部分は `[a-z0-9][a-z0-9-]{0,62}` だった | `product_id` に `.`・`_` を含む、または64文字以上のプロダクトは、SDK が `trace_id` を組み立てられない | 正本の回答: 意図した違いではなく、厳しい方にそろえた（c15db4c）。`trace_id` の中身は解釈せず一意なキーとして扱い、`product_id` は `identity.product_id` を使う。経緯とテストは [g8-trace-id-product-id.md](g8-trace-id-product-id.md) |
 | G2 | 要件 前準備③ と 3章 F8 は `evaluations` に `judge_output_format` を持つとしているが、`EvaluationRecord` にも DDL にも無い | `config_change` の回帰で `RawJudgeResult` を組み直せない | F8 の実装で足す（既定値なしの項目。前の schema の DB は作り直し） |
 | G3 | 要件は Judge の版を平らな `judge_model_id`・`judge_prompt_version` としているが、サンプルデータと `parse_judge_result` は `judge.model_id`・`judge.prompt_version`（入れ子） | 暫定スキーマを要件どおりに作ると、いまのデータとコードが通らない | 暫定スキーマを作るときにどちらかにそろえる（いまの実装に合わせて入れ子を推奨） |
 | G4 | 契約は `prompt_version` の欠落・空・`unversioned` を「未記録」として同じに数えるとしているが、レコードはそのまま入れる | 版ごとに集計するときに3種類に分かれる | 取り込みで `None` にそろえるか、集計の側でそろえるかを決める |

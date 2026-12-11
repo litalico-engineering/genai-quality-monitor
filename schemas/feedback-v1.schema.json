@@ -12,7 +12,7 @@
       "type": "object",
       "required": ["product_id", "message_id"],
       "properties": {
-        "product_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$" },
+        "product_id": { "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/id" },
         "tenant_id": { "type": ["string", "null"] },
         "user_code": { "type": ["string", "null"] },
         "session_id": { "type": ["string", "null"] },
@@ -31,6 +31,7 @@
       },
       "additionalProperties": true
     },
+    "pipeline": { "$ref": "urn:litalico:ai-quality:pipeline:1.0" },
     "custom": { "type": "object", "additionalProperties": true }
   },
   "additionalProperties": true

@@ -93,6 +93,7 @@
         }
       ]
     },
+    "pipeline": { "$ref": "urn:litalico:ai-quality:pipeline:1.0" },
     "custom": { "type": "object", "additionalProperties": true }
   },
   "additionalProperties": true

@@ -66,6 +66,7 @@
       "if": { "required": ["outcome"], "properties": { "outcome": { "const": "adopted" } } },
       "then": { "properties": { "edit_ratio": { "enum": [0, null] } } }
     },
+    "pipeline": { "$ref": "urn:litalico:ai-quality:pipeline:1.0" },
     "custom": { "type": "object", "additionalProperties": true }
   },
   "additionalProperties": true

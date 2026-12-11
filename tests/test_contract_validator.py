@@ -110,14 +110,14 @@ class ContractValidatorTest(unittest.TestCase):
         # 正本の CI が「通る」と保証している例。こちらの Registry の組み方と
         # event_type での振り分けが、正本と同じ判定をするかを確かめる
         paths = sorted((EXAMPLES_DIR / "valid").glob("*.json"))
-        self.assertEqual(len(paths), 11)
+        self.assertEqual(len(paths), 15)
         for path in paths:
             with self.subTest(example=path.name):
                 self.assertEqual(self.v.validate(json.loads(path.read_text(encoding="utf-8"))), [])
 
     def test_contract_invalid_examples_have_violations(self) -> None:
         paths = sorted((EXAMPLES_DIR / "invalid").glob("*.json"))
-        self.assertEqual(len(paths), 20)
+        self.assertEqual(len(paths), 32)
         for path in paths:
             with self.subTest(example=path.name):
                 self.assertNotEqual(self.v.validate(json.loads(path.read_text(encoding="utf-8"))), [])

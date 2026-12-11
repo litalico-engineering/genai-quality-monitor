@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:litalico:ai-quality:pipeline:1.0",
+  "title": "Pipeline metadata v1",
+  "description": "プロダクト側の仮名化パイプラインが、どの設定で何をマスクし何を落としたかを書く。送信側（SDK・アプリ）は書かない（パイプラインは受け取った pipeline を落として書き直す）。共通基盤は同じイベントの再送をイベント全体のハッシュで見分ける（値が変わると llm_invocation・agent_step は衝突で DLQ、feedback・review_result は二重に数えられる）ため、同じ入力から毎回同じ値になるものだけを入れる。処理時刻・処理時間・リクエスト ID は入れない",
+  "type": "object",
+  "required": ["version", "mask_config", "mask_counts", "dropped_fields", "dropped_field_count"],
+  "properties": {
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "パイプラインの版（genai-quality-product のリリースの版）"
+    },
+    "mask_config": {
+      "type": "object",
+      "required": ["comprehend_entities", "entity_score_threshold", "entity_types", "custom_processor"],
+      "properties": {
+        "comprehend_entities": { "type": "boolean", "description": "Comprehend で氏名・住所を検出したか。false なら氏名・住所はマスクされていない" },
+        "entity_score_threshold": { "type": "number", "minimum": 0, "maximum": 1 },
+        "entity_types": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "custom_processor": { "type": "boolean", "description": "カスタム処理モジュールを通したか" }
+      },
+      "additionalProperties": true
+    },
+    "mask_counts": {
+      "type": "object",
+      "description": "置き換えた記号ごとの件数（EMAIL・TEL・POSTAL_CODE・MY_NUMBER・PERSON・ADDRESS など）。0 件の記号は省く",
+      "additionalProperties": { "type": "integer", "minimum": 1 }
+    },
+    "dropped_fields": {
+      "type": "array",
+      "maxItems": 50,
+      "items": { "type": "string", "minLength": 1, "maxLength": 256 },
+      "description": "契約にないため落としたフィールドのパス（custom.memo など）。キー名に個人情報が入りうるため、マスクしてから書く。先頭の 50 件まで、各 256 文字まで"
+    },
+    "dropped_field_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "落としたフィールドの総数。dropped_fields が 50 件で切れても、こちらは全数"
+    },
+    "original_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "EventBridge の上限を超えて削ったときだけ書く。削る前のイベントのバイト数"
+    },
+    "truncated_fields": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true,
+      "description": "EventBridge の上限を超えて削ったときだけ書く。削った順のフィールド（step.result・context・content.output_text・feedback.comment など）"
+    }
+  },
+  "additionalProperties": true
+}
