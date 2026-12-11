@@ -1,7 +1,7 @@
 # G8: `trace_id` の先頭に `product_id` を入れる想定なら、入れられない `product_id` がある（正本への確認事項）
 
 [README の 5章](README.md#5-食い違い確認したいこと) の G8 を、テストで確かめた結果とあわせて詳しく書く。
-根拠は正本（スキーマ・examples・README）から読み取れることだけにしている。テストの主張は、
+根拠は正本（スキーマ・examples・README）から読み取れることだけにしている。テストにした主張は
 [tests/test_synthetic_events.py](../../../tests/test_synthetic_events.py) の `G8ProductIdInTraceIdTest` で確かめている。
 
 * 読んだ正本: `litalico-engineering/genai-quality-contracts` のコミット `86b21186ce1a84faed3701844129d33591a06653`（[schemas/README.md](../../../schemas/README.md) と同じ）
@@ -9,9 +9,9 @@
 
 ## 1. 確認したいこと
 
-1. **`trace_id` の先頭のセグメントには、`product_id` を入れる想定ですか？** 正本の examples ではいつも同じ値ですが、そう決めた記述は見つかりませんでした（2章）
+1. **`trace_id` の先頭のセグメントには `product_id` を入れる想定ですか？** 正本の examples ではいつも同じ値ですが、そう決めた記述は見つかりませんでした（2章）
 2. 1 が「はい」なら、`product_id` の制約を `trace_id` の先頭に合わせる（`.`・`_` を禁止し、63文字までにする）予定はありますか？ 今の制約のままだと、`product_id` としては正しいのに `trace_id` に入れられない値があります（3章）
-3. 1 が「いいえ」なら、先頭には何を入れますか？（例: プロダクトの短い名前。その場合、`product_id` との対応をどこで決めますか？）
+3. 1 が「いいえ」なら、先頭には何を入れますか？ たとえばプロダクトの短い名前を入れる場合は、`product_id` との対応をどこで決めますか？
 4. 2つ目のセグメントには何を入れますか？ examples では `model.use_case_type` と一致しません（`record-draft` に対して `summary`、`inquiry-agent` に対して `agent`）。パターン上は省略もできます
 
 ## 2. 正本から読み取れること
@@ -26,7 +26,7 @@
 
 `trace_id` の形をまとめると、`{先頭}_{2つ目（省略可）}_{ULID}` になる。
 
-## 3. 先頭が `product_id` だとすると、どこが食い違うか
+## 3. 先頭を `product_id` とした場合の食い違い
 
 ```mermaid
 flowchart LR
@@ -50,12 +50,12 @@ flowchart LR
 
 | 手順 | 値 | 契約の検証 |
 |---|---|---|
-| ① `product_id` を決める | `product_c` | ✅ `product_id` として正しい |
-| ② 2つ目と ULID | `chat`・`01JSYN00000000000000000017` | ✅ `trace_id` の部品として正しい |
-| ③ examples と同じように組む | `product_c_chat_01JSYN00000000000000000017` | ❌ `identity.trace_id` が違反 |
-| （参考）同じ組を `feedback` で送る | 同上 | ✅ 通る（形を確かめていないため） |
+| ① `product_id` を決める | `product_c` | 通る。`product_id` として正しい |
+| ② 2つ目と ULID | `chat`・`01JSYN00000000000000000017` | 通る。`trace_id` の部品として正しい |
+| ③ examples と同じように組む | `product_c_chat_01JSYN00000000000000000017` | 違反になる（`identity.trace_id`） |
+| （参考）同じ組を `feedback` で送る | 同上 | 通る（形を確かめていないため） |
 
-**同じプロダクトの同じ `trace_id` が、`feedback` では通り、`llm_invocation` では拒否される。** 結果として、そのプロダクトの LLM 呼び出しは取り込まれず、評価にも出てこない。
+**同じプロダクトの同じ `trace_id` が、`feedback` では通り、`llm_invocation` では拒否される。** 共通基盤の取り込みが契約に違反したイベントを弾くとすると、そのプロダクトの LLM 呼び出しは取り込まれず、評価にも出てこない（このリポジトリのテストでは、取り込みまでは確かめていない）。
 
 ## 4. テストケース
 
@@ -72,7 +72,7 @@ flowchart LR
 | `test_e1` | `test_d` の1行目 | | | 違反0（**expectedFailure**） | 先頭が `product_id` なら通るはず |
 | `test_e2` | `test_d` の2行目 | | | 違反0（**expectedFailure**） | 同上（長さ） |
 
-`test_a` の1行目は、`product_c` の行に `product-a` の `trace_id` が付いていても通ることも示している。契約は `product_id` と `trace_id` が対応しているかを確かめていない。
+`test_a` の1行目は `product_c` の行に `product-a` の `trace_id` が付いていても通ることも示している。契約は `product_id` と `trace_id` が対応しているかを確かめていない。
 
 ### コード
 
@@ -108,7 +108,7 @@ class G8ProductIdInTraceIdTest(unittest.TestCase):
         self.assertEqual(self._paths(self.invalid[self.LONG]), [])
 ```
 
-`_paths` は、契約スキーマの検証器（`ContractValidator`）が返した違反の path の一覧。違反が無ければ `[]` になる。
+`_paths` は契約スキーマの検証器（`ContractValidator`）が返した違反の path の一覧。違反が無ければ `[]` になる。
 
 `test_e1`・`test_e2` は「先頭が `product_id` なら（examples がそう見えるとおりなら）通るはず」という期待を書いたもので、今の契約では落ちるため `expectedFailure` を付けている。正本の回答に合わせて扱いを変える。
 
