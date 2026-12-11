@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:litalico:ai-quality:event:1.0",
+  "title": "AI Quality Event v1",
+  "oneOf": [
+    { "$ref": "urn:litalico:ai-quality:llm-invocation:1.0" },
+    { "$ref": "urn:litalico:ai-quality:feedback:1.0" },
+    { "$ref": "urn:litalico:ai-quality:agent-step:1.0" },
+    { "$ref": "urn:litalico:ai-quality:review-result:1.0" }
+  ]
+}

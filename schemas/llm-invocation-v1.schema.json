@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:litalico:ai-quality:llm-invocation:1.0",
+  "title": "LLM Invocation Event v1",
+  "type": "object",
+  "required": ["schema_version", "event_type", "timestamp", "identity", "model", "usage"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "event_type": { "const": "llm_invocation" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "identity": {
+      "type": "object",
+      "required": ["product_id", "trace_id"],
+      "properties": {
+        "product_id": { "$ref": "#/$defs/id" },
+        "tenant_id": { "$ref": "#/$defs/nullableId" },
+        "user_code": { "$ref": "#/$defs/nullableId" },
+        "session_id": { "$ref": "#/$defs/nullableId" },
+        "trace_id": { "$ref": "#/$defs/traceId" },
+        "run_id": { "$ref": "#/$defs/runId" },
+        "message_id": { "$ref": "#/$defs/nullableId" },
+        "conversation_id": { "$ref": "#/$defs/nullableId" },
+        "turn_index": { "type": ["integer", "null"], "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "model": {
+      "type": "object",
+      "required": ["model_id"],
+      "properties": {
+        "provider": { "type": ["string", "null"] },
+        "model_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "版まで固定したモデルID（例: anthropic.claude-sonnet-4-20250514-v1:0）。latest 系やアプリケーション推論プロファイル名などの別名は入れない。裏で版が変わると前後を比較できないため"
+        },
+        "prompt_version": {
+          "type": "string",
+          "default": "unversioned",
+          "description": "プロンプトテンプレートの版。default は注釈で検証では補われない（SDK は省略時に unversioned を入れる）。取り込みは欠落・空・unversioned をどれも未記録として数える"
+        },
+        "guardrail_id": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "適用した Guardrails の ID。使っていなければ null か省略"
+        },
+        "guardrail_version": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "適用した Guardrails の版（DRAFT ではなく番号付きの版）"
+        },
+        "knowledge_version": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "参照したナレッジ・RAG 索引の版（索引の作成日時や同期ジョブの ID など、更新ごとに変わる値）"
+        },
+        "temperature": { "type": ["number", "null"] },
+        "max_tokens": { "type": ["integer", "null"], "minimum": 1 },
+        "use_case_type": { "enum": ["chat", "summary", "classification", "agent", "batch", null] },
+        "risk_tier": {
+          "enum": ["low", "medium", "high", null],
+          "description": "ユースケースのリスク区分（組み込みガイドライン §0.5 の低・中・高）。プロダクトチームが申告し、アーキテクチャ推進G が確認した値を入れる"
+        }
+      },
+      "additionalProperties": true
+    },
+    "usage": {
+      "type": "object",
+      "required": ["input_tokens", "output_tokens"],
+      "properties": {
+        "input_tokens": { "type": "integer", "minimum": 0 },
+        "output_tokens": { "type": "integer", "minimum": 0 },
+        "latency_ms": { "type": ["integer", "null"], "minimum": 0 },
+        "estimated_cost_usd": { "type": ["number", "null"], "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "content": {
+      "type": "object",
+      "properties": {
+        "input_text": { "type": ["string", "null"] },
+        "output_text": { "type": ["string", "null"] },
+        "input_s3_uri": { "type": ["string", "null"] },
+        "output_s3_uri": { "type": ["string", "null"] },
+        "is_truncated": { "type": "boolean", "default": false }
+      },
+      "additionalProperties": true
+    },
+    "context": { "type": "object", "additionalProperties": true },
+    "custom": { "type": "object", "additionalProperties": true }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$" },
+    "nullableId": { "type": ["string", "null"], "minLength": 1, "maxLength": 256 },
+    "traceId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}_(?:[a-z0-9][a-z0-9-]{0,62}_)?[0-9A-HJKMNP-TV-Z]{26}$" },
+    "runId": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "1 回のエージェント実行（複数の LLM 呼び出し・ツール実行・人の確定）をまとめる ID。llm_invocation・agent_step・review_result に同じ値を入れる"
+    }
+  }
+}

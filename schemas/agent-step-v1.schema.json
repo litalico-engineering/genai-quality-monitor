@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:litalico:ai-quality:agent-step:1.0",
+  "title": "Agent Step Event v1",
+  "description": "エージェントが 1 回ツールを実行した記録。identity.trace_id で、そのツール実行を決めた llm_invocation に紐付ける",
+  "type": "object",
+  "required": ["schema_version", "event_type", "timestamp", "identity", "step"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "event_type": { "const": "agent_step" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "identity": {
+      "type": "object",
+      "required": ["product_id", "trace_id"],
+      "properties": {
+        "product_id": { "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/id" },
+        "tenant_id": { "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/nullableId" },
+        "user_code": { "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/nullableId" },
+        "session_id": { "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/nullableId" },
+        "trace_id": {
+          "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/traceId",
+          "description": "このツール実行を決めた llm_invocation の trace_id"
+        },
+        "run_id": { "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/runId" }
+      },
+      "additionalProperties": true
+    },
+    "step": {
+      "type": "object",
+      "required": ["index", "tool_name", "status", "writes_external"],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "同じ trace_id の中での実行順（0 始まり）。trace_id と index の組で 1 件を表す"
+        },
+        "tool_name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$" },
+        "tool_version": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ツール（API クライアント・Lambda など）の固定した版"
+        },
+        "arguments": {
+          "type": ["object", "null"],
+          "description": "ツールへの引数。プロダクト側の仮名化パイプラインが、キーも含めて中の文字列をすべて仮名化してから送る。数値・真偽値は仮名化されないため、利用者番号などの個人を指す値は数値で入れず、文字列にするか入れない"
+        },
+        "result": {
+          "type": ["object", "array", "string", "number", "boolean", "null"],
+          "description": "ツールの戻り値（任意の JSON の値）。arguments と同じく仮名化してから送り、個人を指す値を数値で入れない"
+        },
+        "status": {
+          "enum": ["succeeded", "failed", "blocked"],
+          "description": "blocked はガードレール・許可リスト・人の不承認で実行しなかったもの"
+        },
+        "writes_external": {
+          "type": "boolean",
+          "description": "外部システム（記録・他社サービスなど）への書き込みを伴うツールなら true。失敗・blocked でも、書き込もうとしたなら true"
+        },
+        "write_outcome": {
+          "enum": ["written", "not_written", "unknown", null],
+          "description": "外部への書き込みが実際に起きたか。writes_external が true なら必須、false なら省略・null・not_written のみ。failed は書き込み前の失敗（not_written）と途中まで書いた後の失敗（written）を区別できないため、こちらで表す。応答が返らず分からなければ unknown"
+        },
+        "target_system": {
+          "type": ["string", "null"],
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "description": "書き込み先・呼び出し先のシステム名（例: salesforce）"
+        },
+        "error_type": { "type": ["string", "null"], "minLength": 1, "maxLength": 128 },
+        "latency_ms": { "type": ["integer", "null"], "minimum": 0 },
+        "is_truncated": {
+          "type": "boolean",
+          "default": false,
+          "description": "送信サイズの上限で arguments・result を落としたら true"
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": { "required": ["writes_external"], "properties": { "writes_external": { "const": true } } },
+          "then": {
+            "required": ["write_outcome"],
+            "properties": { "write_outcome": { "enum": ["written", "not_written", "unknown"] } }
+          }
+        },
+        {
+          "if": { "required": ["writes_external"], "properties": { "writes_external": { "const": false } } },
+          "then": { "properties": { "write_outcome": { "enum": ["not_written", null] } } }
+        },
+        {
+          "if": { "required": ["status"], "properties": { "status": { "const": "blocked" } } },
+          "then": { "properties": { "write_outcome": { "enum": ["not_written", null] } } }
+        }
+      ]
+    },
+    "custom": { "type": "object", "additionalProperties": true }
+  },
+  "additionalProperties": true
+}

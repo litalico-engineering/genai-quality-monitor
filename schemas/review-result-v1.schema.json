@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:litalico:ai-quality:review-result:1.0",
+  "title": "Review Result Event v1",
+  "description": "担当者が AI の出力を業務上どう確定したか（採用・修正・却下）の記録。利用者の主観である feedback（👍/👎）とは集計の意味が違うため別イベントにする",
+  "type": "object",
+  "required": ["schema_version", "event_type", "timestamp", "identity", "review"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "event_type": { "const": "review_result" },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "担当者が確定した時刻"
+    },
+    "identity": {
+      "type": "object",
+      "required": ["product_id", "trace_id"],
+      "properties": {
+        "product_id": { "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/id" },
+        "tenant_id": { "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/nullableId" },
+        "user_code": {
+          "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/nullableId",
+          "description": "確定した担当者の仮名コード。氏名やメールアドレスは入れない"
+        },
+        "session_id": { "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/nullableId" },
+        "trace_id": {
+          "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/traceId",
+          "description": "確定の対象になった出力を生んだ llm_invocation の trace_id"
+        },
+        "run_id": { "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/runId" },
+        "message_id": { "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/nullableId" }
+      },
+      "additionalProperties": true
+    },
+    "review": {
+      "type": "object",
+      "required": ["outcome", "reviewer_role"],
+      "properties": {
+        "outcome": {
+          "enum": ["adopted", "edited", "rejected"],
+          "description": "adopted: そのまま採用 / edited: 直して採用 / rejected: 使わなかった"
+        },
+        "reviewer_role": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "description": "確定した人の役割（例: support_staff, manager）。個人は identity.user_code で表す"
+        },
+        "reason_category": {
+          "type": ["string", "null"],
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "description": "修正・却下の理由の分類（例: factual_error, missing_info, tone）"
+        },
+        "comment": {
+          "type": ["string", "null"],
+          "description": "自由記述。仮名化パイプラインを通してから送る"
+        },
+        "edit_ratio": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "AI の出力からどれだけ直したか（0〜1）。両方の文を Unicode NFC で正規化し、Unicode コードポイント単位のレーベンシュタイン距離（挿入・削除・置換をそれぞれ 1）を元の出力のコードポイント数で割って 1 で頭打ちにする。元の出力が空なら、確定した文が空でなければ 1、空なら 0。adopted では 0・null・省略のみ"
+        }
+      },
+      "additionalProperties": true,
+      "if": { "required": ["outcome"], "properties": { "outcome": { "const": "adopted" } } },
+      "then": { "properties": { "edit_ratio": { "enum": [0, null] } } }
+    },
+    "custom": { "type": "object", "additionalProperties": true }
+  },
+  "additionalProperties": true
+}

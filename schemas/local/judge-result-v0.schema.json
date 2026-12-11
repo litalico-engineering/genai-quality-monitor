@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:litalico:ai-quality:local:judge-result:0.1",
+  "title": "Judge Result v0 (local, provisional)",
+  "description": "【正本ではない】genai-quality-contracts に Judge 生評価のスキーマが無いため、このリポジトリがモック用に暫定で決めた形（要件 前準備②・docs/notes/contract-vs-models 1-1）。Judge が決まったら正本の契約に置き換える。Judge の版は入れ子の judge.model_id・judge.prompt_version で持つ（同メモ G3。いまの実装 parse_judge_result に合わせた）",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "event_type",
+    "trace_id",
+    "product_id",
+    "message_id",
+    "evaluated_at",
+    "output_format",
+    "judge",
+    "qc_results"
+  ],
+  "properties": {
+    "schema_version": { "const": "0.1" },
+    "event_type": { "const": "judge_result" },
+    "trace_id": {
+      "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/traceId",
+      "description": "評価対象の llm_invocation の trace_id"
+    },
+    "product_id": { "$ref": "urn:litalico:ai-quality:llm-invocation:1.0#/$defs/id" },
+    "message_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "evaluated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Judge が評価した日時（UTC, ISO 8601）"
+    },
+    "output_format": { "enum": ["ternary", "five_level"] },
+    "judge": {
+      "type": "object",
+      "required": ["model_id", "prompt_version"],
+      "properties": {
+        "model_id": { "type": "string", "minLength": 1 },
+        "prompt_version": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": true
+    },
+    "qc_results": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^QC-[0-9]{2,}$" },
+      "additionalProperties": { "$ref": "#/$defs/qcResult" }
+    }
+  },
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "required": ["output_format"],
+        "properties": { "output_format": { "const": "ternary" } }
+      },
+      "then": {
+        "properties": {
+          "qc_results": {
+            "additionalProperties": {
+              "properties": { "label": { "enum": ["OK", "warning", "critical"] } }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["output_format"],
+        "properties": { "output_format": { "const": "five_level" } }
+      },
+      "then": {
+        "properties": {
+          "qc_results": {
+            "additionalProperties": {
+              "properties": { "label": { "type": "integer", "minimum": 1, "maximum": 5 } }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "qcResult": {
+      "type": "object",
+      "required": ["label"],
+      "properties": {
+        "label": {
+          "oneOf": [
+            { "enum": ["OK", "warning", "critical"] },
+            { "type": "integer", "minimum": 1, "maximum": 5 }
+          ]
+        },
+        "reason": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    }
+  }
+}
