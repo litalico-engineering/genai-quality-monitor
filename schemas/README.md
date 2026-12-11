@@ -17,7 +17,7 @@
 - コミット: `86b21186ce1a84faed3701844129d33591a06653`
 - 取得したもの: `schemas/` の 5 ファイル（手を加えていない）
 
-正本を更新するときは、上の SHA を書き換え、同じ SHA から 5 ファイルをまとめて取り直す。
+正本の新しいコミットに合わせるときは、上の SHA を書き換え、同じ SHA から 5 ファイルをまとめて取り直す。
 
 ```sh
 SHA=<新しいコミット>
@@ -33,7 +33,7 @@ done
 [`adapters/contract_validator.py`](../src/genai_quality_monitor/adapters/contract_validator.py) が
 `schemas/` と `schemas/local/` をまとめて `referencing.Registry` に登録し、`event_type` ごとに検証先を選ぶ。
 
-JSONL の違反を書き出す:
+JSONL の違反は次のコマンドで書き出す。
 
 ```sh
 uv run python -m genai_quality_monitor.cli.validate_events data/mock_input/sample
