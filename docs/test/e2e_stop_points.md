@@ -28,7 +28,7 @@
  ⑥ レポート・通知 ── build_thumbs_down_rows → build_daily_report → MarkdownCsvReportWriter → ConsoleNotifier（書き出しの後: D-35）
 ```
 
-①〜⑥は本番コードにある。①は `adapters/contract_validator.py` の `stage_valid_lines`、②③は `usecases/ingest.py` の `run_ingest`、④は `usecases/benchmark.py` の `run_judge_change`、⑤⑥は `usecases/daily.py` の `run_daily`（回帰結果は `BenchmarkRepository.list_run_results_between` で直近90日を読む: F6）。通しテストの `_Pipeline` は①〜⑥を、CLI の `mock_smoke` は①〜④を呼ぶ（`mock_smoke` の通知・レポートはまだ簡易判定）。`mock_smoke` は `--scoring-config`（既定 `config/mock/scoring.yaml`）で従来の Config を、`--new-scoring-config`（既定 `config/mock/scoring_judge_five_level.yaml`）で新しい Judge 用の最新の Config を受け取る（D-95）。`AlertRepository`（F9）がまだ無いので、⑥のアラート履歴はこの実行で出たアラートだけにしている（D-96 の暫定。5章）。
+①〜⑥は本番コードにある。①は `adapters/contract_validator.py` の `stage_valid_lines`、②③は `usecases/ingest.py` の `run_ingest`、④は `usecases/benchmark.py` の `run_judge_change`、⑤⑥は `usecases/daily.py` の `run_daily`（回帰結果は `BenchmarkRepository.list_run_results_between` で直近90日を読む: F6）。通しテストの `_Pipeline` と CLI の `mock_smoke` が同じものを呼ぶ。`mock_smoke` は `--scoring-config`（既定 `config/mock/scoring.yaml`）で従来の Config を、`--new-scoring-config`（既定 `config/mock/scoring_judge_five_level.yaml`）で新しい Judge 用の最新の Config を受け取る（D-95）。`AlertRepository`（F9）がまだ無いので、⑥のアラート履歴はこの実行で出たアラートだけにしている（D-96 の暫定。5章）。
 
 ---
 

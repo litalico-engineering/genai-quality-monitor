@@ -262,10 +262,11 @@ class MockSmokeCliTest(unittest.TestCase):
         new_scoring_config = tmp / "scoring_judge.yaml"
         new_scoring_config.write_text(yaml.safe_dump(SCORING_FIVE_YAML), encoding="utf-8")
         with redirect_stdout(io.StringIO()):
-            mock_smoke.main(["--input", str(input_dir), "--out", str(tmp / "out"),
+            self.exit_code = mock_smoke.main(["--input", str(input_dir), "--out", str(tmp / "out"),
                              "--scoring-config", str(scoring_config),
                              "--new-scoring-config", str(new_scoring_config), "--schemas", str(SCHEMA_DIR),
                              "--target-date", BASE_DATE.isoformat()])
+        self.out_dir = tmp / "out"
         conn = sqlite3.connect(tmp / "out" / "mock.sqlite3")
         self.addCleanup(conn.close)
         return conn
@@ -289,6 +290,12 @@ class MockSmokeCliTest(unittest.TestCase):
         conn = self._run_cli(SAMPLE_DIR)
         rows = conn.execute("SELECT base_config_version, new_config_version FROM benchmark_runs").fetchall()
         self.assertEqual(rows, [(SCORING_YAML["config_version"], SCORING_FIVE_YAML["config_version"])] * 2)
+
+    def test_cli_writes_daily_report(self) -> None:
+        # ⑤⑥: CLI も run_daily で日次レポートを書き出し、止まったプロダクトが無ければ終了コード 0
+        self._run_cli(SAMPLE_DIR)
+        self.assertEqual(self.exit_code, 0)
+        self.assertTrue(list(self.out_dir.glob("*product-a*.md")), list(self.out_dir.iterdir()))
 
 
 if __name__ == "__main__":
