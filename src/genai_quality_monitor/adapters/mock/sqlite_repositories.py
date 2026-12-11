@@ -24,7 +24,7 @@ from ...core.models import (
     EvaluationWithFeedback,
     FeedbackRecord,
 )
-from ...core.timeutil import parse_utc, to_utc_iso
+from ...core.timeutil import parse_utc, target_date_jst, to_utc_iso
 
 MEMORY = ":memory:"
 
@@ -370,26 +370,39 @@ class SQLiteBenchmarkRepository:
             f"SELECT {_RUN_COLUMNS} FROM benchmark_runs WHERE run_id = ? ORDER BY trace_id",
             (run_id,),
         )
-        return [
-            BenchmarkRunResult(
-                run_id=r["run_id"],
-                trace_id=r["trace_id"],
-                product_id=r["product_id"],
-                kind=BenchmarkKind(r["kind"]),
-                executed_at_utc=parse_utc(r["executed_at_utc"]),
-                base_adjusted_score=r["base_adjusted_score"],
-                new_adjusted_score=r["new_adjusted_score"],
-                base_flat_score=r["base_flat_score"],
-                new_flat_score=r["new_flat_score"],
-                diff=r["diff"],
-                flat_diff=r["flat_diff"],
-                base_config_version=r["base_config_version"],
-                new_config_version=r["new_config_version"],
-                new_judge_model_id=r["new_judge_model_id"],
-                new_judge_prompt_version=r["new_judge_prompt_version"],
-            )
-            for r in rows
-        ]
+        return [_row_to_run_result(r) for r in rows]
+
+    def list_run_results_between(self, first: date, last: date, product_id: str) -> Sequence[BenchmarkRunResult]:
+        # 日付は実行日時の JST の日付で比べる。文字列の UTC 時刻のまま比べると、
+        # JST の日付の境目（UTC 15:00）と小数秒の書き方で取り違えるので、読んでから絞る
+        rows = self._conn.execute(
+            f"SELECT {_RUN_COLUMNS} FROM benchmark_runs WHERE product_id = ?", (product_id,),
+        )
+        runs = [_row_to_run_result(r) for r in rows]
+        return sorted(
+            (r for r in runs if first <= target_date_jst(r.executed_at_utc) <= last),
+            key=lambda r: (r.executed_at_utc, r.trace_id),
+        )
+
+
+def _row_to_run_result(r: sqlite3.Row) -> BenchmarkRunResult:
+    return BenchmarkRunResult(
+        run_id=r["run_id"],
+        trace_id=r["trace_id"],
+        product_id=r["product_id"],
+        kind=BenchmarkKind(r["kind"]),
+        executed_at_utc=parse_utc(r["executed_at_utc"]),
+        base_adjusted_score=r["base_adjusted_score"],
+        new_adjusted_score=r["new_adjusted_score"],
+        base_flat_score=r["base_flat_score"],
+        new_flat_score=r["new_flat_score"],
+        diff=r["diff"],
+        flat_diff=r["flat_diff"],
+        base_config_version=r["base_config_version"],
+        new_config_version=r["new_config_version"],
+        new_judge_model_id=r["new_judge_model_id"],
+        new_judge_prompt_version=r["new_judge_prompt_version"],
+    )
 
 
 _CONTENT_COLUMNS = (

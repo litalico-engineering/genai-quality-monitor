@@ -29,3 +29,10 @@ class BenchmarkRepository(Protocol):
     def save_run_result(self, result: BenchmarkRunResult) -> None: ...
 
     def list_run_results(self, run_id: str) -> Sequence[BenchmarkRunResult]: ...
+
+    def list_run_results_between(self, first: date, last: date, product_id: str) -> Sequence[BenchmarkRunResult]:
+        """実行日時の JST の日付が first〜last（両端を含む）で、そのプロダクトの回帰結果（F6）。
+
+        実行日時・trace_id の順で返す。日次レポートの回帰の欄に使う（D-11・D-96）。
+        """
+        ...
