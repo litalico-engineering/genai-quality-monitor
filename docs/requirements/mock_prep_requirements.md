@@ -41,7 +41,7 @@
 | 重複排除 | DynamoDB Conditional Write（`trace_id` + `timestamp`） | SQLite `ingested_events` テーブル |
 | 入出力テキスト（本文） | S3（既存基盤が保存・仮名化済み・90日TTL。本システムは読むだけ） | SQLite `contents` テーブル |
 | ベンチマーク用DB（直近プール） | 本システムのテーブル（基準スコアのみ・90日保持） | SQLite `benchmark_pool` テーブル |
-| 集計用DB | 本システムの DynamoDB テーブル（評価・フィードバック・1年保持） | SQLite `evaluations` / `feedbacks` ほか |
+| 集計用DB | 本システムの DynamoDB テーブル（評価・フィードバック・90日保持: D6） | SQLite `evaluations` / `feedbacks` ほか |
 | Judge呼び出し・ベンチマーク実行・日次集計 | Step Functions | Python CLI（`argparse` で基準日を指定） |
 | アラート通知 | Slack | コンソール出力 |
 | レポート・ダッシュボード | Managed Grafana | Markdown / CSV ファイル出力 |
@@ -71,7 +71,7 @@
 | D3 | 入力の境界 | クロスアカウント転送は既存基盤の Ingest までで完結する。本システムは品質基盤アカウント内で、Ingest が保存したデータを読む側に立つ | ADR 2章（EventBridge クロスアカウント PutEvents） |
 | D4 | 重複排除 | **`trace_id` + `timestamp`** による冪等性チェック（本番は DynamoDB Conditional Write）。SHA-256 ハッシュは使わない | ADR 5章（EventBridge の at-least-once 配信） |
 | D5 | データの持ち主 | 入出力テキストは既存基盤の S3 が持ち、本システムは読むだけ（`ContentStore`）。ベンチマーク用DBは基準スコアだけを持つ | ADR 3章D・7章（入出力テキスト90日TTL） |
-| D6 | 保持期間 | 評価・フィードバック（メタデータ）は1年、入出力テキストとベンチマーク用プールは90日 | ADR 3章D・7章 |
+| D6 | 保持期間 | 本システムが持つデータ（評価・フィードバック・アラート履歴・重複排除の台帳・回帰結果・ベンチマーク用プール）は**すべて90日**。入出力テキストは既存基盤が90日で消す | ADR 3章D・7章（削除の上限: メタデータ1年・入出力テキスト90日）・ADR 0001 S6・docs/design/design-notes.md D-97 |
 | D7 | プロダクト単位の分離 | 評価・レポートは `product_id` ごとに分けて取得・出力できること。プロダクトの一覧は設定に持たず、データに含まれる `product_id` から決める（本番移行時にプロダクト用の設定を足さないため） | ADR 7章（プロダクトチームは自プロダクトのデータのみ参照） |
 | D8 | Core に渡すデータの単位 | 1件ずつの評価レコードのリストでよい（日次集約は必須にしない） | ADR 8章（Judge は日次10%サンプリング・1,000件/日規模） |
 | D9 | スコアを確定させるタイミング | 取り込み時に確定して保存し、計算し直しはベンチマーク検証のときだけ | ADR 1章（リアルタイム性不要）・設計概要 4-3（Config 版を記録） |
@@ -144,13 +144,13 @@ src/genai_quality_monitor/
 |---|---|---|---|
 | `EventSource` | 生イベント（`feedback` / Judge生評価）の読み込み。`llm_invocation` は読まない（本文は取り込みの前に `contents` に入り、`ContentStore` で読む） | `LocalFileEventSource` | Ingest（既存基盤）が保存したデータの読み出し |
 | `IngestLedger` | `trace_id` + `timestamp` の冪等性キーによる重複排除 | `SQLiteIngestLedger` | DynamoDB Conditional Write |
-| `EvaluationRepository` | 集計用DB：スコア・QC別スコア・判定理由の保存、期間・基準日指定での取得、1年超の削除 | `SQLiteEvaluationRepository` | DynamoDB |
-| `FeedbackRepository` | 人間評価の保存と、`product_id + message_id` による評価との結合取得、1年超の削除 | `SQLiteFeedbackRepository` | DynamoDB |
+| `EvaluationRepository` | 集計用DB：スコア・QC別スコア・判定理由の保存、期間・基準日指定での取得、90日超の削除（D6） | `SQLiteEvaluationRepository` | DynamoDB |
+| `FeedbackRepository` | 人間評価の保存と、`product_id + message_id` による評価との結合取得、90日超の削除（D6） | `SQLiteFeedbackRepository` | DynamoDB |
 | `BenchmarkRepository` | ベンチマーク用DB：基準スコアの保存、回帰テスト用の抽出（`trace_id` の一覧を任意で指定できる。D-31）、90日超データの削除、回帰結果の保存 | `SQLiteBenchmarkRepository` | DynamoDB |
 | `ContentStore` | 仮名化済み入出力テキストの読み出し（**読み取り専用**） | `SQLiteContentStore` | S3（既存基盤・90日TTL） |
 | `JudgeClient` | ベンチマーク対象コンテンツをJudgeに送り生評価を得る | `FixtureJudgeClient`（事前用意した生評価を返す） | Judge LLM 呼び出し |
 | `Notifier` | アラート通知の出力 | `ConsoleNotifier` | Slack |
-| `AlertRepository` | 発火したアラートの履歴：実行ごとの追記保存（実行 ID・そのときの閾値付き。アラートが0件の実行も `alert_runs` に記録する）、期間指定での取得（日ごとに最新の実行の分）、1年超の削除 | `SQLiteAlertRepository` | DynamoDB |
+| `AlertRepository` | 発火したアラートの履歴：実行ごとの追記保存（実行 ID・そのときの閾値付き。アラートが0件の実行も `alert_runs` に記録する）、期間指定での取得（日ごとに最新の実行の分）、90日超の削除（D6） | `SQLiteAlertRepository` | DynamoDB |
 | `ReportWriter` | レポート・ダッシュボード用データの出力 | `MarkdownCsvReportWriter` | Managed Grafana のデータソース |
 
 * 重複排除は専用の `IngestLedger` Port で行い、冪等性キーの組み立て（純粋関数）だけを Core に置く（D4）。
@@ -235,7 +235,7 @@ src/genai_quality_monitor/
 * 本文は持たず、基準スコアだけを持つ。回帰テスト時は `ContentStore` から本文を読み、見つからない（TTL切れ）ものはスキップする。
 * **90日超のデータを古い順に削除** する（基準日を指定して実行）。
 
-#### 集計用DB（1年保持）
+#### 集計用DB（90日保持）
 
 | テーブル | 主な項目 |
 |---|---|
@@ -246,7 +246,7 @@ src/genai_quality_monitor/
 | `alerts` | `run_id`, `executed_at_utc`, `product_id`, `target_date_jst`, `kind`（4基準）, `value`, `threshold`, `message`, そのときの閾値（`DetectionConfig` の値） — 日次の実行ごとに**追記**する（置き換えない）。PK は (`run_id`, `product_id`, `target_date_jst`, `kind`)。レポートには（基準日, プロダクト）ごとに最新の実行の分を出す（D-36）。最新の実行は `alert_runs` で決める（D-44） |
 | `alert_runs` | `run_id`, `product_id`, `target_date_jst`, `executed_at_utc`, そのときの閾値（`DetectionConfig` の値） — 日次の実行ごとに、アラートが0件でも1行追記する。PK は (`run_id`, `product_id`, `target_date_jst`)。（基準日, プロダクト）ごとに `executed_at_utc` が最大の行を「最新の実行」とし、その `run_id` の `alerts` を出す（0件ならアラートなし）（D-44） |
 
-* 評価・フィードバック・アラート履歴（`alerts`・`alert_runs`）は **1年超のデータを削除** する（D6）。
+* 評価・フィードバック・アラート履歴（`alerts`・`alert_runs`）・重複排除の台帳（`ingested_events`）・回帰結果（`benchmark_runs`）は **90日超のデータを削除** する（D6）。ベンチマーク用DBと同じ基準日で消す（docs/design/design-notes.md D-97。実装までは、評価・フィードバック・アラート履歴は1年（366日）で消し、`ingested_events`・`benchmark_runs` は消さない）。
 
 `evaluations` の必須カラム:
 
@@ -300,7 +300,7 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 日次レポートに載せる回帰結果の期間 | 90日 |
 | 移動平均の窓幅 | 7日 |
 | ベンチマーク用DBの保持期間 | 90日 |
-| 評価・フィードバックの保持期間 | 1年（基準日から数えて366日分を残す。2/29 をまたいでも1年分が必ず残る: D-81） |
+| 評価・フィードバックの保持期間 | 90日（D6・D-97。ベンチマーク用DBと1つの日数にまとめる。実装までは1年＝基準日から数えて366日分を残す: D-81） |
 | 基準タイムゾーン | `Asia/Tokyo` |
 
 * キーは `floor`（①）/ `gradual_threshold`（②）/ `sudden_threshold`（③）/ `hard_gate_rate_threshold`（④）/ `degrade_threshold` / `benchmark_report_days` / `window_days` / `pool_retention_days` / `retention_years` / `timezone`（上の表の順）。
@@ -406,3 +406,4 @@ Judge生評価データを `0.0〜4.0` に正規化し、スコア計算を制�
 | 追加 | DoD-1-b・5-a・5-b・6-a-2 の期待値は、単体テストを設計するときに書くと明記する | 期待値表にも単体テストの方針にも書かれておらず、照合で「確かめる手段が無い」と出たため（docs/design/design-notes.md 6-7 D-46） |
 | 修正 | Ports の説明と前準備の DoD の1行目を、「Core はポートも含めて何も import しない」向きに直す | 「Core が外部と通信するための抽象クラス」「`core` が `ports` 以外の外部I/Oに依存しておらず」が、コアがポートを使うように読め、2章 R1 と逆だったため（docs/design/02-hexagonal-architecture.md R1、レビュー P13 の照合） |
 | 修正 | `judge_change` は従来の Config（基準スコア）と最新の Config（新しい Judge の生評価）を受け取る。最新を省けば従来の Config を両方に使う | Judge の切り替えで出力形式が変わると、Config 1つでは新しい生評価が `FORMAT_MISMATCH` になり比べられないため（docs/design/design-notes.md 6-22 D-95。D-42 の一部を変更） |
+| 修正 | 本システムが持つデータの保持期間を、すべて90日にそろえる（評価・フィードバック・アラート履歴を1年から90日へ。`ingested_events`・`benchmark_runs` も90日で消す） | 基盤ADRの1年は削除の上限で、残す義務ではない。本文が90日で消えるとメタデータを長く残す意味は薄く、自由記述のコメントや判定理由を含むため（docs/design/design-notes.md 6-24 D-97） |
