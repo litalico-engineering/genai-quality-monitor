@@ -61,9 +61,10 @@ class SyntheticEventsTest(unittest.TestCase):
 
 
 class G8ProductIdInTraceIdTest(unittest.TestCase):
-    """G8（docs/notes/contract-vs-models/README.md）: 部品は単体で通るのに、要件どおり組むと落ちる。
+    """G8（docs/notes/contract-vs-models/README.md）: 部品は単体で通るのに、先頭に product_id を入れると落ちる。
 
-    要件は trace_id を {product_id}_{use_case}_{ULID} とするが、食い違いが2つある。
+    正本の examples では trace_id の先頭がいつも product_id と同じ値（そう決めた記述は無い）。
+    先頭に product_id を入れるとすると、食い違いが2つある。
       文字: product_id は `.`・`_` を使えるが、trace_id の先頭（[a-z0-9][a-z0-9-]{0,62}）は使えない
       長さ: product_id は128文字まで使えるが、trace_id の先頭は63文字まで
     確かめ方は docs/notes/contract-vs-models/g8-trace-id-product-id.md に書いている。
@@ -87,27 +88,28 @@ class G8ProductIdInTraceIdTest(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertEqual(self._paths(self.valid[case]), [])
 
-    def test_b_use_case_and_ulid_part_is_valid_alone(self) -> None:
+    def test_b_second_segment_and_ulid_part_is_valid_alone(self) -> None:
         self.assertEqual(self._paths(self.valid["g8-part-b-trace-id-alone"]), [])
 
     def test_c_feedback_accepts_the_same_pair(self) -> None:
         # feedback の trace_id には形のチェックが無い
         self.assertEqual(self._paths(self.valid["g8-part-c-feedback-same-pair"]), [])
 
-    def test_d_combined_llm_trace_id_is_rejected_today(self) -> None:
+    def test_d_product_id_as_trace_id_head_is_rejected_today(self) -> None:
         for case in (self.UNDERSCORE, self.LONG):
             with self.subTest(case=case):
                 self.assertEqual(self._paths(self.invalid[case]), ["identity.trace_id"])
 
-    # G8: 正本の回答待ち。要件どおりなら違反0のはずだが、今の契約では identity.trace_id で落ちる。
-    # 正本が直れば unexpected success になるので、そのときにこの印と test_d を見直す。
+    # G8: 正本の回答待ち。先頭が product_id なら（examples がそう見えるとおりなら）違反0のはずだが、
+    # 今の契約では identity.trace_id で落ちる。正本が制約を直せば unexpected success になるので、
+    # そのときにこの印と test_d を見直す。先頭が product_id ではないと分かったら e1・e2 は消す。
     # 文字と長さは別々に直る可能性があるので、テストを分けている
     @unittest.expectedFailure
-    def test_e1_underscore_product_id_should_fit_trace_id_per_requirement(self) -> None:
+    def test_e1_underscore_product_id_should_fit_trace_id_head(self) -> None:
         self.assertEqual(self._paths(self.invalid[self.UNDERSCORE]), [])
 
     @unittest.expectedFailure
-    def test_e2_64_chars_product_id_should_fit_trace_id_per_requirement(self) -> None:
+    def test_e2_64_chars_product_id_should_fit_trace_id_head(self) -> None:
         self.assertEqual(self._paths(self.invalid[self.LONG]), [])
 
 
