@@ -1,7 +1,7 @@
 """AWS 依存箇所のモック（Adapters）を一通り動かして確認するスモークスクリプト。
 
-スコア算出・異常検知などの Core ロジックはまだ無いため、スコアやアラートは
-固定値を使う。目的は各モックが単体で動くことの確認。
+契約検証・取り込み・スコア算出は本番の手順（usecases.ingest）と Core を使う。
+ベンチマーク回帰・異常検知・レポートは、まだ仮の値と簡易判定のまま（SP-5）。
 
     uv run python -m genai_quality_monitor.cli.mock_smoke \
         --input data/mock_input/sample --out out/mock_smoke
@@ -10,9 +10,13 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import yaml
+
+from ..adapters.contract_validator import ContractValidator, stage_valid_lines
 from ..adapters.mock import (
     ConsoleNotifier,
     FixtureJudgeClient,
@@ -25,34 +29,31 @@ from ..adapters.mock import (
     SQLiteIngestLedger,
     connect,
 )
-from ..core.judge_result import parse_judge_result
+from ..core.config_validation import validate_scoring_config
 from ..core.models import (
     Alert,
     AlertKind,
     BenchmarkKind,
-    BenchmarkPoolEntry,
     BenchmarkRunResult,
-    ContentRecord,
     DetectionConfig,
-    EvaluationRecord,
-    EventType,
-    FeedbackRecord,
     JudgeRequest,
     Report,
     ReportTable,
 )
 from ..core.retention import pool_since, purge_cutoffs
 from ..core.rounding import diff_for_compare
-from ..core.timeutil import parse_utc, target_date_jst
+from ..usecases.ingest import content_record_from_invocation, run_ingest
 
-# Core 未実装のための仮の正規化（三値のみ）。本実装では変換アダプタ Config を使う
-_PLACEHOLDER_SCORE = {"OK": 4.0, "warning": 2.0, "critical": 0.0}
+DEFAULT_SCORING_CONFIG = Path("config/mock/scoring.yaml")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--input", type=Path, default=Path("data/mock_input/sample"))
     parser.add_argument("--out", type=Path, default=Path("out/mock_smoke"))
+    parser.add_argument("--scoring-config", type=Path, default=DEFAULT_SCORING_CONFIG,
+                        help="スコア算出の Config（YAML）")
+    parser.add_argument("--schemas", type=Path, default=Path("schemas"), help="契約スキーマのフォルダ")
     parser.add_argument("--target-date", type=date.fromisoformat, default=date(2026, 11, 23),
                         help="基準日（JST の『昨日』）")
     args = parser.parse_args(argv)
@@ -67,78 +68,26 @@ def main(argv: list[str] | None = None) -> int:
     benchmark = SQLiteBenchmarkRepository(conn)
     contents = SQLiteContentStore(conn)  # 既存基盤の S3 相当（本システムは読むだけ）
 
-    # 1. EventSource: 生イベントの読み込み（benchmark 用 fixture は除外）
-    source = LocalFileEventSource(
-        *[p for p in sorted(args.input.glob("*.jsonl")) if not p.name.startswith("benchmark_")]
+    # 1. 契約検証 → 取り込み → スコア算出（usecases.ingest）。benchmark 用 fixture は除外
+    scoring = validate_scoring_config(yaml.safe_load(args.scoring_config.read_text(encoding="utf-8")))
+    staged = args.out / "staged"
+    shutil.rmtree(staged, ignore_errors=True)
+    rejected = stage_valid_lines(args.input, staged, ContractValidator(args.schemas))
+    print(f"[ContractValidator] 契約違反で落とした行 {len(rejected)} 件")
+    for line in rejected:
+        print(f"  {line}")
+    result = run_ingest(
+        LocalFileEventSource(staged), ledger, feedbacks, evaluations, benchmark, scoring,
+        # 本文は既存基盤が入れるもの。モックではここで代わりに入れる（D-27）
+        on_invocation=lambda p: contents.seed(content_record_from_invocation(p)),
     )
-    # 評価に回答側モデル情報を付けるため、対話ログ → フィードバック → Judge 評価 の順に処理する
-    events = [
-        ev
-        for etype in (EventType.LLM_INVOCATION, EventType.FEEDBACK, EventType.JUDGE_RESULT)
-        for ev in source.read(etype)
-    ]
-    print(f"[EventSource] 読み込み {len(events)} 件 / 不正 {len(source.rejected)} 件")
-
-    invocations: dict[str, dict] = {}
-    judged = 0
-    for ev in events:
-        if not ledger.mark_ingested(ev.idempotency_key, ev.event_type):
-            continue
-        p = ev.payload
-        if ev.event_type == EventType.LLM_INVOCATION:
-            invocations[p["identity"]["trace_id"]] = p
-            # 既存基盤の Ingest が S3 に本文を保存する動きをモックで再現する
-            ts = parse_utc(p["timestamp"])
-            content = p.get("content") or {}
-            contents.seed(ContentRecord(
-                trace_id=p["identity"]["trace_id"], product_id=p["identity"]["product_id"],
-                message_id=p["identity"].get("message_id"), model_id=p["model"]["model_id"],
-                prompt_version=p["model"].get("prompt_version"),
-                input_text=content.get("input_text"), output_text=content.get("output_text"),
-                is_truncated=bool(content.get("is_truncated", False)),
-                timestamp_utc=ts, target_date_jst=target_date_jst(ts),
-            ))
-        elif ev.event_type == EventType.FEEDBACK:
-            ts = parse_utc(p["timestamp"])
-            feedbacks.save(FeedbackRecord(
-                idempotency_key=ev.idempotency_key, product_id=p["identity"]["product_id"],
-                message_id=p["identity"]["message_id"], trace_id=p["identity"].get("trace_id"),
-                rating=p["feedback"]["rating"], comment=p["feedback"].get("comment"),
-                category=p["feedback"].get("category"), timestamp_utc=ts,
-                target_date_jst=target_date_jst(ts),
-            ))
-        elif ev.event_type == EventType.JUDGE_RESULT:
-            jr = parse_judge_result(p)
-            scores = {qc: _PLACEHOLDER_SCORE[j.label] for qc, j in jr.qc_results.items()}
-            hard_gate = min(scores.values()) == 0.0
-            score = 0.0 if hard_gate else min(scores.values())  # 仮の値
-            inv = invocations.get(jr.trace_id, {})
-            ts = parse_utc(inv["timestamp"]) if inv else jr.evaluated_at_utc
-            record = EvaluationRecord(
-                trace_id=jr.trace_id, message_id=jr.message_id, product_id=jr.product_id,
-                idempotency_key=ev.idempotency_key, evaluated_at_utc=ts, target_date_jst=target_date_jst(ts),
-                adjusted_score=score, flat_score=score, hard_gate_triggered=hard_gate,
-                adjusted_score_unclamped=None if hard_gate else score,  # 仮の値（score と同じ）
-                flat_score_unclamped=None if hard_gate else score,
-                qc_raw_labels={qc: j.label for qc, j in jr.qc_results.items()},
-                qc_scores=scores, qc_reasons={qc: j.reason for qc, j in jr.qc_results.items()},
-                qc_eligible={qc: True for qc in scores}, config_version="placeholder",
-                judge_model_id=jr.judge_model_id, judge_prompt_version=jr.judge_prompt_version,
-                model_id=inv.get("model", {}).get("model_id"),
-                prompt_version=inv.get("model", {}).get("prompt_version"),
-            )
-            evaluations.save(record)
-            benchmark.save_pool_entry(BenchmarkPoolEntry(
-                trace_id=record.trace_id, message_id=record.message_id,
-                product_id=record.product_id, target_date_jst=record.target_date_jst,
-                stored_at_utc=jr.evaluated_at_utc, base_adjusted_score=score,
-                base_flat_score=score, base_qc_scores=scores, config_version="placeholder",
-                model_id=record.model_id, prompt_version=record.prompt_version,
-            ))
-            judged += 1
-    reinserted = sum(ledger.mark_ingested(e.idempotency_key, e.event_type) for e in events)
-    print(f"[Repository] 評価 {judged} 件を保存 / 同じイベントを再投入して新規扱いになった件数: "
-          f"{reinserted}（0 なら重複排除が効いている）")
+    ingested = ", ".join(f"{getattr(k, 'value', k)} {n}" for k, n in result.ingested.items())
+    print(f"[Ingest] 取り込み {ingested} / 重複 {result.duplicates} 件 / "
+          f"不正 {result.source_rejected} 件")
+    print(f"[Scoring] 評価 {result.scored} 件を保存（Config {scoring.config_version}）/ "
+          f"算出エラー {len(result.scoring_errors)} 件")
+    for err in result.scoring_errors:
+        print(f"  {err}")
 
     # 2. JudgeClient + BenchmarkRepository: ベンチマーク回帰
     judge = FixtureJudgeClient.from_jsonl(args.input / "benchmark_judge_results.jsonl")
@@ -195,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
     report = Report(
         title="品質レポート（モックのスモーク確認）",
         target_date=args.target_date,
-        summary=(f"有効件数 {len(joined)}", "スコアは Core 未実装のための仮の値"),
+        summary=(f"有効件数 {len(joined)}", "ベンチマーク回帰とアラートは仮の値・簡易判定（SP-5）"),
         alerts=tuple(alerts),
         tables=(
             ReportTable("evaluations", "評価と人間フィードバック",

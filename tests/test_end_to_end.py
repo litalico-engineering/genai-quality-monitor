@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import yaml
+
 from genai_quality_monitor.adapters.contract_validator import ContractValidator, stage_valid_lines
 from genai_quality_monitor.adapters.mock import (
     ConsoleNotifier,
@@ -273,29 +275,30 @@ class EndToEndSyntheticTest(unittest.TestCase):
 
 
 class MockSmokeCliTest(unittest.TestCase):
-    """いまある CLI（mock_smoke）が、上の通しの流れとどこで食い違うか。"""
+    """CLI（mock_smoke）が、上の通しの流れと同じ契約検証・採点をしているか。"""
 
     def _run_cli(self, input_dir: Path) -> sqlite3.Connection:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        scoring_config = tmp / "scoring.yaml"
+        scoring_config.write_text(yaml.safe_dump(SCORING_YAML), encoding="utf-8")
         with redirect_stdout(io.StringIO()):
             mock_smoke.main(["--input", str(input_dir), "--out", str(tmp / "out"),
+                             "--scoring-config", str(scoring_config), "--schemas", str(SCHEMA_DIR),
                              "--target-date", BASE_DATE.isoformat()])
         conn = sqlite3.connect(tmp / "out" / "mock.sqlite3")
         self.addCleanup(conn.close)
         return conn
 
-    @unittest.expectedFailure
     def test_sp1_cli_drops_contract_violations(self) -> None:
-        # SP-1: CLI は契約検証をせずに取り込むので、違反した対話ログの本文まで保存される
+        # SP-1（解決済み）: CLI は契約検証で違反した行を落とすので、違反した対話ログの本文は保存されない
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         shutil.copy(SYNTHETIC_DIR / "invalid.jsonl", tmp)
         shutil.copy(SAMPLE_DIR / BENCHMARK_FIXTURE, tmp)
         conn = self._run_cli(tmp)
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM contents").fetchone()[0], 0)
 
-    @unittest.expectedFailure
     def test_sp2_cli_scores_with_core_config(self) -> None:
-        # SP-2: CLI は仮の値（_PLACEHOLDER_SCORE）で採点し、Core の score_one も Config も使わない
+        # SP-2（解決済み）: CLI は Core の score_one と渡した Config で採点する
         conn = self._run_cli(SAMPLE_DIR)
         versions = {v for (v,) in conn.execute("SELECT DISTINCT config_version FROM evaluations")}
         self.assertEqual(versions, {SCORING_YAML["config_version"]})
