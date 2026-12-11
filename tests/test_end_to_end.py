@@ -273,9 +273,12 @@ class MockSmokeCliTest(unittest.TestCase):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         scoring_config = tmp / "scoring.yaml"
         scoring_config.write_text(yaml.safe_dump(SCORING_YAML), encoding="utf-8")
+        new_scoring_config = tmp / "scoring_judge.yaml"
+        new_scoring_config.write_text(yaml.safe_dump(SCORING_FIVE_YAML), encoding="utf-8")
         with redirect_stdout(io.StringIO()):
             mock_smoke.main(["--input", str(input_dir), "--out", str(tmp / "out"),
-                             "--scoring-config", str(scoring_config), "--schemas", str(SCHEMA_DIR),
+                             "--scoring-config", str(scoring_config),
+                             "--new-scoring-config", str(new_scoring_config), "--schemas", str(SCHEMA_DIR),
                              "--target-date", BASE_DATE.isoformat()])
         conn = sqlite3.connect(tmp / "out" / "mock.sqlite3")
         self.addCleanup(conn.close)
@@ -294,6 +297,12 @@ class MockSmokeCliTest(unittest.TestCase):
         conn = self._run_cli(SAMPLE_DIR)
         versions = {v for (v,) in conn.execute("SELECT DISTINCT config_version FROM evaluations")}
         self.assertEqual(versions, {SCORING_YAML["config_version"]})
+
+    def test_sp5_cli_benchmark_scores_with_core_config(self) -> None:
+        # SP-5（解決済み）: CLI のベンチマーク回帰も、従来と最新の Config を使って Core で採点する（D-95）
+        conn = self._run_cli(SAMPLE_DIR)
+        rows = conn.execute("SELECT base_config_version, new_config_version FROM benchmark_runs").fetchall()
+        self.assertEqual(rows, [(SCORING_YAML["config_version"], SCORING_FIVE_YAML["config_version"])] * 2)
 
 
 if __name__ == "__main__":
