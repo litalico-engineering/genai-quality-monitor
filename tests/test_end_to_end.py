@@ -247,10 +247,11 @@ class EndToEndSampleTest(unittest.TestCase):
         # 新 Judge 用の Config を選ぶ手段が無く、score_one が出力形式の不一致で算出エラーにする
         self.assertGreaterEqual(self.r.benchmark_runs, 1)
 
-    @unittest.expectedFailure
     def test_sp4_every_pool_entry_is_rejudged(self) -> None:
-        # SP-4: benchmark_judge_results.jsonl に1件分（…C6B）しか無く、…C6C が「Judge 不可」で飛ばされる
-        self.assertEqual(self.r.benchmark_skipped, [])
+        # SP-4（解決済み）: テストセットの全件について、fixture に新しい Judge の生評価がある。
+        # 生評価を採点できるか（算出エラー）は SP-5 の話なので、ここでは見ない
+        unavailable = [s for s in self.r.benchmark_skipped if s.startswith("Judge 不可")]
+        self.assertEqual(unavailable, [])
 
 
 class EndToEndSyntheticTest(unittest.TestCase):
