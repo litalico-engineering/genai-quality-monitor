@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from importlib import resources
 from pathlib import Path
 from typing import Any, Iterable, Sequence
@@ -374,9 +374,14 @@ class SQLiteBenchmarkRepository:
 
     def list_run_results_between(self, first: date, last: date, product_id: str) -> Sequence[BenchmarkRunResult]:
         # 日付は実行日時の JST の日付で比べる。文字列の UTC 時刻のまま比べると、
-        # JST の日付の境目（UTC 15:00）と小数秒の書き方で取り違えるので、読んでから絞る
+        # JST の日付の境目（UTC 15:00）と小数秒の書き方で取り違えるので、正確な判定は読んでから行う。
+        # ただし履歴全体を読まないよう、SQL では余白つきの下限で先に絞る。JST の first は
+        # UTC の前日 15:00 に始まるので、UTC の日付が前日以降の行だけ読めば取りこぼさない。
+        # 下限は日付だけの文字列（"YYYY-MM-DD"）なので、小数秒の有無に関わらず正しく比べられる
+        lower_utc = (first - timedelta(days=1)).isoformat()
         rows = self._conn.execute(
-            f"SELECT {_RUN_COLUMNS} FROM benchmark_runs WHERE product_id = ?", (product_id,),
+            f"SELECT {_RUN_COLUMNS} FROM benchmark_runs WHERE product_id = ? AND executed_at_utc >= ?",
+            (product_id, lower_utc),
         )
         runs = [_row_to_run_result(r) for r in rows]
         return sorted(

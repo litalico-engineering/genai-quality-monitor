@@ -138,6 +138,10 @@ CREATE TABLE IF NOT EXISTS benchmark_runs (
     PRIMARY KEY (run_id, trace_id)
 );
 
+-- daily がプロダクトと期間で読む（list_run_results_between）
+CREATE INDEX IF NOT EXISTS idx_benchmark_runs_product_time
+    ON benchmark_runs (product_id, executed_at_utc);
+
 ------------------------------------------------------------
 -- ベンチマーク用DB（直近プール・本システムが持つ・90日保持）
 -- 本文は持たず、基準スコアだけを持つ。本文は contents（既存基盤）から読む。
