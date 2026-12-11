@@ -272,10 +272,11 @@ class EndToEndSyntheticTest(unittest.TestCase):
     def test_e2e06_duplicates_are_ingested_once(self) -> None:
         self.assertGreater(self.r.duplicates, 0)
 
-    @unittest.expectedFailure
     def test_sp3_synthetic_reaches_report(self) -> None:
-        # SP-3: synthetic に judge_result も benchmark 用 fixture も無く、スコア算出の段で止まる
+        # SP-3（解決済み）: synthetic にも judge_result と benchmark 用 fixture があり、レポートまで届く
         self.assertIsNone(self.r.stopped_at)
+        self.assertEqual(self.r.scored, 2)
+        self.assertEqual(self.r.products, ("product-a",))
 
 
 class MockSmokeCliTest(unittest.TestCase):
