@@ -552,7 +552,7 @@ class ScoringError:
 | D-39 | 実装の TODO とテスト観点の漏れ（レビュー P14） | 3-13-8 に F9（`AlertRepository` と `alerts`）・F10（`IngestLedger.purge_before`）を足し、単体テストで固定する挙動（K8・K15・K16・E22）を並べる。単体テスト要件（`docs/test/`）はこのブランチに無いので、作るときにこの表を入れる | 7章 DoD-4〜6 |
 | D-40 | 回帰のフラットの差をレポートに出すか（旧 U15） | **出す。** `BenchmarkSummary` に `mean_flat_diff` を足し、日次レポートの回帰結果に「フラットの平均差分（参考）」として並べる。判定は調整後の差（`mean_diff`）のままで、列名で判定に使う方と区別する | 6章・7章 DoD-5 |
 | D-41 | プロトタイプのテストセットの内訳と抽出（U16 のうちプロトタイプの分。D-12 を変更） | **陽性3・陰性3・偽陽性2・偽陰性2 の10件**（正常系5・劣化系5）。期待値表に `trace_id` ごとに期待するパターンを書き、そのラベルが付いた10件を `sample_pool(trace_ids=...)` で抽出する。本番の選び方は U16 に残す（本番には正解ラベルが無い） | 7章 DoD-6-c |
-| D-42 | Config を変えた直後の `judge_change`（旧 U17。D-33 の一部を変更） | **基準スコアを今の Config で計算し直して比べる。** 保存済みの生評価（F8）を今の Config で `score_one` し直し、entry の基準スコアと版を差し替えてから `compare_with_baseline` に渡す。版の違う件のスキップはやめる。Config と Judge を同時に見直すときは `config_change` と `judge_change` の両方を流す | 7章 DoD-6-b・6-c |
+| D-42 | Config を変えた直後の `judge_change`（旧 U17。D-33 の一部を変更。D-95 で一部変更） | **基準スコアを今の Config で計算し直して比べる。** 保存済みの生評価（F8）を今の Config で `score_one` し直し、entry の基準スコアと版を差し替えてから `compare_with_baseline` に渡す。版の違う件のスキップはやめる。Config と Judge を同時に見直すときは `config_change` と `judge_change` の両方を流す | 7章 DoD-6-b・6-c |
 | D-43 | DoD-6-a の「元コンテンツ」（照合チェック） | **本文はベンチマーク用DBに持たない（D5 のまま）。DoD の文言を直す。** テストセットは基準スコアだけを持ち、回帰のときに `ContentStore` から本文を読む。TTL 切れで読めない件はスキップし、件数を回帰のまとめに出す（3章 3-13-5） | 7章 DoD-6-a |
 | D-44 | `alerts` の主キーと「最新の実行」の決め方（旧 U21。D-36 を補う） | **要件のテーブル定義のとおり、`alerts` の PK は (`run_id`, `product_id`, `target_date_jst`, `kind`)。** 加えて `alert_runs`（PK: `run_id`, `product_id`, `target_date_jst`。実行日時・閾値付き）に、アラートが0件の実行も1行ずつ記録する。（基準日, プロダクト）ごとに `executed_at_utc` が最大の行を最新の実行とし、その `run_id` の `alerts` を出す | 6章・7章 DoD-5 |
 | D-45 | v2 の変え方（照合チェック） | **正規化マッピング（`warning` の値）と重み（プロダクトの上書きを含む）の両方を変える。** 片方だけでは、差分がちょうど −0.30 の件と −0.29 の件を同時に作れない | 7章 DoD-6-c |
@@ -1154,3 +1154,21 @@ PR #17（thumbs_down の一覧）のレビューで、D-64 が一覧に当たっ
 * D-87 の「書き換えない理由」との関係: D-87 はエスケープを「キーと元の ID の対応が読みにくくなる」として選ばなかった。置き換わるのは3文字を含む ID だけで、ふつうの ID は見た目が変わらないので、読みにくさは小さい。置き換えは元に戻せる（`%2F` → `/` などの逆の順）ので、別の ID が同じ形になることも無い。
 * 位置づけ: 契約スキーマの検証（G7: `schemas/` の配置、F1: `EventSource` での詰め替え）はこの決定に含めない。それが入るまでは、契約に合わない ID もキーを作れれば取り込まれる（今も `trace_id` がある 👎 の `product_id` は確かめていないので、扱いは変わらない）。
 * 直すコード（別の PR）: `core/idempotency.py`（`_require_id` を置き換えに変える）、`adapters/mock/markdown_csv_report_writer.py`（`_SAFE_PRODUCT_ID` を契約の形に）、`tests/test_key_and_date.py`・`tests/test_file_and_console_adapters.py`（IK-18・IK-19・RW-05・RW-06）。
+
+### 6-22. 2026-12-11 に決めたこと（通しテストの SP-5）
+
+通しテスト（[止まる箇所の一覧](../test/e2e_stop_points.md) SP-5）で、`judge_change` の新しい生評価がすべて算出エラーになった。fixture の新しい Judge は `five_level` で、今の Config は `ternary`。D-42 は新旧どちらも今の Config 1つで採点するので、出力形式が変わる Judge への切り替えは、いつも `FORMAT_MISMATCH` になる。
+
+| # | 論点 | 決定 | 設計概要 |
+|---|---|---|---|
+| D-95 | 出力形式が変わる Judge への切り替えを、`judge_change` でどう比べるか（D-42 の一部を変更） | **従来の Config と最新の Config の2つを受け取る。** 基準スコアは従来の Config、新しい Judge の生評価は最新の Config で採点する。最新の Config を省いたら従来の Config と同じにする（D-42 の動き）。保存済みの生評価から基準スコアを計算し直す処理は F8 の実装まで待ち、それまでは基準の版が従来の Config と違う件をスキップとして数える | 3-13-5 |
+
+#### D-95: judge_change は従来の Config と最新の Config を受け取る
+
+* 理由: Config は Judge のモデルを決めるものではないが、Judge の出力形式（`judge_output_format`）と正規化の表を持つ。Judge を切り替えて出力形式が変わると（T1 で五段階の Judge になる場合など）、新しい Judge には新しい Config が要る。D-42 の「Config 1つ」では比べられず、「本番の Judge が五段階でも Config を差し替えるだけで済む」（D-34）とも食い違っていた。
+* 決まり:
+  * main は、従来の Config（基準スコアに使う）と最新の Config（新しい Judge の生評価に使う）を受け取る。最新の Config を省いたら、従来の Config を両方に使う。
+  * 回帰結果の `base_config_version` は従来の Config の版、`new_config_version` は最新の Config の版になる（`compare_with_baseline` は変えない）。
+* 諦めること: 2つの Config が違うと、差分に「Judge を変えた影響」と「Config を変えた影響」の両方が混ざる。Judge だけの影響を見たいときは、同じ Config を渡す（出力形式が同じ Judge どうしのときだけできる）。
+* F8 までの暫定: 基準スコアを従来の Config で計算し直すには、保存済みの生評価の出力形式が要る（F8。`evaluations` にまだ列が無い）。それまでは、テストセットの基準の版（`config_version`）が従来の Config の版と同じ件は基準スコアをそのまま使い、違う件は「基準の版が違う」としてスキップに数える。F8 を実装したら D-42 どおり計算し直し、このスキップはやめる。
+* 選ばなかった案: fixture を `ternary` に書き換えて D-42 のままにする（形式が変わる Judge への切り替えを扱えないまま残る）。

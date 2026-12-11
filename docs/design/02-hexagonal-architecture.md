@@ -289,7 +289,7 @@ sequenceDiagram
     participant J as 🔵 JudgeClient（架空）
     participant C as 🟠 core
 
-    CLI->>M: 種類（kind）・新 Config または新 Judge
+    CLI->>M: 種類（kind）・新 Config または新 Judge（judge_change は従来と最新の Config: D-95）
     M->>BR: sample_pool(件数, since, trace_ids)
     BR-->>M: テストセット（基準スコア）
     loop テストセットの1件ずつ
@@ -304,9 +304,9 @@ sequenceDiagram
             J-->>M: 合成の生評価
         end
         rect rgb(255, 237, 213)
-            M->>C: 1件スコア化（新 Config）
+            M->>C: 1件スコア化（新 Config。judge_change は最新の Config）
             opt judge_change
-                M->>C: 保存済みの生評価を今の Config でスコア化し直す（基準スコア。D-42）
+                M->>C: 保存済みの生評価を従来の Config でスコア化し直す（基準スコア。D-42・D-95）
             end
             M->>C: ベンチマーク検証（基準スコアとの差分）
             C-->>M: BenchmarkRunResult（差分 ≤ −0.3 ならデグレ）
