@@ -994,7 +994,7 @@ PR #14 のレビューで、コアはセルに判定と同じ丸めた `Decimal`
 
 * 理由: `MarkdownCsvReportWriter` は `report.product_id` をそのままファイル名に入れていたので、`../x` のような値で出力先の外に書けた（パストラバーサル）。
 * 書き換えない理由: 使えない文字を `_` などに置き換えると、別のプロダクト（例: `a/b` と `a_b`）が同じファイル名になり、片方のレポートを黙って上書きしうる。識別子は作り直さず、誤りとして止める。
-* 許す文字: 英数字・`_`・`-`。正本の `trace_id`（`{product_id}_{use_case}_{ULID}`）と、モック・テストの `product_id`（`product-a`・`product_c`）がこの中に収まる。`.`・`/`・`\`・空白は許さない。空文字も、プロダクトの無いレポート（`product_id` が `None`）と同じファイル名になるので許さない。
+* 許す文字: 英数字・`_`・`-`。正本の `trace_id`（`{product_id}_{feature_id}_{ULID}`。feature_id は省略可）と、モック・テストの `product_id`（`product-a`・`product_c`）がこの中に収まる。`.`・`/`・`\`・空白は許さない。空文字も、プロダクトの無いレポート（`product_id` が `None`）と同じファイル名になるので許さない。
 * 全体で確かめる理由: Python の `re.match` と `$` は末尾の改行1つを通すので、`x\n` がファイル名に入りうる。表の名前も同じ書き方だったので、あわせて `fullmatch` にする。
 * 位置づけ: `product_id` の形式を確かめる本来の場所は取り込みの契約（`EventSource`）で、writer は最後の守り。取り込みで形式を確かめることは、この PR では扱わない。
 * 選ばなかった案: 出力先の外に出ないことだけをパスで確かめる（`resolve()` して親を比べる）。外に出なくても `a/b` のようにサブフォルダを作る値や、OS ごとに意味の違う文字が残る。
@@ -1071,7 +1071,7 @@ PR #16（日時の誤りの文言）のレビューで、範囲の外の日時�
 
 > **D-94（2026-12-11）で変更した。** 契約の ID は英数字・`_`・`-` に収まらないため。下は当時の記録として残す。
 
-* 理由: キーは `{event_type}#{trace_id}#{timestamp}`・`feedback#{product_id}/{message_id}#{timestamp}`。区切りが値に入ると、`product_id="p/m", message_id="x"` と `product_id="p", message_id="m/x"` が同じキーになり、別のイベントが重複として捨てられる。正本の `trace_id`（`{product_id}_{use_case}_{ULID}`）と、モック・テストの `product_id`（`product-a`・`product_c`）は D-79 の文字に収まる。
+* 理由: キーは `{event_type}#{trace_id}#{timestamp}`・`feedback#{product_id}/{message_id}#{timestamp}`。区切りが値に入ると、`product_id="p/m", message_id="x"` と `product_id="p", message_id="m/x"` が同じキーになり、別のイベントが重複として捨てられる。正本の `trace_id`（`{product_id}_{feature_id}_{ULID}`。feature_id は省略可）と、モック・テストの `product_id`（`product-a`・`product_c`）は D-79 の文字に収まる。
 * 書き換えない理由: D-79 と同じ。エスケープや置き換えをすると、元の ID とキーの対応が読みにくくなり、別の ID が同じ形になりうる。
 * 位置づけ: D-79 では「取り込みで形式を確かめることは扱わない」としていた。キーを作るところで確かめることで、取り込みの入口で止まる。`message_id` の形は正本で決まっていないので、同じ文字に揃っていなければ U11 とあわせて見直す。
 
