@@ -924,6 +924,7 @@ def daily(base_date, feedbacks, pool, alert_repo, notifier, writer, det: Detecti
     return summary                                                       # failed が1つでもあれば cli は失敗の終了コード
 ```
 
+* `AlertRepository`（F9）を実装するまでは、アラートを保存せず、アラート履歴はこの実行で出たそのプロダクトの分だけを渡す（[D-96](design-notes.md)）。
 * 順番は「アラートの保存 → レポートの書き出し → 通知」（D-35）。通知の後で書き出しに失敗して再実行すると、同じアラートが2回届くため。書き出しに失敗した日は通知されないが、直して再実行すれば1回だけ届く。
 * バグ由来の例外（`CoreInputError` など）でも他のプロダクトは続ける（D-14）。止まったプロダクトと例外の種類・文言を `DailySummary.failed` に残し、1つでもあれば cli は失敗の終了コードで終える。テストでは `failed` が空であることを確かめる。
 
