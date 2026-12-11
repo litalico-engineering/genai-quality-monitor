@@ -63,9 +63,14 @@ class SyntheticEventsTest(unittest.TestCase):
 class G8ProductIdInTraceIdTest(unittest.TestCase):
     """G8（docs/notes/contract-vs-models/README.md）: 部品は単体で通るのに、要件どおり組むと落ちる。
 
-    要件は trace_id を {product_id}_{use_case}_{ULID} とするが、trace_id の先頭は
-    [a-z0-9][a-z0-9-]{0,62} で、product_id が使える `.`・`_` を許さない。
+    要件は trace_id を {product_id}_{use_case}_{ULID} とするが、食い違いが2つある。
+      文字: product_id は `.`・`_` を使えるが、trace_id の先頭（[a-z0-9][a-z0-9-]{0,62}）は使えない
+      長さ: product_id は128文字まで使えるが、trace_id の先頭は63文字まで
+    確かめ方は docs/notes/contract-vs-models/g8-trace-id-product-id.md に書いている。
     """
+
+    UNDERSCORE = "g8-product-id-with-underscore-in-trace-id"
+    LONG = "g8-product-id-64-chars-in-trace-id"
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -76,9 +81,11 @@ class G8ProductIdInTraceIdTest(unittest.TestCase):
     def _paths(self, row: dict) -> list[str]:
         return [x.path for x in self.v.validate(row)]
 
-    def test_a_product_id_with_underscore_is_valid_alone(self) -> None:
+    def test_a_product_id_is_valid_alone(self) -> None:
         # product_id と trace_id の対応はスキーマが見ていないので、別プロダクトの trace_id でも通る
-        self.assertEqual(self._paths(self.valid["g8-part-a-product-id-alone"]), [])
+        for case in ("g8-part-a-product-id-alone", "g8-part-a-product-id-64-chars-alone"):
+            with self.subTest(case=case):
+                self.assertEqual(self._paths(self.valid[case]), [])
 
     def test_b_use_case_and_ulid_part_is_valid_alone(self) -> None:
         self.assertEqual(self._paths(self.valid["g8-part-b-trace-id-alone"]), [])
@@ -88,15 +95,20 @@ class G8ProductIdInTraceIdTest(unittest.TestCase):
         self.assertEqual(self._paths(self.valid["g8-part-c-feedback-same-pair"]), [])
 
     def test_d_combined_llm_trace_id_is_rejected_today(self) -> None:
-        row = self.invalid["g8-product-id-with-underscore-in-trace-id"]
-        self.assertEqual(self._paths(row), ["identity.trace_id"])
+        for case in (self.UNDERSCORE, self.LONG):
+            with self.subTest(case=case):
+                self.assertEqual(self._paths(self.invalid[case]), ["identity.trace_id"])
 
     # G8: 正本の回答待ち。要件どおりなら違反0のはずだが、今の契約では identity.trace_id で落ちる。
-    # 正本が直れば unexpected success になるので、そのときにこの印と test_d を見直す
+    # 正本が直れば unexpected success になるので、そのときにこの印と test_d を見直す。
+    # 文字と長さは別々に直る可能性があるので、テストを分けている
     @unittest.expectedFailure
-    def test_e_combined_llm_trace_id_should_be_valid_per_requirement(self) -> None:
-        row = self.invalid["g8-product-id-with-underscore-in-trace-id"]
-        self.assertEqual(self._paths(row), [])
+    def test_e1_underscore_product_id_should_fit_trace_id_per_requirement(self) -> None:
+        self.assertEqual(self._paths(self.invalid[self.UNDERSCORE]), [])
+
+    @unittest.expectedFailure
+    def test_e2_64_chars_product_id_should_fit_trace_id_per_requirement(self) -> None:
+        self.assertEqual(self._paths(self.invalid[self.LONG]), [])
 
 
 if __name__ == "__main__":
