@@ -489,7 +489,7 @@ flowchart LR
 | IK-04 | 異常系 | キーに要る項目が無ければエラー | — | `judge_result`、`trace_id` が無い | `IdempotencyKeyError`、文言 `trace_id がありません` |
 | IK-09 | 異常系 | UTC にすると 9999 年を超える日時も「不正な日時」にし、読み込みを止めない（D-85） | — | `judge_result`、`evaluated_at = "9999-12-31T23:59:59-01:00"` | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: '9999-12-31T23:59:59-01:00'）` |
 | IK-14 | 境界値 | 小数秒は全桁を残す。マイクロ秒より下だけが違う時刻は別のキー（D-86） | — | `"2026-11-26T10:00:00.123456789+09:00"` | `"judge_result#t1#2026-11-26T01:00:00.123456789Z"` |
-| IK-18 | 異常系 | ID に区切り（`#`・`/`）などがあればエラー（D-87） | — | `product_id = "p/m"` | `IdempotencyKeyError`、文言 `identity.product_id に使えない文字があります（値: 'p/m'）` |
+| IK-18 | 異常系 | 文字列でない ID はエラー（D-94。コードはこれから） | — | `judge_result`、`trace_id = 1` | `IdempotencyKeyError`、文言 `trace_id が文字列ではありません（値: 1）` |
 
 ### `target_date_jst`（実装済み）
 

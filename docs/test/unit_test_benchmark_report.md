@@ -106,8 +106,8 @@ flowchart TB
     | RW-02 | CSV で、数の負の値には付けない。判断は型で行う（D-78） | `Decimal("-0.30")`・`-3`（`int`）・文字列の `"-0.30"` | `-0.30`・`-3`・`'-0.30` |
     | RW-03 | CSV で、式になりうる列見出しにも付ける（D-78） | 列見出し `=QC` | 見出しが `'=QC`。行の値はその列に並ぶ |
     | RW-04 | Markdown で、`\|` と改行（`\r\n`・`\n`・`\r`）で表が崩れない（D-78） | `a\|b`・`a\r\nb`・`a\nb`・`a\rb` | `a\\|b`・`a b`・`a b`・`a b`（1行に収まる） |
-    | RW-05 | 安全でない `product_id` は書かずに誤りにする（D-79） | `product_id` が `../x`・`a/b`・`a.b`・`a b`・`""`・`x\n` | `ValueError`。出力先にファイルが1つも無い |
-    | RW-06 | 英数字・`_`・`-` の `product_id` はそのままファイル名に使う（D-79） | `product-a`・`product_c` | `report_product-a_2026-11-23.md` など |
+    | RW-05 | 契約の形でない `product_id` は書かずに誤りにする（D-79・D-94。コードはこれから） | `product_id` が `../x`・`.x`・`a/b`・`a\b`・`a b`・`Product-A`・`""`・`x\n`・129文字 | `ValueError`。出力先にファイルが1つも無い |
+    | RW-06 | 契約の形の `product_id` はそのままファイル名に使う（D-79・D-94。`a.b` はコードを直すまで誤りになる） | `product-a`・`product_c`・`a.b`・128文字 | `report_product-a_2026-11-23.md`・`report_a.b_2026-11-23.md` など |
     | RW-07 | 表の名前は全体で確かめる（D-79） | 表の名前 `x\n` | `ValueError`。出力先にファイルが1つも無い |
     | RW-08 | `Decimal` を小数第2位まで、Markdown と CSV で同じに書く（D-53・D-72・D-80） | `Decimal("3.5")`・`Decimal("3.50")`・`Decimal("-0.30")`・`Decimal("0.00")`・`Decimal("-0.001")` | Markdown・CSV とも `3.50`・`3.50`・`-0.30`・`0.00`・`0.00` |
     | RW-09 | `int`・`float`・真偽・日時・日付・`None` の書式（D-80） | `12`・`3.1`（アラートの値）・`True`・`False`・`datetime(2026, 11, 23, 1, 0, tzinfo=UTC)`・`date(2026, 11, 23)`・`None` | `12`・`3.10`・`true`・`false`・`2026-11-23T01:00:00+00:00`・`2026-11-23`・空 |
@@ -391,8 +391,8 @@ SR-13 の入力（全件 run-1、`config_change`）と、テスト側の補助�
 | IK-15 | 境界値 | IK-14 | 小数秒の末尾の 0 は落とし、同じ時刻は同じキー（D-86） | `.120Z`・`.12Z`・`.1200000000Z`、および `Z`・`.000Z`・`10:00:00.0+09:00` | 前の3つは `…01:00:00.12Z`、後の3つは `…01:00:00Z` |
 | IK-16 | 異常系 | IK-17 | RFC 3339 の date-time でない形・存在しない日時は「不正な日時」（D-86） | 空白区切り・区切りの無い形・秒の無い形・コロンの無いオフセット・数字の無い小数点・日付だけ・2/30・閏秒（`23:59:60`）・全角の数字 | `IdempotencyKeyError`、文言 `evaluated_at が不正な日時です（値: {値}）` |
 | IK-17 | 正常系 | IK-16 | `T`・`Z` の小文字は RFC 3339 で許されるので受け付け、大文字にそろえる | `"2026-11-26t01:00:00z"` | `"judge_result#t1#2026-11-26T01:00:00Z"` |
-| IK-18 | 異常系 | IK-19 | ID に英数字・`_`・`-` のほかの文字（区切りの `#`・`/`、改行）や文字列でない値があればエラー（D-87） | `trace_id = "t#1"`、`product_id = "p/m"`、`message_id` = `"m/x"`・`"m\n"`・`1` | `IdempotencyKeyError`、文言 `trace_id に使えない文字があります（値: 't#1'）`・`identity.product_id に使えない文字があります（値: 'p/m'）` など |
-| IK-19 | 正常系 | IK-18 | 正本・モックの形の ID は通る（D-79・D-87） | `product-a`・`product_c`・`msg-1`・`M_01`・`product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B` | そのままキーに入る |
+| IK-18 | 異常系 | IK-19 | 文字列でない ID はエラー（D-94。コードはこれから） | `trace_id = 1`（`judge_result`）、`message_id = 1`（`trace_id` の無い `feedback`） | `IdempotencyKeyError`、文言 `trace_id が文字列ではありません（値: 1）`・`identity.message_id が文字列ではありません（値: 1）` |
+| IK-19 | 正常系 | IK-18 | 契約どおりの ID は通り、`%`・`#`・`/` だけを置き換える。区切りが値に入っても別の ID の組は同じキーにならない。今までの形の ID はキーが変わらない（D-94。コードはこれから） | ① `product-a`・`product_c`・`msg-1`・`M_01`・`product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B`　② `product_id = "a.b"`、`message_id` = `"m.1"`・`"m\n"`・`"m 1"`　③ (`product_id`, `message_id`) = (`"p/m"`, `"x"`) と (`"p"`, `"m/x"`)　④ `trace_id = "t#1"`・`"t%231"` | ① ② そのままキーに入る　③ `feedback#p%2Fm/x#…` と `feedback#p/m%2Fx#…`（違うキー）　④ `judge_result#t%231#…` と `judge_result#t%25231#…`（違うキー） |
 | TJ-01 | 境界値 | TJ-02 | UTC 14:59:59 は JST で同じ日（23:59:59） | 2026-11-25T14:59:59Z | 2026-11-25 |
 | TJ-02 | 境界値 | TJ-01 | UTC 15:00:00 は JST で翌日（0:00） | 2026-11-25T15:00:00Z | 2026-11-26 |
 | TJ-03 | 異常系 | — | タイムゾーンの無い日時はエラー（D-25 R1） | `datetime(2026, 11, 25)` | `ValueError`、文言 `日時にタイムゾーンがありません（値: datetime.datetime(2026, 11, 25, 0, 0)）` |
