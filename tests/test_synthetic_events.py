@@ -74,6 +74,7 @@ class G8ProductIdInTraceIdTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.v = ContractValidator(SCHEMA_DIR)
+        cls.valid = _by_case("valid")
         cls.invalid = _by_case("invalid")
 
     def _paths(self, row: dict) -> list[str]:
@@ -81,7 +82,12 @@ class G8ProductIdInTraceIdTest(unittest.TestCase):
 
     def test_a_product_id_rejects_what_trace_id_parts_reject(self) -> None:
         # 以前は product_id として通っていた値。feedback の product_id も同じ制約
-        for case in ("g8-product-id-underscore", "g8-product-id-64-chars", "g8-feedback-product-id-underscore"):
+        for case in (
+            "g8-product-id-underscore",
+            "g8-product-id-period",
+            "g8-product-id-64-chars",
+            "g8-feedback-product-id-underscore",
+        ):
             with self.subTest(case=case):
                 self.assertEqual(self._paths(self.invalid[case]), ["identity.product_id"])
 
@@ -89,6 +95,12 @@ class G8ProductIdInTraceIdTest(unittest.TestCase):
         for case in ("g8-trace-id-head-underscore", "g8-trace-id-head-64-chars"):
             with self.subTest(case=case):
                 self.assertEqual(self._paths(self.invalid[case]), ["identity.trace_id"])
+
+    def test_c_sdk_built_trace_id_passes_at_the_boundaries(self) -> None:
+        # 63文字ちょうどの product_id で組んだ trace_id と、feature_id を省いた {product_id}_{ULID}
+        for case in ("g8-product-id-63-chars", "g8-trace-id-without-feature-id"):
+            with self.subTest(case=case):
+                self.assertEqual(self._paths(self.valid[case]), [])
 
 
 if __name__ == "__main__":
