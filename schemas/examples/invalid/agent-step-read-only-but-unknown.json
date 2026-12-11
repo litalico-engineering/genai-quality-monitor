@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "event_type": "agent_step",
+  "timestamp": "2026-11-14T11:00:03Z",
+  "identity": {
+    "product_id": "product-a",
+    "trace_id": "product-a_inquiry-agent_01J8K4A0B1C2D3E4F5G6H7J8KA",
+    "run_id": "agent-run-01J8K4A0B1C2D3E4F5G6H7J8K9"
+  },
+  "step": {
+    "index": 0,
+    "tool_name": "salesforce.update_case",
+    "tool_version": "1.2.0",
+    "arguments": {
+      "case_id": "<CASE_ID>",
+      "status": "回答済み",
+      "note": "<PERSON>様へ回答を送付"
+    },
+    "result": {
+      "updated": true
+    },
+    "status": "succeeded",
+    "writes_external": false,
+    "target_system": "salesforce",
+    "error_type": null,
+    "latency_ms": 640,
+    "is_truncated": false,
+    "write_outcome": "unknown"
+  },
+  "custom": {}
+}

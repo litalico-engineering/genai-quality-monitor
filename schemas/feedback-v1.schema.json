@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:litalico:ai-quality:feedback:1.0",
+  "title": "Feedback Event v1",
+  "type": "object",
+  "required": ["schema_version", "event_type", "timestamp", "identity", "feedback"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "event_type": { "const": "feedback" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "identity": {
+      "type": "object",
+      "required": ["product_id", "message_id"],
+      "properties": {
+        "product_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$" },
+        "tenant_id": { "type": ["string", "null"] },
+        "user_code": { "type": ["string", "null"] },
+        "session_id": { "type": ["string", "null"] },
+        "trace_id": { "type": ["string", "null"] },
+        "message_id": { "type": "string", "minLength": 1, "maxLength": 256 }
+      },
+      "additionalProperties": true
+    },
+    "feedback": {
+      "type": "object",
+      "required": ["rating"],
+      "properties": {
+        "rating": { "enum": ["thumbs_up", "thumbs_down"] },
+        "comment": { "type": ["string", "null"] },
+        "category": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "custom": { "type": "object", "additionalProperties": true }
+  },
+  "additionalProperties": true
+}

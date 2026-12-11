@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "event_type": "llm_invocation",
+  "timestamp": "2026-11-14T10:30:00Z",
+  "identity": {
+    "product_id": "product-a",
+    "trace_id": "product-a_record-draft_01J8K3XPQR5VWNZ4Y7HTGM2C6C"
+  },
+  "model": {
+    "provider": "aws_bedrock",
+    "model_id": "anthropic.claude-sonnet-4-20250514-v1:0",
+    "prompt_version": "record-draft@v1.4.0",
+    "guardrail_id": "gr-abc123def456",
+    "guardrail_version": "3",
+    "knowledge_version": "kb-support-records@2026-11-10T03:00:00Z",
+    "use_case_type": "summary",
+    "risk_tier": "high"
+  },
+  "usage": {
+    "input_tokens": 4200,
+    "output_tokens": 800,
+    "latency_ms": 5100
+  },
+  "custom": {}
+}

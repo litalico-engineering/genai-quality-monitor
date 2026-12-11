@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0",
+  "event_type": "llm_invocation",
+  "timestamp": "2026-11-14T11:00:00Z",
+  "identity": {
+    "product_id": "product-a",
+    "trace_id": "product-a_inquiry-agent_01J8K4A0B1C2D3E4F5G6H7J8KA",
+    "run_id": "agent-run-01J8K4A0B1C2D3E4F5G6H7J8K9"
+  },
+  "model": {
+    "provider": "aws_bedrock",
+    "model_id": "anthropic.claude-sonnet-4-20250514-v1:0",
+    "prompt_version": "inquiry-agent@v0.3.0",
+    "use_case_type": "agent",
+    "risk_tier": "high"
+  },
+  "usage": {
+    "input_tokens": 2100,
+    "output_tokens": 180
+  },
+  "custom": {}
+}
