@@ -221,6 +221,28 @@ class BenchmarkRepositoryTest(unittest.TestCase):
         self.assertEqual(self.repo.list_run_results("run-2"), [r])
 
 
+    def test_run_results_between_uses_jst_date_and_product(self) -> None:
+        # F6: 実行日時の JST の日付で、期間の両端を含めて絞る。別プロダクトは出ない
+        def run(trace_id: str, executed_at: datetime, product_id: str = "product-a") -> BenchmarkRunResult:
+            return BenchmarkRunResult(
+                run_id=f"run-{trace_id}", trace_id=trace_id, product_id=product_id,
+                kind=BenchmarkKind.JUDGE_CHANGE, executed_at_utc=executed_at,
+                base_adjusted_score=3.5, new_adjusted_score=3.0, base_flat_score=3.6, new_flat_score=3.4,
+                diff=-0.5, flat_diff=-0.2, base_config_version="v0", new_config_version="v1",
+            )
+        first, last = date(2026, 11, 20), date(2026, 11, 23)
+        before = run("before", datetime(2026, 11, 19, 14, 59, 59, tzinfo=timezone.utc))  # JST 11/19 23:59:59
+        on_first = run("first", datetime(2026, 11, 19, 15, 0, tzinfo=timezone.utc))      # JST 11/20 00:00
+        on_last = run("last", datetime(2026, 11, 23, 14, 59, 59, 500000, tzinfo=timezone.utc))  # JST 11/23
+        after = run("after", datetime(2026, 11, 23, 15, 0, tzinfo=timezone.utc))         # JST 11/24
+        other = run("other", datetime(2026, 11, 21, 1, tzinfo=timezone.utc), product_id="product-b")
+        for r in (on_last, after, before, other, on_first):
+            self.repo.save_run_result(r)
+        self.assertEqual(self.repo.list_run_results_between(first, last, "product-a"), [on_first, on_last])
+        self.assertEqual(self.repo.list_run_results_between(first, last, "product-b"), [other])
+        self.assertEqual(self.repo.list_run_results_between(first, last, "product-c"), [])
+
+
 class RetentionTest(unittest.TestCase):
     """ADR 0001: メタデータ1年保持。"""
 

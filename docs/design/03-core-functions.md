@@ -924,6 +924,7 @@ def daily(base_date, feedbacks, pool, alert_repo, notifier, writer, det: Detecti
     return summary                                                       # failed が1つでもあれば cli は失敗の終了コード
 ```
 
+* `AlertRepository`（F9）を実装するまでは、アラートを保存せず、アラート履歴はこの実行で出たそのプロダクトの分だけを渡す（[D-96](design-notes.md)）。
 * 順番は「アラートの保存 → レポートの書き出し → 通知」（D-35）。通知の後で書き出しに失敗して再実行すると、同じアラートが2回届くため。書き出しに失敗した日は通知されないが、直して再実行すれば1回だけ届く。
 * バグ由来の例外（`CoreInputError` など）でも他のプロダクトは続ける（D-14）。止まったプロダクトと例外の種類・文言を `DailySummary.failed` に残し、1つでもあれば cli は失敗の終了コードで終える。テストでは `failed` が空であることを確かめる。
 
@@ -1094,7 +1095,7 @@ flowchart TB
 | F3 | `ScoringError` の件は台帳に記録しない。保存が全部終わってから台帳に記録する | `mark_ingested` を最初に呼んでいる | Config を直して ingest をやり直せば取り込めるようにするため。保存の途中で落ちてもやり直せる（保存は `trace_id` で重複しない） |
 | F4 | `resolve_product_config` は main がプロダクトごとに1回だけ呼び、結果を使い回す | — | 純粋関数なので何度呼んでも同じ結果。毎件呼ぶ必要がない |
 | F5 | daily が読む期間は `2 × window_days` 日（14日）。[2章](02-hexagonal-architecture.md) の「15日分」は14日分に直した | `mock_smoke` は基準日1日分だけ | 判定に使うのは14日分（D-2） |
-| F6 | 回帰結果に `product_id`（テストセットの entry から取る。新スコアと違えば `PRODUCT_MISMATCH`: D-51）を持たせ、`BenchmarkRepository` に「期間とプロダクトで回帰結果を読む」メソッドを足す | `list_run_results(run_id)` だけで、`benchmark_runs` に `product_id` が無い | プロダクトごとのレポートに直近90日の回帰結果を載せるため（D-11） |
+| F6 | 回帰結果に `product_id`（テストセットの entry から取る。新スコアと違えば `PRODUCT_MISMATCH`: D-51）を持たせ、`BenchmarkRepository` に「期間とプロダクトで回帰結果を読む」メソッドを足す | 実装済み（`list_run_results_between(first, last, product_id)`。期間は実行日時の JST の日付: D-96） | プロダクトごとのレポートに直近90日の回帰結果を載せるため（D-11） |
 | F7 | 現在時刻・基準日・`run_id`・実行日時は cli が決めて main に渡す | `mock_smoke` の中で `datetime.now()` を呼んでいる | 純粋でない値を main とコアから追い出し、テストで固定できるようにするため |
 | F8 | `EvaluationRecord`（`evaluations` テーブル）に Judge の出力形式（`judge_output_format`）を保存する。`config_change` は保存済みの生ラベル・判定理由・出力形式から `RawJudgeResult` を組み直して `score_one` に渡す | 出力形式を保存していない | 組み直すのに出力形式が要る。新 Config で形式を変えたときは `FORMAT_MISMATCH` として正しく見つかる |
 | F9 | `AlertRepository` ポートと `alerts`・`alert_runs` テーブルを作る（D-18・D-36 の追記、主キーと最新の実行の決め方は D-44）。`purge_before(cutoff)` は `target_date_jst < cutoff`（発火した日）の `alerts`・`alert_runs` を消す（D-83）。F6 と合わせて行う | ポート・テーブルが無い | daily とレポートの「アラート多発」で使う（DoD-5）。2章・3章の流れにあるのに TODO から漏れていた（D-39） |

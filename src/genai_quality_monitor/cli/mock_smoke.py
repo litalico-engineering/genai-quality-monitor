@@ -1,7 +1,8 @@
 """AWS 依存箇所のモック（Adapters）を一通り動かして確認するスモークスクリプト。
 
-契約検証・取り込み・スコア算出（usecases.ingest）と、ベンチマーク回帰（usecases.benchmark）は
-本番の手順と Core を使う。異常検知・レポートは、まだ簡易判定のまま。
+契約検証・取り込み・スコア算出（usecases.ingest）、ベンチマーク回帰（usecases.benchmark）、
+集計・劣化検知・レポート・通知（usecases.daily）は、本番の手順と Core を使う。
+止まったプロダクトがあれば終了コード 1 で終える（D-35・D-96）。
 
     uv run python -m genai_quality_monitor.cli.mock_smoke \
         --input data/mock_input/sample --out out/mock_smoke
@@ -30,9 +31,10 @@ from ..adapters.mock import (
     connect,
 )
 from ..core.config_validation import validate_scoring_config
-from ..core.models import Alert, AlertKind, DetectionConfig, Report, ReportTable
+from ..core.models import DetectionConfig
 from ..core.retention import purge_cutoffs
 from ..usecases.benchmark import run_judge_change
+from ..usecases.daily import run_daily
 from ..usecases.ingest import content_record_from_invocation, run_ingest
 
 DEFAULT_SCORING_CONFIG = Path("config/mock/scoring.yaml")
@@ -104,40 +106,16 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[Retention] 1年超の削除: 評価 {evaluations.purge_before(cutoffs.evaluations)} 件 / "
           f"フィードバック {feedbacks.purge_before(cutoffs.feedbacks)} 件")
 
-    # 3. Notifier: 固定のアラートで通知の見た目を確認
-    joined = feedbacks.list_evaluations_with_feedback(args.target_date, args.target_date)
-    zero = sum(j.evaluation.hard_gate_triggered for j in joined)
-    alerts = []
-    if joined and zero / len(joined) > 0.03:
-        alerts.append(Alert(AlertKind.HARD_GATE_SPIKE, args.target_date, zero / len(joined), 0.03,
-                            None, f"即0点 {zero}/{len(joined)}（スモーク用の簡易判定）"))
-    ConsoleNotifier().notify(alerts)
-
-    # 4. ReportWriter
-    report = Report(
-        title="品質レポート（モックのスモーク確認）",
-        target_date=args.target_date,
-        summary=(f"有効件数 {len(joined)}", "アラートは簡易判定"),
-        alerts=tuple(alerts),
-        tables=(
-            ReportTable("evaluations", "評価と人間フィードバック",
-                        ("trace_id", "adjusted_score", "hard_gate", "feedback", "comment"),
-                        tuple({"trace_id": j.evaluation.trace_id,
-                               "adjusted_score": j.evaluation.adjusted_score,
-                               "hard_gate": j.evaluation.hard_gate_triggered,
-                               "feedback": ",".join(f.rating for f in j.feedbacks),
-                               "comment": " / ".join(f.comment or "" for f in j.feedbacks)}
-                              for j in joined)),
-            ReportTable("benchmark", "ベンチマーク比較",
-                        ("trace_id", "base", "new", "diff"),
-                        tuple({"trace_id": r.trace_id, "base": r.base_adjusted_score,
-                               "new": r.new_adjusted_score, "diff": r.diff} for r in runs)),
-        ),
-    )
-    for path in MarkdownCsvReportWriter(args.out).write(report):
+    # 3. 集計 → 劣化検知 → レポート → 通知（usecases.daily。D-96）
+    daily = run_daily(feedbacks, benchmark, ConsoleNotifier(), MarkdownCsvReportWriter(args.out),
+                      detection=det, base_date=args.target_date)
+    print(f"[Daily] プロダクト {len(daily.products)} 件 / 止まったプロダクト {len(daily.failed)} 件")
+    for path in daily.report_paths:
         print(f"[ReportWriter] {path}")
+    for product_id, (kind, message) in daily.failed.items():
+        print(f"[Daily] 失敗: {product_id} {kind}: {message}")
     conn.close()
-    return 0
+    return 1 if daily.failed else 0
 
 
 if __name__ == "__main__":

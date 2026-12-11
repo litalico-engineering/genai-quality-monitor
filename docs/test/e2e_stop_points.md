@@ -2,7 +2,7 @@
 
 生 JSONL からレポートまでを1本でつないで流したときに、止まる箇所・つながっていない箇所の一覧。テストは [tests/test_end_to_end.py](../../tests/test_end_to_end.py) にある。止まる箇所は `expectedFailure` を付けたケースで示している。直ると unexpected success になって気づけるので、そのときに `expectedFailure` を外し、この一覧も更新する。
 
-確かめた日: 2026-12-11（ブランチ `test/e2e-pipeline-stop-points`）。SP-1〜SP-5 は同じ日に解決済み（SP-5 はブランチ `feat/benchmark-judge-change-two-configs`）
+確かめた日: 2026-12-11（ブランチ `test/e2e-pipeline-stop-points`）。SP-1〜SP-5 は同じ日に解決済み（SP-5 はブランチ `feat/benchmark-judge-change-two-configs`）。⑤⑥を本番コードに移したのも同じ日（ブランチ `feat/daily-usecase`）
 
 ---
 
@@ -22,13 +22,13 @@
    │
    ├────────────────▶ ④ ベンチマーク ── run_judge_change（FixtureJudgeClient → score_one → compare_with_baseline）  ← SP-4・SP-5（解決済み）
    ▼
- ⑤ 集計・検知 ────── aggregate_daily → detect → ConsoleNotifier
+ ⑤ 集計・検知 ────── run_daily の中で aggregate_daily → detect（プロダクトごと）
    │
    ▼
- ⑥ レポート ──────── build_thumbs_down_rows → build_daily_report → MarkdownCsvReportWriter
+ ⑥ レポート・通知 ── build_thumbs_down_rows → build_daily_report → MarkdownCsvReportWriter → ConsoleNotifier（書き出しの後: D-35）
 ```
 
-①〜④は本番コードにある。①は `adapters/contract_validator.py` の `stage_valid_lines`、②③は `usecases/ingest.py` の `run_ingest`、④は `usecases/benchmark.py` の `run_judge_change`。通しテストの `_Pipeline` と CLI の `mock_smoke` が同じものを呼ぶ。`mock_smoke` は `--scoring-config`（既定 `config/mock/scoring.yaml`）で従来の Config を、`--new-scoring-config`（既定 `config/mock/scoring_judge_five_level.yaml`）で新しい Judge 用の最新の Config を受け取る（D-95）。⑤⑥のつなぎ方はまだ本番コードに無く、通しテストの中に置いている。
+①〜⑥は本番コードにある。①は `adapters/contract_validator.py` の `stage_valid_lines`、②③は `usecases/ingest.py` の `run_ingest`、④は `usecases/benchmark.py` の `run_judge_change`、⑤⑥は `usecases/daily.py` の `run_daily`（回帰結果は `BenchmarkRepository.list_run_results_between` で直近90日を読む: F6）。通しテストの `_Pipeline` と CLI の `mock_smoke` が同じものを呼ぶ。`mock_smoke` は `--scoring-config`（既定 `config/mock/scoring.yaml`）で従来の Config を、`--new-scoring-config`（既定 `config/mock/scoring_judge_five_level.yaml`）で新しい Judge 用の最新の Config を受け取る（D-95）。`AlertRepository`（F9）がまだ無いので、⑥のアラート履歴はこの実行で出たアラートだけにしている（D-96 の暫定。5章）。
 
 ---
 
@@ -68,9 +68,10 @@
 
 ## 5. 設計とのずれ（残っている課題）
 
-| 項目 | 設計 | いまの `run_ingest` | 直し方の案 |
+| 項目 | 設計 | いまの実装 | 直し方の案 |
 |---|---|---|---|
 | 本文を入れる時点 | 本文は取り込みの**前**に `ContentStore` に入っている。モックでは準備処理が入れる（[D-27](../design/design-notes.md)・[3-13-3](../design/03-core-functions.md)） | 取り込みの途中で、`llm_invocation` を読むたびに `on_invocation` で入れている | 準備処理を `run_ingest` の前に出し、`run_ingest` は `llm_invocation` を扱わない |
 | 回答日時・回答側モデルの取り方 | `ContentStore.get` から取る。無ければ評価日時で代え、`missing_content` を数える（F2・D-27） | 同じ実行で読んだ `llm_invocation` の辞書から取る。`missing_content` を数えていない | `run_ingest` が `ContentStore` を受け取り、`get` で取る |
+| アラート履歴 | アラートを実行ごとに保存し、レポートには直近14日の履歴（日ごとに最新の実行の分）を出す（F9・D-36・D-44） | — （`run_daily` が保存せず、この実行で出たアラートだけをレポートに渡す: D-96） | `AlertRepository` を作り、`run_daily` から `append_run`・`list_by_date_range` を呼ぶ（別の PR） |
 
-どちらも通しテストの `_Pipeline` にあった形をそのまま移したもの。挙動が変わるので、別のコミットで直す。
+上の2つ（本文・回答日時）は、通しテストの `_Pipeline` にあった形をそのまま `run_ingest` に移したもの。挙動が変わるので、別のコミットで直す。アラート履歴は、`run_daily` を F9 より先に入れたための暫定（D-96）。
