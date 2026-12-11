@@ -13,6 +13,7 @@ from genai_quality_monitor.cli.validate_events import run
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_DIR = ROOT / "schemas"
 SAMPLE_DIR = ROOT / "data" / "mock_input" / "sample"
+EXAMPLES_DIR = SCHEMA_DIR / "examples"
 
 FEEDBACK = {
     "schema_version": "1.0",
@@ -104,6 +105,22 @@ class ContractValidatorTest(unittest.TestCase):
 
     def test_unknown_event_type_is_rejected(self) -> None:
         self.assertEqual(_paths(self.v, {"event_type": "mystery"}), [""])
+
+    def test_contract_valid_examples_have_no_violations(self) -> None:
+        # 正本の CI が「通る」と保証している例。こちらの Registry の組み方と
+        # event_type での振り分けが、正本と同じ判定をするかを確かめる
+        paths = sorted((EXAMPLES_DIR / "valid").glob("*.json"))
+        self.assertEqual(len(paths), 11)
+        for path in paths:
+            with self.subTest(example=path.name):
+                self.assertEqual(self.v.validate(json.loads(path.read_text(encoding="utf-8"))), [])
+
+    def test_contract_invalid_examples_have_violations(self) -> None:
+        paths = sorted((EXAMPLES_DIR / "invalid").glob("*.json"))
+        self.assertEqual(len(paths), 20)
+        for path in paths:
+            with self.subTest(example=path.name):
+                self.assertNotEqual(self.v.validate(json.loads(path.read_text(encoding="utf-8"))), [])
 
     def test_local_schema_says_it_is_not_the_contract(self) -> None:
         schema = json.loads((SCHEMA_DIR / "local" / "judge-result-v0.schema.json").read_text())

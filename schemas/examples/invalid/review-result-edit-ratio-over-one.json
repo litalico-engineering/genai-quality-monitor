@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "event_type": "review_result",
+  "timestamp": "2026-11-14T11:05:00Z",
+  "identity": {
+    "product_id": "product-a",
+    "trace_id": "product-a_inquiry-agent_01J8K4A0B1C2D3E4F5G6H7J8KA",
+    "run_id": "agent-run-01J8K4A0B1C2D3E4F5G6H7J8K9",
+    "user_code": "staff-0042"
+  },
+  "review": {
+    "outcome": "edited",
+    "reviewer_role": "support_staff",
+    "reason_category": "missing_info",
+    "comment": "連絡先の案内が抜けていたので足した",
+    "edit_ratio": 1.5
+  },
+  "custom": {}
+}
