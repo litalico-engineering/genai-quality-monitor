@@ -1,0 +1,21 @@
+# mock_smoke の既定のスコア算出 Config（設計 3-4）。値は以前の仮の表（_PLACEHOLDER_SCORE）と同じ。
+config_version: mock-v1
+judge_output_format: ternary
+normalization:
+  OK: 4.0
+  warning: 2.0
+  critical: 0.0
+defaults:
+  eligible:
+    QC-01: true
+    QC-02: true
+    QC-03: true
+    QC-04: true
+    QC-05: true
+  weights:
+    QC-01: 1.0
+    QC-02: 1.0
+    QC-03: 1.0
+    QC-04: 1.0
+    QC-05: 1.0
+products: {}
