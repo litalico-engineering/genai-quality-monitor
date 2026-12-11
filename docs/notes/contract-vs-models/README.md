@@ -89,7 +89,7 @@ Judge が決まると、この形は差し替わる。Judge の出力を共通�
 |---|---|---|---|---|---|---|
 | `timestamp` | **必** | date-time | `ContentRecord.timestamp_utc`・`target_date_jst` | **必** | NOT NULL | `parse_utc`。評価の基準日にも使う（回答日時。F2・D-27） |
 | `identity.product_id` | **必** | `^[a-z0-9][a-z0-9._-]{0,127}$` | `product_id` | **必** | NOT NULL | そのまま |
-| `identity.trace_id` | **必** | `{product_id}_{use_case}_{ULID}` の形 | `trace_id` | **必** | PK | そのまま |
+| `identity.trace_id` | **必** | `{先頭}_{2つ目（省略可）}_{ULID}` の形（`$defs/traceId`。先頭が何かは書かれていない。G8） | `trace_id` | **必** | PK | そのまま |
 | `identity.message_id` | 任・null可 | 文字列 1〜256 | `message_id` | 任 | NULL可 | そのまま |
 | `identity.run_id`・`conversation_id`・`turn_index` ほか | 任・null可 | — | — | — | — | 持たない |
 | `model.model_id` | **必** | 版まで固定した ID | `model_id`（`ContentRecord`・`EvaluationRecord`） | 任 | NULL可 | そのまま |
@@ -164,7 +164,7 @@ flowchart TD
 | # | 内容 | 影響 | 案 |
 |---|---|---|---|
 | G1 | 契約の `product_id` は `.` を許す（`^[a-z0-9][a-z0-9._-]{0,127}$`）が、キーの ID は `.` を許さない（D-87）。`feedback` の `message_id` も契約は1〜256文字なら何でもよいが、`trace_id` が無いときのキーでは英数字・`_`・`-` だけ | `trace_id` の無い 👎 のうち、`product_id` に `.` を含むもの・`message_id` に記号を含むものが、スキーマ違反ではないのに `rejected()` になる（`trace_id` がある場合は `trace_id` しか確かめないので通る）。また D-79 により、`.` を含む `product_id` はレポートのファイル名で `ValueError` になる | **設計は D-94 で決めた（契約を優先）。** 形を確かめるのは契約スキーマの検証だけにし、キーでは区切りの文字を置き換え、ファイル名は契約の `product_id` の形で確かめる。コードの直しは別の PR |
-| G8 | 契約の中の食い違い: `trace_id` の頭のプロダクト名の部分は `[a-z0-9][a-z0-9-]{0,62}` で `.`・`_` を使えないが、`product_id` は `.`・`_` を使える。長さも `product_id` は128文字まで、`trace_id` の頭は63文字まで。要件は `trace_id` を `{product_id}_{use_case}_{ULID}` としている | `product_id` に `.`・`_` を含む、または64文字以上のプロダクト（モック・テストの `product_c` など）は、`trace_id` に `product_id` をそのまま入れられない | 正本側に、`trace_id` の頭に何を入れるのか（`product_id` そのものか、別の短い名前か）を確かめる。こちらの設計は `trace_id` から `product_id` を取り出さないので、今は影響しない。確認事項とテストは [g8-trace-id-product-id.md](g8-trace-id-product-id.md) |
+| G8 | 契約の中の食い違い: `trace_id` の頭のプロダクト名の部分は `[a-z0-9][a-z0-9-]{0,62}` で `.`・`_` を使えないが、`product_id` は `.`・`_` を使える。長さも `product_id` は128文字まで、`trace_id` の頭は63文字まで。正本の examples では `trace_id` の頭がいつも `product_id` と同じ値だが、そう決めた記述は無い | `product_id` に `.`・`_` を含む、または64文字以上のプロダクト（モック・テストの `product_c` など）は、`trace_id` に `product_id` をそのまま入れられない | 正本側に、`trace_id` の頭に何を入れるのか（`product_id` そのものか、別の短い名前か）を確かめる。こちらの設計は `trace_id` から `product_id` を取り出さないので、今は影響しない。確認事項とテストは [g8-trace-id-product-id.md](g8-trace-id-product-id.md) |
 | G2 | 要件 前準備③ と 3章 F8 は `evaluations` に `judge_output_format` を持つとしているが、`EvaluationRecord` にも DDL にも無い | `config_change` の回帰で `RawJudgeResult` を組み直せない | F8 の実装で足す（既定値なしの項目。前の schema の DB は作り直し） |
 | G3 | 要件は Judge の版を平らな `judge_model_id`・`judge_prompt_version` としているが、サンプルデータと `parse_judge_result` は `judge.model_id`・`judge.prompt_version`（入れ子） | 暫定スキーマを要件どおりに作ると、いまのデータとコードが通らない | 暫定スキーマを作るときにどちらかにそろえる（いまの実装に合わせて入れ子を推奨） |
 | G4 | 契約は `prompt_version` の欠落・空・`unversioned` を「未記録」として同じに数えるとしているが、レコードはそのまま入れる | 版ごとに集計するときに3種類に分かれる | 取り込みで `None` にそろえるか、集計の側でそろえるかを決める |
