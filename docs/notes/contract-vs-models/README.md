@@ -156,14 +156,15 @@ flowchart TD
 キーの細かい決まり:
 
 * timestamp は RFC 3339 として読み、UTC の `Z` 付きにそろえる。小数秒は全桁を残し、末尾の 0 は落とす（D-86）
-* キーに入る ID（`trace_id`・`product_id`・`message_id`）は英数字・`_`・`-` だけ。ほかの文字があれば `rejected()` に回す（D-87）
+* キーに入る ID（`trace_id`・`product_id`・`message_id`）の形は確かめない（契約スキーマの検証が受け持つ）。`%`・`#`・`/` を `%25`・`%23`・`%2F` に置き換えてから入れる（D-94。D-87 の「英数字・`_`・`-` だけ」を変更。**コードはまだ D-87 のまま**）
 * `feedback` で `trace_id` が無いときの代わりのキーは、基盤 ADR に定めが無い暫定のもの（ADR 0001 の確認事項、D-29）
 
 ## 5. 食い違い・確認したいこと
 
 | # | 内容 | 影響 | 案 |
 |---|---|---|---|
-| G1 | 契約の `product_id` は `.` を許す（`^[a-z0-9][a-z0-9._-]{0,127}$`）が、キーの ID は `.` を許さない（D-87）。`feedback` の `message_id` も契約は1〜256文字なら何でもよいが、`trace_id` が無いときのキーでは英数字・`_`・`-` だけ | `trace_id` の無い 👎 のうち、`product_id` に `.` を含むもの・`message_id` に記号を含むものが、スキーマ違反ではないのに `rejected()` になる（`trace_id` がある場合は `trace_id` しか確かめないので通る）。また D-79 により、`.` を含む `product_id` はレポートのファイル名で `ValueError` になる | 本番の `product_id`・`message_id` に `.` や `:` などが使われているか基盤チームに確かめる。使われていれば、区切りと衝突しない形（例: 値をエスケープする）に変える |
+| G1 | 契約の `product_id` は `.` を許す（`^[a-z0-9][a-z0-9._-]{0,127}$`）が、キーの ID は `.` を許さない（D-87）。`feedback` の `message_id` も契約は1〜256文字なら何でもよいが、`trace_id` が無いときのキーでは英数字・`_`・`-` だけ | `trace_id` の無い 👎 のうち、`product_id` に `.` を含むもの・`message_id` に記号を含むものが、スキーマ違反ではないのに `rejected()` になる（`trace_id` がある場合は `trace_id` しか確かめないので通る）。また D-79 により、`.` を含む `product_id` はレポートのファイル名で `ValueError` になる | **設計は D-94 で決めた（契約を優先）。** 形を確かめるのは契約スキーマの検証だけにし、キーでは区切りの文字を置き換え、ファイル名は契約の `product_id` の形で確かめる。コードの直しは別の PR |
+| G8 | 契約の中の食い違い: `trace_id` の頭のプロダクト名の部分は `[a-z0-9][a-z0-9-]{0,62}` で `.`・`_` を使えないが、`product_id` は `.`・`_` を使える。要件は `trace_id` を `{product_id}_{use_case}_{ULID}` としている | `product_id` に `.`・`_` を含むプロダクト（モック・テストの `product_c` など）は、`trace_id` に `product_id` をそのまま入れられない | 正本側に、`trace_id` の頭に何を入れるのか（`product_id` そのものか、別の短い名前か）を確かめる。こちらの設計は `trace_id` から `product_id` を取り出さないので、今は影響しない |
 | G2 | 要件 前準備③ と 3章 F8 は `evaluations` に `judge_output_format` を持つとしているが、`EvaluationRecord` にも DDL にも無い | `config_change` の回帰で `RawJudgeResult` を組み直せない | F8 の実装で足す（既定値なしの項目。前の schema の DB は作り直し） |
 | G3 | 要件は Judge の版を平らな `judge_model_id`・`judge_prompt_version` としているが、サンプルデータと `parse_judge_result` は `judge.model_id`・`judge.prompt_version`（入れ子） | 暫定スキーマを要件どおりに作ると、いまのデータとコードが通らない | 暫定スキーマを作るときにどちらかにそろえる（いまの実装に合わせて入れ子を推奨） |
 | G4 | 契約は `prompt_version` の欠落・空・`unversioned` を「未記録」として同じに数えるとしているが、レコードはそのまま入れる | 版ごとに集計するときに3種類に分かれる | 取り込みで `None` にそろえるか、集計の側でそろえるかを決める |
