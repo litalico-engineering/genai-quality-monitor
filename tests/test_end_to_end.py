@@ -262,7 +262,10 @@ class EndToEndSyntheticTest(unittest.TestCase):
 
     def test_e2e05_contract_violations_are_dropped_before_ingest(self) -> None:
         rejected_lines = {x.split(" ")[0] for x in self.r.contract_rejected}
-        self.assertEqual(len([x for x in rejected_lines if x.startswith("invalid.jsonl:")]), 9)
+        # invalid.jsonl は全行が違反の例なので、全行が落ちる（行数は決め打ちしない）
+        invalid_rows = sum(1 for line in (SYNTHETIC_DIR / "invalid.jsonl").read_text(encoding="utf-8").splitlines()
+                           if line.strip())
+        self.assertEqual(len([x for x in rejected_lines if x.startswith("invalid.jsonl:")]), invalid_rows)
         self.assertFalse(any(x.startswith("valid.jsonl:") for x in rejected_lines), rejected_lines)
 
     def test_e2e06_duplicates_are_ingested_once(self) -> None:

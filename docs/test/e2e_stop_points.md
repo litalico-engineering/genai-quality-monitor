@@ -37,7 +37,7 @@
 | 入力 | ① 契約検証 | ② 取り込み | ③ スコア算出 | ④ ベンチマーク | ⑤⑥ 検知・レポート |
 |---|---|---|---|---|---|
 | `data/mock_input/sample` | 違反 0 | 対話ログ 2・フィードバック 1・Judge 2 | 2件（エラー 0） | **0件**（SP-4・SP-5） | 届く。④ 突発事故が発火 |
-| `data/mock_input/synthetic` | 違反 9（`invalid.jsonl` の全行） | 対話ログ 6・フィードバック 4・重複 2 | **0件で止まる**（SP-3） | — | — |
+| `data/mock_input/synthetic` | 違反 16（`invalid.jsonl` の全行） | 対話ログ 5・フィードバック 3・重複 2 | **0件で止まる**（SP-3） | — | — |
 
 ---
 
@@ -51,7 +51,7 @@
 | SP-4 | ④ ベンチマーク | テストセット2件のうち `…C6C` が「生評価が fixture にありません」で飛ばされる | sample の `benchmark_judge_results.jsonl` に `…C6B` の1件分しか無い | `test_sp4_every_pool_entry_is_rejudged` |
 | SP-5 | ④ ベンチマーク | 残りの `…C6B` も算出エラーになり、回帰結果が0件になる | fixture の新しい Judge は `five_level` だが、採点の Config は `ternary` の1つだけ。新しい Judge 用の Config を選ぶ手段が無いので、`score_one` が出力形式の不一致としてエラーにする。`mock_smoke` は自前の五段階の表で避けていたため、表に出ていなかった | `test_sp5_benchmark_runs_at_least_once` |
 
-関連する既知の課題として、[G8](../notes/contract-vs-models/g8-trace-id-product-id.md) がある。`product_id` に `_` を含む場合と64文字ある場合に、`trace_id` のパターンに合わない。テストは `tests/test_synthetic_events.py` の `expectedFailure` 2件。
+関連していた課題 [G8](../notes/contract-vs-models/g8-trace-id-product-id.md)（`product_id` と `trace_id` のパターンの食い違い）は、正本の更新で解決済み。
 
 ---
 
@@ -62,7 +62,7 @@
 | 1（済） | 通しテストの `_Pipeline` の①〜③を本番コードに移し、`mock_smoke` から呼ぶ | SP-1・SP-2 |
 | 2 | ベンチマークで、新しい Judge の出力形式に合う Config を渡せるようにする（設計の決定が要る） | SP-5 |
 | 3 | sample の `benchmark_judge_results.jsonl` に `…C6C` の分を足す | SP-4 |
-| 4 | synthetic に `judge_result` と `benchmark_judge_results.jsonl` を足す（G8 の決着後） | SP-3 |
+| 4 | synthetic に `judge_result` と `benchmark_judge_results.jsonl` を足す | SP-3 |
 
 ---
 
