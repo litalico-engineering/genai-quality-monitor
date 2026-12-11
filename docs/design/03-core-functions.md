@@ -956,12 +956,12 @@ sequenceDiagram
             J-->>M: RawJudgeResult（通信失敗ならスキップ）
         end
         rect rgb(255, 237, 213)
-            M->>CV: resolve_product_config(新 Config, product)
+            M->>CV: resolve_product_config(新 Config, product)（judge_change は最新の Config: D-95）
             M->>SC: score_one
             SC-->>M: ScoredJudgement または ScoringError（エラーは数えて次へ）
             opt judge_change
-                M->>SC: score_one(保存済みの生評価, 今の Config)
-                SC-->>M: 計算し直した基準スコア（D-42）
+                M->>SC: score_one(保存済みの生評価, 従来の Config)
+                SC-->>M: 計算し直した基準スコア（D-42・D-95）
             end
             M->>BM: compare_with_baseline(テストセットの1件, 新スコア, RunContext)
             BM-->>M: BenchmarkRunResult
@@ -977,11 +977,12 @@ sequenceDiagram
 
 ```python
 def benchmark(kind, pool, evaluations, contents, judge, new_scoring: ScoringConfig,
+              base_scoring: ScoringConfig | None,                # judge_change の従来の Config（D-95）
               ctx: RunContext, det: DetectionConfig, sample_size: int, base_date,
               trace_ids: Sequence[str] | None = None) -> BenchmarkReport:
     entries = pool.sample_pool(sample_size, since=pool_since(base_date, det),  # 🟠 削除の基準日と同じ日（D-82）
                                trace_ids=trace_ids)                # [P] 指定があればその件だけ（D-31）
-    configs, results = {}, []
+    configs, base_configs, results = {}, {}, []
     for e in entries:
         rec = evaluations.get(e.trace_id)                              # [P] 保存済みの生評価（F8）
         if rec is None:
@@ -1004,7 +1005,9 @@ def benchmark(kind, pool, evaluations, contents, judge, new_scoring: ScoringConf
         if isinstance(outcome, ScoringError):
             errors += 1; continue
         if kind is BenchmarkKind.JUDGE_CHANGE:
-            base = score_one(stored_raw, cfg)                          # [F] 基準も今の Config で計算し直す（D-42）
+            if e.product_id not in base_configs:
+                base_configs[e.product_id] = resolve_product_config(base_scoring or new_scoring, e.product_id)
+            base = score_one(stored_raw, base_configs[e.product_id])   # [F] 基準は従来の Config で計算し直す（D-42・D-95）
             if isinstance(base, ScoringError):
                 errors += 1; continue
             e = with_baseline(e, base)                                 # 基準スコアと版を差し替える（main の詰め替え）
@@ -1015,7 +1018,8 @@ def benchmark(kind, pool, evaluations, contents, judge, new_scoring: ScoringConf
     return BenchmarkReport(summaries, errors, skipped)
 ```
 
-* `judge_change` のときは `new_scoring` に今の Config を渡す（変えるのは Judge だけ）。**基準スコアも、保存済みの生評価を今の Config で計算し直してから比べる**（`with_baseline` で entry の基準スコアと `config_version` を差し替える）。こうすると差分は Judge を変えた影響だけになり、Config を変えた直後でも全件を比べられる（D-42）。
+* `judge_change` のときは、`base_scoring` に従来の Config、`new_scoring` に最新の Config（新しい Judge の出力形式に合うもの）を渡す。**基準スコアは、保存済みの生評価を従来の Config で計算し直してから比べる**（`with_baseline` で entry の基準スコアと `config_version` を差し替える）。こうすると Config を変えた直後でも全件を比べられる（D-42）。`base_scoring` を省くと両方に `new_scoring` を使い、差分は Judge を変えた影響だけになる。Judge の切り替えで出力形式が変わるときは、2つの Config を分けないと採点できない（このとき差分には Config の影響も混ざる: D-95）。
+* F8 までの暫定（D-95）: 保存済みの生評価の出力形式がまだ保存されていないので、基準スコアは計算し直さない。テストセットの基準の版が従来の Config の版と同じ件は基準スコアをそのまま使い、違う件はスキップとして数える。
 * Config と Judge を同時に見直すときは、`config_change`（旧 Judge の生評価 × 新 Config）と `judge_change`（新 Judge × 新 Config、基準も新 Config）の両方を流すと、Config の影響と Judge の影響を分けて読める（D-42）。
 * まとめはプロダクトごとの行になり、コンソールにもプロダクトごとに並べる。「全体としてデグレか」の1行は出さない（D-33）。
 * `trace_ids` を渡すと、テストセットからその件だけを取り出す（期待値表の10件を確実に流すため。D-12・D-31）。渡さなければ新しい日付順に `sample_size` 件。指定した件がテストセットに無ければスキップとして数える。

@@ -1,0 +1,25 @@
+# mock_smoke の既定の「最新の Config」（設計 3-4・D-95）。ベンチマーク回帰（judge_change）で、
+# 新しい Judge（benchmark_judge_results.jsonl。五段階）の生評価を採点するのに使う。
+# 値は以前 mock_smoke の中にあった仮の五段階の表と同じ。
+config_version: mock-judge-v1
+judge_output_format: five_level
+normalization:
+  5: 4.0
+  4: 3.0
+  3: 2.0
+  2: 1.0
+  1: 0.0
+defaults:
+  eligible:
+    QC-01: true
+    QC-02: true
+    QC-03: true
+    QC-04: true
+    QC-05: true
+  weights:
+    QC-01: 1.0
+    QC-02: 1.0
+    QC-03: 1.0
+    QC-04: 1.0
+    QC-05: 1.0
+products: {}

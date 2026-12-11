@@ -1,11 +1,11 @@
 """通しテスト: 生 JSONL → 契約検証 → 取り込み → スコア算出 → 集計・検知 → ベンチマーク → 通知・レポート。
 
 Core と mock の Adapters を、本番の main がつなぐはずの順に1本でつないで流す。契約検証〜スコア算出は
-本番コード（stage_valid_lines・usecases.ingest）を呼ぶ。ベンチマーク以降のつなぎ方はまだ本番コードに無いので、
-テストの中（_Pipeline）に置く。各段の件数と、止まった段・飛ばした理由を PipelineResult に残す。
+本番コード（stage_valid_lines・usecases.ingest）を、ベンチマーク回帰は usecases.benchmark を呼ぶ。
+集計・検知以降のつなぎ方はまだ本番コードに無いので、テストの中（_Pipeline）に置く。各段の件数と、止まった段・飛ばした理由を PipelineResult に残す。
 
 止まる箇所（docs/test/e2e_stop_points.md の SP-1〜SP-5）は expectedFailure で示す。直ったら
-unexpected success で気づけるので、そのときに expectedFailure を外し、一覧も更新する。
+unexpected success で気づけるので、そのときに expectedFailure を外し、一覧も更新する（いまはすべて解決済み）。
 """
 
 from __future__ import annotations
@@ -37,24 +37,12 @@ from genai_quality_monitor.adapters.mock import (
 )
 from genai_quality_monitor.cli import mock_smoke
 from genai_quality_monitor.core.aggregation import aggregate_daily, discover_products
-from genai_quality_monitor.core.benchmark import compare_with_baseline
 from genai_quality_monitor.core.calibration import build_thumbs_down_rows
 from genai_quality_monitor.core.config_validation import validate_detection_config, validate_scoring_config
-from genai_quality_monitor.core.conversion import resolve_product_config
 from genai_quality_monitor.core.detection import detect
-from genai_quality_monitor.core.errors import ScoringError
-from genai_quality_monitor.core.models import (
-    AlertKind,
-    BenchmarkKind,
-    DailyReportInput,
-    EventType,
-    JudgeRequest,
-    RunContext,
-)
+from genai_quality_monitor.core.models import AlertKind, DailyReportInput, EventType
 from genai_quality_monitor.core.report import build_daily_report
-from genai_quality_monitor.core.retention import pool_since
-from genai_quality_monitor.core.scoring import score_one
-from genai_quality_monitor.ports.judge_client import JudgeUnavailableError
+from genai_quality_monitor.usecases.benchmark import run_judge_change
 from genai_quality_monitor.usecases.ingest import content_record_from_invocation, run_ingest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,6 +63,13 @@ SCORING_YAML = {
         "weights": {qc: 1.0 for qc in ("QC-01", "QC-02", "QC-03", "QC-04", "QC-05")},
     },
     "products": {},
+}
+# 新しい Judge（fixture）は五段階なので、その出力形式に合う最新の Config（D-95）
+SCORING_FIVE_YAML = {
+    **SCORING_YAML,
+    "config_version": "e2e-judge-v1",
+    "judge_output_format": "five_level",
+    "normalization": {5: 4.0, 4: 3.0, 3: 2.0, 2: 1.0, 1: 0.0},
 }
 DETECTION_YAML = {
     "floor": 3.2,
@@ -104,6 +99,7 @@ class PipelineResult:
     alert_kinds: dict[str, tuple[AlertKind, ...]] = field(default_factory=dict)
     benchmark_runs: int = 0
     benchmark_skipped: list[str] = field(default_factory=list)
+    benchmark_scoring_errors: list[str] = field(default_factory=list)
     notified: str = ""
     report_paths: list[str] = field(default_factory=list)
     stopped_at: str | None = None
@@ -116,6 +112,7 @@ class _Pipeline:
         self.input_dir = input_dir
         self.work_dir = work_dir
         self.scoring = validate_scoring_config(SCORING_YAML)
+        self.new_scoring = validate_scoring_config(SCORING_FIVE_YAML)
         self.detection = validate_detection_config(DETECTION_YAML)
         self.conn = connect(work_dir / "e2e.sqlite3")
         self.ledger = SQLiteIngestLedger(self.conn)
@@ -151,36 +148,20 @@ class _Pipeline:
         self.result.scored = r.scored
         self.result.scoring_errors = r.scoring_errors
 
-    # 4. ベンチマーク回帰（Judge の差し替え）。fixture が無い・足りない分は飛ばして理由を残す
+    # 4. ベンチマーク回帰（Judge の差し替え。本番コードを呼ぶ）。従来の Config と最新の Config を渡す（D-95）
     def _benchmark(self, base_date: date) -> list:
         fixture = self.input_dir / BENCHMARK_FIXTURE
         if not fixture.exists():
             self.result.benchmark_skipped.append(f"fixture なし: {fixture.name}")
             return []
-        judge = FixtureJudgeClient.from_jsonl(fixture)
-        runs = []
-        for entry in self.benchmark.sample_pool(10, since=pool_since(base_date, self.detection)):
-            content = self.contents.get(entry.trace_id)
-            if content is None:
-                self.result.benchmark_skipped.append(f"本文なし: {entry.trace_id}")
-                continue
-            try:
-                raw = judge.evaluate(JudgeRequest(entry.trace_id, entry.product_id,
-                                                  content.input_text, content.output_text, entry.message_id))
-            except JudgeUnavailableError as e:
-                self.result.benchmark_skipped.append(f"Judge 不可: {e}")
-                continue
-            scored = score_one(raw, resolve_product_config(self.scoring, raw.product_id))
-            if isinstance(scored, ScoringError):
-                self.result.benchmark_skipped.append(f"算出エラー: {scored.detail}")
-                continue
-            ctx = RunContext(run_id="e2e-run", kind=BenchmarkKind.JUDGE_CHANGE, executed_at_utc=EXECUTED_AT,
-                             new_judge_model_id=raw.judge_model_id, new_judge_prompt_version=raw.judge_prompt_version)
-            run = compare_with_baseline(entry, scored, ctx)
-            self.benchmark.save_run_result(run)
-            runs.append(run)
-        self.result.benchmark_runs = len(runs)
-        return runs
+        r = run_judge_change(
+            self.benchmark, self.contents, FixtureJudgeClient.from_jsonl(fixture), self.scoring, self.new_scoring,
+            run_id="e2e-run", executed_at_utc=EXECUTED_AT, detection=self.detection, base_date=base_date,
+        )
+        self.result.benchmark_skipped = r.skipped
+        self.result.benchmark_scoring_errors = r.scoring_errors
+        self.result.benchmark_runs = len(r.runs)
+        return r.runs
 
     # 5. 集計 → 検知 → 通知 → 6. レポート（プロダクトごと）
     def _detect_and_report(self, base_date: date, runs: list) -> None:
@@ -241,15 +222,16 @@ class EndToEndSampleTest(unittest.TestCase):
         self.assertIn(AlertKind.HARD_GATE_SPIKE, self.r.alert_kinds["product-a"])
         self.assertTrue(self.r.notified.strip())
 
-    @unittest.expectedFailure
     def test_sp5_benchmark_runs_at_least_once(self) -> None:
-        # SP-5: fixture の新 Judge は five_level だが、採点の Config は ternary の1つだけ。
-        # 新 Judge 用の Config を選ぶ手段が無く、score_one が出力形式の不一致で算出エラーにする
-        self.assertGreaterEqual(self.r.benchmark_runs, 1)
+        # SP-5（解決済み）: 新しい Judge（five_level）の生評価は、最新の Config で採点する（D-95）。
+        # テストセットの2件とも回帰結果になり、算出エラー・スキップは無い
+        self.assertEqual(self.r.benchmark_scoring_errors, [])
+        self.assertEqual(self.r.benchmark_skipped, [])
+        self.assertEqual(self.r.benchmark_runs, 2)
 
     def test_sp4_every_pool_entry_is_rejudged(self) -> None:
         # SP-4（解決済み）: テストセットの全件について、fixture に新しい Judge の生評価がある。
-        # 生評価を採点できるか（算出エラー）は SP-5 の話なので、ここでは見ない
+        # 生評価を採点できるか（算出エラー）は SP-5 で見る
         unavailable = [s for s in self.r.benchmark_skipped if s.startswith("Judge 不可")]
         self.assertEqual(unavailable, [])
 
@@ -278,6 +260,11 @@ class EndToEndSyntheticTest(unittest.TestCase):
         self.assertEqual(self.r.scored, 2)
         self.assertEqual(self.r.products, ("product-a",))
 
+    def test_sp5_synthetic_benchmark_runs(self) -> None:
+        # SP-5（解決済み）: synthetic でも、テストセットの2件とも回帰結果になる
+        self.assertEqual(self.r.benchmark_scoring_errors, [])
+        self.assertEqual(self.r.benchmark_runs, 2)
+
 
 class MockSmokeCliTest(unittest.TestCase):
     """CLI（mock_smoke）が、上の通しの流れと同じ契約検証・採点をしているか。"""
@@ -286,9 +273,12 @@ class MockSmokeCliTest(unittest.TestCase):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         scoring_config = tmp / "scoring.yaml"
         scoring_config.write_text(yaml.safe_dump(SCORING_YAML), encoding="utf-8")
+        new_scoring_config = tmp / "scoring_judge.yaml"
+        new_scoring_config.write_text(yaml.safe_dump(SCORING_FIVE_YAML), encoding="utf-8")
         with redirect_stdout(io.StringIO()):
             mock_smoke.main(["--input", str(input_dir), "--out", str(tmp / "out"),
-                             "--scoring-config", str(scoring_config), "--schemas", str(SCHEMA_DIR),
+                             "--scoring-config", str(scoring_config),
+                             "--new-scoring-config", str(new_scoring_config), "--schemas", str(SCHEMA_DIR),
                              "--target-date", BASE_DATE.isoformat()])
         conn = sqlite3.connect(tmp / "out" / "mock.sqlite3")
         self.addCleanup(conn.close)
@@ -307,6 +297,12 @@ class MockSmokeCliTest(unittest.TestCase):
         conn = self._run_cli(SAMPLE_DIR)
         versions = {v for (v,) in conn.execute("SELECT DISTINCT config_version FROM evaluations")}
         self.assertEqual(versions, {SCORING_YAML["config_version"]})
+
+    def test_sp5_cli_benchmark_scores_with_core_config(self) -> None:
+        # SP-5（解決済み）: CLI のベンチマーク回帰も、従来と最新の Config を使って Core で採点する（D-95）
+        conn = self._run_cli(SAMPLE_DIR)
+        rows = conn.execute("SELECT base_config_version, new_config_version FROM benchmark_runs").fetchall()
+        self.assertEqual(rows, [(SCORING_YAML["config_version"], SCORING_FIVE_YAML["config_version"])] * 2)
 
 
 if __name__ == "__main__":
