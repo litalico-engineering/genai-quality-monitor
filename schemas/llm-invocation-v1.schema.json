@@ -90,11 +90,16 @@
       "additionalProperties": true
     },
     "context": { "type": "object", "additionalProperties": true },
+    "pipeline": { "$ref": "urn:litalico:ai-quality:pipeline:1.0" },
     "custom": { "type": "object", "additionalProperties": true }
   },
   "additionalProperties": true,
   "$defs": {
-    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$" },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "product_id。trace_id の各部分（SDK が組み立てる {product_id}_{feature_id}_{ULID}）と同じ制約。_ は trace_id の区切りなので使えない"
+    },
     "nullableId": { "type": ["string", "null"], "minLength": 1, "maxLength": 256 },
     "traceId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}_(?:[a-z0-9][a-z0-9-]{0,62}_)?[0-9A-HJKMNP-TV-Z]{26}$" },
     "runId": {

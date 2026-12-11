@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "event_type": "feedback",
+  "timestamp": "2026-07-08T10:31:00Z",
+  "identity": {
+    "product_id": "product_a",
+    "trace_id": "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B",
+    "message_id": "msg-789"
+  },
+  "feedback": {
+    "rating": "thumbs_down",
+    "comment": "回答が的外れでした",
+    "category": null
+  },
+  "custom": {}
+}

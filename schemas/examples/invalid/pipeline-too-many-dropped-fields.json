@@ -1,0 +1,98 @@
+{
+  "schema_version": "1.0",
+  "event_type": "llm_invocation",
+  "timestamp": "2026-07-08T10:30:00Z",
+  "identity": {
+    "product_id": "product-a",
+    "trace_id": "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B",
+    "message_id": "msg-789"
+  },
+  "model": {
+    "provider": "aws_bedrock",
+    "model_id": "anthropic.claude-sonnet-4-20250514",
+    "prompt_version": "v2.3.1",
+    "use_case_type": "chat"
+  },
+  "usage": {
+    "input_tokens": 1500,
+    "output_tokens": 350,
+    "latency_ms": 2300,
+    "estimated_cost_usd": 0.012
+  },
+  "content": {
+    "input_text": "仮名化前テキストはプロダクト側キュー内だけで扱います",
+    "output_text": "共通基盤へ送る前に仮名化します",
+    "is_truncated": false
+  },
+  "custom": {},
+  "pipeline": {
+    "version": "0.2.0",
+    "mask_config": {
+      "comprehend_entities": true,
+      "entity_score_threshold": 0.9,
+      "entity_types": [
+        "PERSON",
+        "LOCATION"
+      ],
+      "custom_processor": false
+    },
+    "mask_counts": {
+      "EMAIL": 1,
+      "PERSON": 2
+    },
+    "dropped_fields": [
+      "custom.k0",
+      "custom.k1",
+      "custom.k2",
+      "custom.k3",
+      "custom.k4",
+      "custom.k5",
+      "custom.k6",
+      "custom.k7",
+      "custom.k8",
+      "custom.k9",
+      "custom.k10",
+      "custom.k11",
+      "custom.k12",
+      "custom.k13",
+      "custom.k14",
+      "custom.k15",
+      "custom.k16",
+      "custom.k17",
+      "custom.k18",
+      "custom.k19",
+      "custom.k20",
+      "custom.k21",
+      "custom.k22",
+      "custom.k23",
+      "custom.k24",
+      "custom.k25",
+      "custom.k26",
+      "custom.k27",
+      "custom.k28",
+      "custom.k29",
+      "custom.k30",
+      "custom.k31",
+      "custom.k32",
+      "custom.k33",
+      "custom.k34",
+      "custom.k35",
+      "custom.k36",
+      "custom.k37",
+      "custom.k38",
+      "custom.k39",
+      "custom.k40",
+      "custom.k41",
+      "custom.k42",
+      "custom.k43",
+      "custom.k44",
+      "custom.k45",
+      "custom.k46",
+      "custom.k47",
+      "custom.k48",
+      "custom.k49",
+      "custom.k50"
+    ],
+    "dropped_field_count": 51
+  }
+}

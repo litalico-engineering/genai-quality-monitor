@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0",
+  "event_type": "llm_invocation",
+  "timestamp": "2026-07-08T10:30:00Z",
+  "identity": {
+    "product_id": "Product-a",
+    "trace_id": "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B",
+    "message_id": "msg-789"
+  },
+  "model": {
+    "provider": "aws_bedrock",
+    "model_id": "anthropic.claude-sonnet-4-20250514",
+    "prompt_version": "v2.3.1",
+    "use_case_type": "chat"
+  },
+  "usage": {
+    "input_tokens": 1500,
+    "output_tokens": 350,
+    "latency_ms": 2300,
+    "estimated_cost_usd": 0.012
+  },
+  "content": {
+    "input_text": "仮名化前テキストはプロダクト側キュー内だけで扱います",
+    "output_text": "共通基盤へ送る前に仮名化します",
+    "is_truncated": false
+  },
+  "custom": {}
+}

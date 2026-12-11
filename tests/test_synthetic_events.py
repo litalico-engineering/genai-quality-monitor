@@ -61,56 +61,34 @@ class SyntheticEventsTest(unittest.TestCase):
 
 
 class G8ProductIdInTraceIdTest(unittest.TestCase):
-    """G8（docs/notes/contract-vs-models/README.md）: 部品は単体で通るのに、先頭に product_id を入れると落ちる。
+    """G8（docs/notes/contract-vs-models/README.md）: product_id は trace_id の各部分と同じ制約になった。
 
-    正本の examples では trace_id の先頭がいつも product_id と同じ値（そう決めた記述は無い）。
-    先頭に product_id を入れるとすると、食い違いが2つある。
-      文字: product_id は `.`・`_` を使えるが、trace_id の先頭（[a-z0-9][a-z0-9-]{0,62}）は使えない
-      長さ: product_id は128文字まで使えるが、trace_id の先頭は63文字まで
-    確かめ方は docs/notes/contract-vs-models/g8-trace-id-product-id.md に書いている。
+    正本の回答（2026-12-11）: 制約の違いは意図したものではなく、厳しい方にそろえた。
+    product_id も trace_id の各部分も [a-z0-9][a-z0-9-]{0,62}（`.`・`_` 不可、63文字まで）。
+    SDK は trace_id を {product_id}_{feature_id}_{ULID}（feature_id が無ければ {product_id}_{ULID}）で
+    組み立てるが、スキーマも取り込みも product_id との一致は確かめない。こちらも trace_id の中身は
+    解釈せず、一意なキーとして扱う（product_id が要るときは identity.product_id を使う）。
+    経緯は docs/notes/contract-vs-models/g8-trace-id-product-id.md に書いている。
     """
-
-    UNDERSCORE = "g8-product-id-with-underscore-in-trace-id"
-    LONG = "g8-product-id-64-chars-in-trace-id"
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.v = ContractValidator(SCHEMA_DIR)
-        cls.valid = _by_case("valid")
         cls.invalid = _by_case("invalid")
 
     def _paths(self, row: dict) -> list[str]:
         return [x.path for x in self.v.validate(row)]
 
-    def test_a_product_id_is_valid_alone(self) -> None:
-        # product_id と trace_id の対応はスキーマが見ていないので、別プロダクトの trace_id でも通る
-        for case in ("g8-part-a-product-id-alone", "g8-part-a-product-id-64-chars-alone"):
+    def test_a_product_id_rejects_what_trace_id_parts_reject(self) -> None:
+        # 以前は product_id として通っていた値。feedback の product_id も同じ制約
+        for case in ("g8-product-id-underscore", "g8-product-id-64-chars", "g8-feedback-product-id-underscore"):
             with self.subTest(case=case):
-                self.assertEqual(self._paths(self.valid[case]), [])
+                self.assertEqual(self._paths(self.invalid[case]), ["identity.product_id"])
 
-    def test_b_second_segment_and_ulid_part_is_valid_alone(self) -> None:
-        self.assertEqual(self._paths(self.valid["g8-part-b-trace-id-alone"]), [])
-
-    def test_c_feedback_accepts_the_same_pair(self) -> None:
-        # feedback の trace_id には形のチェックが無い
-        self.assertEqual(self._paths(self.valid["g8-part-c-feedback-same-pair"]), [])
-
-    def test_d_product_id_as_trace_id_head_is_rejected_today(self) -> None:
-        for case in (self.UNDERSCORE, self.LONG):
+    def test_b_trace_id_head_rejects_the_same_values(self) -> None:
+        for case in ("g8-trace-id-head-underscore", "g8-trace-id-head-64-chars"):
             with self.subTest(case=case):
                 self.assertEqual(self._paths(self.invalid[case]), ["identity.trace_id"])
-
-    # G8: 正本の回答待ち。先頭が product_id なら（examples がそう見えるとおりなら）違反0のはずだが、
-    # 今の契約では identity.trace_id で落ちる。正本が制約を直せば unexpected success になるので、
-    # そのときにこの印と test_d を見直す。先頭が product_id ではないと分かったら e1・e2 は消す。
-    # 文字と長さは別々に直る可能性があるので、テストを分けている
-    @unittest.expectedFailure
-    def test_e1_underscore_product_id_should_fit_trace_id_head(self) -> None:
-        self.assertEqual(self._paths(self.invalid[self.UNDERSCORE]), [])
-
-    @unittest.expectedFailure
-    def test_e2_64_chars_product_id_should_fit_trace_id_head(self) -> None:
-        self.assertEqual(self._paths(self.invalid[self.LONG]), [])
 
 
 if __name__ == "__main__":
