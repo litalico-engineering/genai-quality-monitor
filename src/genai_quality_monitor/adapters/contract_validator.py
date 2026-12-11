@@ -79,3 +79,32 @@ class ContractValidator:
             for error in validator.iter_errors(payload)
         ]
         return sorted(violations, key=lambda v: (v.path, v.message))
+
+
+def stage_valid_lines(input_dir: Path, staged_dir: Path, validator: ContractValidator) -> list[str]:
+    """input_dir の *.jsonl を1行ずつ検証し、違反の無い行だけを staged_dir の同名ファイルに書く。
+
+    LocalFileEventSource はスキーマを検証しない設計なので、その手前で違反した行を落とす（SP-1）。
+    benchmark_ で始まるファイル（ベンチマーク用 fixture）は取り込み対象ではないので扱わない。
+    戻り値は落とした行の一覧（"ファイル:行 path メッセージ"）。
+    """
+    staged_dir.mkdir(parents=True, exist_ok=True)
+    rejected: list[str] = []
+    for file in sorted(input_dir.glob("*.jsonl")):
+        if file.name.startswith("benchmark_"):
+            continue
+        kept: list[str] = []
+        for lineno, line in enumerate(file.read_text(encoding="utf-8").splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                violations = validator.validate(json.loads(line))
+            except json.JSONDecodeError as e:
+                rejected.append(f"{file.name}:{lineno} (root) {e.msg}")
+                continue
+            if violations:
+                rejected.extend(f"{file.name}:{lineno} {v.path or '(root)'} {v.message}" for v in violations)
+                continue
+            kept.append(line)
+        (staged_dir / file.name).write_text("".join(f"{x}\n" for x in kept), encoding="utf-8")
+    return rejected

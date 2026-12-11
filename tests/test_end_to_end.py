@@ -1,7 +1,8 @@
 """通しテスト: 生 JSONL → 契約検証 → 取り込み → スコア算出 → 集計・検知 → ベンチマーク → 通知・レポート。
 
-Core と mock の Adapters を、本番の main がつなぐはずの順に1本でつないで流す。つなぎ方（_Pipeline）は
-まだ本番コードに無いので、テストの中に置く。各段の件数と、止まった段・飛ばした理由を PipelineResult に残す。
+Core と mock の Adapters を、本番の main がつなぐはずの順に1本でつないで流す。契約検証〜スコア算出は
+本番コード（stage_valid_lines・usecases.ingest）を呼ぶ。ベンチマーク以降のつなぎ方はまだ本番コードに無いので、
+テストの中（_Pipeline）に置く。各段の件数と、止まった段・飛ばした理由を PipelineResult に残す。
 
 止まる箇所（docs/test/e2e_stop_points.md の SP-1〜SP-5）は expectedFailure で示す。直ったら
 unexpected success で気づけるので、そのときに expectedFailure を外し、一覧も更新する。
@@ -10,7 +11,6 @@ unexpected success で気づけるので、そのときに expectedFailure を�
 from __future__ import annotations
 
 import io
-import json
 import shutil
 import sqlite3
 import tempfile
@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from genai_quality_monitor.adapters.contract_validator import ContractValidator
+from genai_quality_monitor.adapters.contract_validator import ContractValidator, stage_valid_lines
 from genai_quality_monitor.adapters.mock import (
     ConsoleNotifier,
     FixtureJudgeClient,
@@ -41,24 +41,19 @@ from genai_quality_monitor.core.config_validation import validate_detection_conf
 from genai_quality_monitor.core.conversion import resolve_product_config
 from genai_quality_monitor.core.detection import detect
 from genai_quality_monitor.core.errors import ScoringError
-from genai_quality_monitor.core.judge_result import parse_judge_result
 from genai_quality_monitor.core.models import (
     AlertKind,
     BenchmarkKind,
-    BenchmarkPoolEntry,
-    ContentRecord,
     DailyReportInput,
-    EvaluationRecord,
     EventType,
-    FeedbackRecord,
     JudgeRequest,
     RunContext,
 )
 from genai_quality_monitor.core.report import build_daily_report
 from genai_quality_monitor.core.retention import pool_since
 from genai_quality_monitor.core.scoring import score_one
-from genai_quality_monitor.core.timeutil import parse_utc, target_date_jst
 from genai_quality_monitor.ports.judge_client import JudgeUnavailableError
+from genai_quality_monitor.usecases.ingest import content_record_from_invocation, run_ingest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_DIR = ROOT / "schemas"
@@ -130,8 +125,7 @@ class _Pipeline:
 
     def run(self, base_date: date) -> PipelineResult:
         try:
-            staged = self._validate_contract()
-            self._ingest(staged)
+            self._ingest()
             if self.result.scored == 0:
                 self.result.stopped_at = "score: 評価が1件もできない（judge_result が無いか、すべて算出エラー）"
                 return self.result
@@ -141,105 +135,19 @@ class _Pipeline:
         finally:
             self.conn.close()
 
-    # 1. 契約検証: 違反した行は取り込まない（LocalFileEventSource は検証しない設計のため、その手前で落とす）
-    def _validate_contract(self) -> Path:
-        validator = ContractValidator(SCHEMA_DIR)
+    # 1. 契約検証（違反した行は取り込まない） → 2. 取り込み → 3. スコア算出（本番コードを呼ぶ）
+    def _ingest(self) -> None:
         staged = self.work_dir / "staged"
-        staged.mkdir()
-        for file in sorted(self.input_dir.glob("*.jsonl")):
-            if file.name.startswith("benchmark_"):
-                continue
-            kept: list[str] = []
-            for lineno, line in enumerate(file.read_text(encoding="utf-8").splitlines(), start=1):
-                if not line.strip():
-                    continue
-                try:
-                    violations = validator.validate(json.loads(line))
-                except json.JSONDecodeError as e:
-                    self.result.contract_rejected.append(f"{file.name}:{lineno} (root) {e.msg}")
-                    continue
-                if violations:
-                    self.result.contract_rejected.extend(
-                        f"{file.name}:{lineno} {v.path or '(root)'} {v.message}" for v in violations
-                    )
-                    continue
-                kept.append(line)
-            (staged / file.name).write_text("".join(f"{x}\n" for x in kept), encoding="utf-8")
-        return staged
-
-    # 2. 取り込み → 3. スコア算出（Core の score_one）
-    def _ingest(self, staged: Path) -> None:
-        source = LocalFileEventSource(staged)
-        order = (EventType.LLM_INVOCATION, EventType.FEEDBACK, EventType.JUDGE_RESULT)
-        invocations: dict[str, dict] = {}
-        for etype in order:
-            events = list(source.read(etype))
-            self.result.source_rejected += len(source.rejected)
-            for ev in events:
-                if not self.ledger.mark_ingested(ev.idempotency_key, ev.event_type):
-                    self.result.duplicates += 1
-                    continue
-                self.result.ingested[etype] = self.result.ingested.get(etype, 0) + 1
-                p = ev.payload
-                if etype == EventType.LLM_INVOCATION:
-                    invocations[p["identity"]["trace_id"]] = p
-                    self._seed_content(p)
-                elif etype == EventType.FEEDBACK:
-                    self._save_feedback(ev.idempotency_key, p)
-                else:
-                    self._score(ev.idempotency_key, p, invocations)
-
-    def _seed_content(self, p: dict) -> None:
-        ts = parse_utc(p["timestamp"])
-        content = p.get("content") or {}
-        self.contents.seed(ContentRecord(
-            trace_id=p["identity"]["trace_id"], product_id=p["identity"]["product_id"],
-            message_id=p["identity"].get("message_id"), model_id=p["model"]["model_id"],
-            prompt_version=p["model"].get("prompt_version"),
-            input_text=content.get("input_text"), output_text=content.get("output_text"),
-            is_truncated=bool(content.get("is_truncated", False)),
-            timestamp_utc=ts, target_date_jst=target_date_jst(ts),
-        ))
-
-    def _save_feedback(self, key: str, p: dict) -> None:
-        ts = parse_utc(p["timestamp"])
-        self.feedbacks.save(FeedbackRecord(
-            idempotency_key=key, product_id=p["identity"]["product_id"],
-            message_id=p["identity"]["message_id"], trace_id=p["identity"].get("trace_id"),
-            rating=p["feedback"]["rating"], comment=p["feedback"].get("comment"),
-            category=p["feedback"].get("category"), timestamp_utc=ts, target_date_jst=target_date_jst(ts),
-        ))
-
-    def _score(self, key: str, p: dict, invocations: dict[str, dict]) -> None:
-        raw = parse_judge_result(p)
-        outcome = score_one(raw, resolve_product_config(self.scoring, raw.product_id))
-        if isinstance(outcome, ScoringError):
-            self.result.scoring_errors.append(f"{outcome.trace_id} {outcome.kind} {outcome.detail}")
-            return
-        inv = invocations.get(raw.trace_id, {})
-        ts = parse_utc(inv["timestamp"]) if inv else raw.evaluated_at_utc
-        qc_scores = {qc: s for qc, s in outcome.qc_scores.items() if s is not None}
-        r = outcome.result
-        record = EvaluationRecord(
-            trace_id=raw.trace_id, message_id=raw.message_id, product_id=raw.product_id,
-            idempotency_key=key, evaluated_at_utc=ts, target_date_jst=target_date_jst(ts),
-            adjusted_score=r.adjusted_score, flat_score=r.flat_score, hard_gate_triggered=r.hard_gate_triggered,
-            adjusted_score_unclamped=r.adjusted_score_unclamped, flat_score_unclamped=r.flat_score_unclamped,
-            qc_raw_labels={qc: j.label for qc, j in raw.qc_results.items()}, qc_scores=qc_scores,
-            qc_reasons={qc: j.reason for qc, j in raw.qc_results.items()}, qc_eligible=outcome.qc_eligible,
-            config_version=outcome.config_version,
-            judge_model_id=raw.judge_model_id, judge_prompt_version=raw.judge_prompt_version,
-            model_id=inv.get("model", {}).get("model_id"),
-            prompt_version=inv.get("model", {}).get("prompt_version"),
+        self.result.contract_rejected = stage_valid_lines(self.input_dir, staged, ContractValidator(SCHEMA_DIR))
+        r = run_ingest(
+            LocalFileEventSource(staged), self.ledger, self.feedbacks, self.evaluations, self.benchmark,
+            self.scoring, on_invocation=lambda p: self.contents.seed(content_record_from_invocation(p)),
         )
-        self.evaluations.save(record)
-        self.benchmark.save_pool_entry(BenchmarkPoolEntry(
-            trace_id=record.trace_id, message_id=record.message_id, product_id=record.product_id,
-            target_date_jst=record.target_date_jst, stored_at_utc=raw.evaluated_at_utc,
-            base_adjusted_score=r.adjusted_score, base_flat_score=r.flat_score, base_qc_scores=qc_scores,
-            config_version=outcome.config_version, model_id=record.model_id, prompt_version=record.prompt_version,
-        ))
-        self.result.scored += 1
+        self.result.source_rejected = r.source_rejected
+        self.result.ingested = r.ingested
+        self.result.duplicates = r.duplicates
+        self.result.scored = r.scored
+        self.result.scoring_errors = r.scoring_errors
 
     # 4. ベンチマーク回帰（Judge の差し替え）。fixture が無い・足りない分は飛ばして理由を残す
     def _benchmark(self, base_date: date) -> list:
