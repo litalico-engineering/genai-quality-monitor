@@ -41,11 +41,13 @@ def _run(trace_id: str, product_id: str, day: date) -> BenchmarkRunResult:
 class _Writer:
     def __init__(self, log: list, fail_for: str | None = None) -> None:
         self.log, self.fail_for = log, fail_for
+        self.reports: dict[str, Report] = {}
 
     def write(self, report: Report) -> Sequence[str]:
         if report.product_id == self.fail_for:
             raise RuntimeError(f"書き出しに失敗: {report.product_id}")
         self.log.append(("write", report.product_id))
+        self.reports[report.product_id] = report
         return [f"{report.product_id}.md"]
 
 
@@ -107,10 +109,19 @@ class RunDailyTest(unittest.TestCase):
     def test_reads_benchmark_runs_for_report_window_and_product(self) -> None:
         # F6: 直近 benchmark_report_days 日・そのプロダクトの分だけを読む。期間外の回帰結果があっても
         # build_daily_report の OUT_OF_WINDOW で止まらない
-        s = self._daily(_Writer(self.log))
+        writer = _Writer(self.log)
+        s = self._daily(writer)
         first = BASE_DATE - timedelta(days=DET.benchmark_report_days - 1)
         self.assertEqual(self.pool.calls, [(first, BASE_DATE, "product-a"), (first, BASE_DATE, "product-b")])
         self.assertEqual(s.failed, {})
+
+        # 読んだ回帰結果がレポートの回帰欄まで届く（期間外の run-old・別プロダクトの分は載らない）
+        def run_ids(product_id: str) -> tuple[str, ...]:
+            t = next(t for t in writer.reports[product_id].tables if t.name == "benchmark_runs")
+            return tuple(r["run_id"] for r in t.rows)
+
+        self.assertEqual(run_ids("product-a"), ("run-in",))
+        self.assertEqual(run_ids("product-b"), ("run-b",))
 
     def test_failure_in_one_product_continues_with_next(self) -> None:
         # D-14・D-96: 失敗したプロダクトは (例外の型名, 文言) を残し、次のプロダクトへ進む。
