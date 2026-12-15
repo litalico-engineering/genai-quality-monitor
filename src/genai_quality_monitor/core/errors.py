@@ -42,12 +42,6 @@ class ScoringError:
 
 class CoreInputErrorCode(StrEnum):
     PRODUCT_MISMATCH = "product_mismatch"
-    MIXED_PRODUCTS = "mixed_products"
-    TRACE_ID_MISMATCH = "trace_id_mismatch"
-    KIND_CONTEXT_MISMATCH = "kind_context_mismatch"
-    MIXED_RUN = "mixed_run"
-    BASE_DATE_MISMATCH = "base_date_mismatch"
-    OUT_OF_WINDOW = "out_of_window"
     NOT_A_DATE = "not_a_date"
 
 

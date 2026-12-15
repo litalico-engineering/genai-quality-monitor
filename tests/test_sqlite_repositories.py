@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from dataclasses import replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from genai_quality_monitor.adapters.mock import (
@@ -15,7 +15,7 @@ from genai_quality_monitor.adapters.mock import (
     SQLiteIngestLedger,
     connect,
 )
-from genai_quality_monitor.core.models import BenchmarkKind, BenchmarkRunResult, ContentRecord
+from genai_quality_monitor.core.models import ContentRecord
 
 from .factories import evaluation, feedback, pool_entry
 
@@ -164,105 +164,18 @@ class FeedbackRepositoryTest(unittest.TestCase):
 
 
 class BenchmarkRepositoryTest(unittest.TestCase):
-    def setUp(self) -> None:
-        self.repo = SQLiteBenchmarkRepository(connect())
-        self.as_of = date(2026, 11, 23)
-        # 0〜99日前のデータを1件ずつ
-        for i in range(100):
-            self.repo.save_pool_entry(pool_entry(f"t{i:03d}", self.as_of - timedelta(days=i)))
-
-    def test_round_trip_and_duplicate(self) -> None:
-        e = pool_entry("x", self.as_of, model_id="m", prompt_version="p")
-        self.assertTrue(self.repo.save_pool_entry(e))
-        self.assertFalse(self.repo.save_pool_entry(e))
-        self.assertIn(e, self.repo.sample_pool(200))
-
-    def test_purge_keeps_last_90_days(self) -> None:
-        cutoff = self.as_of - timedelta(days=89)
-        self.assertEqual(self.repo.purge_before(cutoff), 10)
-        remaining = self.repo.sample_pool(1000)
-        self.assertEqual(len(remaining), 90)
-        self.assertEqual(min(e.target_date_jst for e in remaining), cutoff)
-        self.assertEqual(self.repo.purge_before(cutoff), 0)
-
-    def test_sample_is_newest_first_and_filtered(self) -> None:
-        self.repo.save_pool_entry(pool_entry("b-1", self.as_of, product_id="product-b"))
-        got = self.repo.sample_pool(3, product_id="product-a")
-        self.assertEqual([e.trace_id for e in got], ["t000", "t001", "t002"])
-        since = self.as_of - timedelta(days=1)
-        self.assertEqual(len(self.repo.sample_pool(100, since=since)), 3)
-        with self.assertRaises(ValueError):
-            self.repo.sample_pool(-1)
-
-    def test_run_results(self) -> None:
-        now = datetime(2026, 11, 24, 1, tzinfo=timezone.utc)
-        r = BenchmarkRunResult(
-            run_id="run-1", trace_id="t000", product_id="product-a",
-            kind=BenchmarkKind.JUDGE_CHANGE, executed_at_utc=now,
-            base_adjusted_score=3.5, new_adjusted_score=3.0, base_flat_score=3.6, new_flat_score=3.4,
-            diff=-0.5, flat_diff=-0.2, base_config_version="v0", new_config_version="v1",
-            new_judge_model_id="new-model", new_judge_prompt_version="p2",
-        )
-        self.repo.save_run_result(r)
-        self.repo.save_run_result(replace(r, new_adjusted_score=2.5, diff=-1.0))  # 再実行で上書き
-        got = self.repo.list_run_results("run-1")
-        self.assertEqual(got, [replace(r, new_adjusted_score=2.5, diff=-1.0)])
-        self.assertEqual(self.repo.list_run_results("run-x"), [])
-
-    def test_config_change_run_result_keeps_null_judge_versions(self) -> None:
-        now = datetime(2026, 11, 24, 1, tzinfo=timezone.utc)
-        r = BenchmarkRunResult(
-            run_id="run-2", trace_id="t001", product_id="product-a",
-            kind=BenchmarkKind.CONFIG_CHANGE, executed_at_utc=now,
-            base_adjusted_score=3.5, new_adjusted_score=3.2, base_flat_score=3.6, new_flat_score=3.6,
-            diff=-0.3, flat_diff=0.0, base_config_version="v1", new_config_version="v2",
-        )
-        self.repo.save_run_result(r)
-        self.assertEqual(self.repo.list_run_results("run-2"), [r])
-
-
-    def test_run_results_between_uses_jst_date_and_product(self) -> None:
-        # F6: 実行日時の JST の日付で、期間の両端を含めて絞る。別プロダクトは出ない
-        def run(trace_id: str, executed_at: datetime, product_id: str = "product-a") -> BenchmarkRunResult:
-            return BenchmarkRunResult(
-                run_id=f"run-{trace_id}", trace_id=trace_id, product_id=product_id,
-                kind=BenchmarkKind.JUDGE_CHANGE, executed_at_utc=executed_at,
-                base_adjusted_score=3.5, new_adjusted_score=3.0, base_flat_score=3.6, new_flat_score=3.4,
-                diff=-0.5, flat_diff=-0.2, base_config_version="v0", new_config_version="v1",
-            )
-        first, last = date(2026, 11, 20), date(2026, 11, 23)
-        before = run("before", datetime(2026, 11, 19, 14, 59, 59, tzinfo=timezone.utc))  # JST 11/19 23:59:59
-        on_first = run("first", datetime(2026, 11, 19, 15, 0, tzinfo=timezone.utc))      # JST 11/20 00:00
-        on_last = run("last", datetime(2026, 11, 23, 14, 59, 59, 500000, tzinfo=timezone.utc))  # JST 11/23
-        after = run("after", datetime(2026, 11, 23, 15, 0, tzinfo=timezone.utc))         # JST 11/24
-        other = run("other", datetime(2026, 11, 21, 1, tzinfo=timezone.utc), product_id="product-b")
-        for r in (on_last, after, before, other, on_first):
-            self.repo.save_run_result(r)
-        self.assertEqual(self.repo.list_run_results_between(first, last, "product-a"), [on_first, on_last])
-        self.assertEqual(self.repo.list_run_results_between(first, last, "product-b"), [other])
-        self.assertEqual(self.repo.list_run_results_between(first, last, "product-c"), [])
-
-
-class RetentionTest(unittest.TestCase):
-    """ADR 0001: メタデータ1年保持。"""
-
-    def test_purge_evaluations_and_feedbacks_before_cutoff(self) -> None:
+    def test_save_pool_entry_and_duplicate(self) -> None:
         conn = connect()
-        evals, fbs = SQLiteEvaluationRepository(conn), SQLiteFeedbackRepository(conn)
-        evals.save(evaluation("old", target_date_jst=date(2025, 11, 23)))
-        evals.save(evaluation("new", target_date_jst=date(2025, 11, 24)))
-        fbs.save(feedback("fb-old", target_date_jst=date(2025, 11, 23)))
-        fbs.save(feedback("fb-new", target_date_jst=date(2025, 11, 24)))
-        cutoff = date(2025, 11, 24)
-        self.assertEqual(evals.purge_before(cutoff), 1)
-        self.assertEqual(fbs.purge_before(cutoff), 1)
-        self.assertIsNone(evals.get("old"))
-        self.assertIsNotNone(evals.get("new"))
-        self.assertEqual(len(fbs.list_by_date_range(date(2025, 1, 1), date(2026, 12, 31))), 1)
+        repo = SQLiteBenchmarkRepository(conn)
+        e = pool_entry("x", date(2026, 11, 23), model_id="m", prompt_version="p")
+        self.assertTrue(repo.save_pool_entry(e))
+        self.assertFalse(repo.save_pool_entry(e))  # 同じ trace_id は入れない
+        rows = conn.execute("SELECT trace_id, model_id, prompt_version, target_date_jst FROM benchmark_pool").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [("x", "m", "p", "2026-11-23")])
 
 
 class ContentStoreTest(unittest.TestCase):
-    def test_get_seed_and_expire(self) -> None:
+    def test_get_and_seed(self) -> None:
         store = SQLiteContentStore(connect())
         rec = ContentRecord(
             trace_id="t1", product_id="product-a",
@@ -274,8 +187,6 @@ class ContentStoreTest(unittest.TestCase):
         self.assertTrue(store.seed(rec))
         self.assertFalse(store.seed(rec))
         self.assertEqual(store.get("t1"), rec)
-        self.assertEqual(store.expire_before(date(2026, 8, 2)), 1)  # TTL 切れ
-        self.assertIsNone(store.get("t1"))
 
 
 if __name__ == "__main__":

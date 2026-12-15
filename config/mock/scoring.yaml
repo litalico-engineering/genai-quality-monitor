@@ -1,4 +1,4 @@
-# mock_smoke の既定のスコア算出 Config（設計 3-4）。値は以前の仮の表（_PLACEHOLDER_SCORE）と同じ。
+# 取り込みのテストで使うスコア算出 Config（設計 3-4）。値は以前の仮の表（_PLACEHOLDER_SCORE）と同じ。
 config_version: mock-v1
 judge_output_format: ternary
 normalization:

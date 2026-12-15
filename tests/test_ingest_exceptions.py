@@ -1,7 +1,7 @@
 """取り込みの例外ケース（docs/notes/ingest-exceptions の 2-a〜4-j）を、契約データ4件を変えて確かめる。
 
 入力は data/mock_input/core_walkthrough/ の4件。各ケースは、その行を1か所だけ変えたものを一時フォルダに書き、
-mock_smoke と同じ順（stage_valid_lines → LocalFileEventSource → run_ingest）で流す。
+契約検証を通してから取り込む順（stage_valid_lines → LocalFileEventSource → run_ingest）で流す。
 紐付け（D-98）のケースは tests/test_ingest_linkage.py にある。
 """
 

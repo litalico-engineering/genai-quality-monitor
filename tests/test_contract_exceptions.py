@@ -1,7 +1,7 @@
 """契約検証の例外ケース（docs/notes/ingest-exceptions の 1-a〜1-h）を、契約データ4件を変えて確かめる。
 
 入力は data/mock_input/core_walkthrough/ の4件。各ケースは、その行を1か所だけ変えたものを一時フォルダに書き、
-mock_smoke と同じ順（stage_valid_lines → LocalFileEventSource）で流す。1件の誤りで全体を止めず、
+契約検証を通してから読み込む順（stage_valid_lines → LocalFileEventSource）で流す。1件の誤りで全体を止めず、
 その行だけを落として理由を残すこと（D-28・D-85）を確かめる。
 """
 

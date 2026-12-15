@@ -150,7 +150,7 @@ flowchart LR
 | 4-h | 数えない | `feedback_without_evaluation` に数える | F11・D-34 |
 | 4-c〜4-g・4-j | 確かめない（4-c は評価日時で代え、4-d は結べない） | D-98 で確かめる | D-98（D-27 を変更） |
 
-**残っている注記**: 契約検証を通さずに `LocalFileEventSource` を直接使うと、JSON が壊れた行などが `source_rejected` に3回数えられる（`read` を種別ごとに3回呼ぶため）。mock_smoke の経路では、契約検証が先に落とすので起きない。
+**残っている注記**: 契約検証を通さずに `LocalFileEventSource` を直接使うと、JSON が壊れた行などが `source_rejected` に3回数えられる（`read` を種別ごとに3回呼ぶため）。契約検証を先に通す経路（stage_valid_lines → LocalFileEventSource）では、契約検証が先に落とすので起きない。
 
 ## 5. 独立レビューの結果
 

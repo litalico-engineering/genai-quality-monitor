@@ -1,7 +1,7 @@
-"""validate_scoring_config・validate_detection_config の単体テスト。
+"""validate_scoring_config の単体テスト。
 
-ケースは docs/test/unit_test_conversion_config.md の 5-1（VS）・5-2（VD）。
-入力は YAML を読み込んだ後の中身（dict）。共通の前提（YAML-S・YAML-S5・YAML-D）から
+ケースは docs/test/unit_test_conversion_config.md の 5-1（VS）。
+入力は YAML を読み込んだ後の中身（dict）。共通の前提（YAML-S・YAML-S5）から
 1か所だけ変えて作る。ConfigError は problems を (path, reason) の組で完全一致で比べる。
 """
 
@@ -10,14 +10,11 @@ from __future__ import annotations
 import unittest
 from typing import Any, Callable
 
-from genai_quality_monitor.core.config_validation import (
-    validate_detection_config,
-    validate_scoring_config,
-)
+from genai_quality_monitor.core.config_validation import validate_scoring_config
 from genai_quality_monitor.core.errors import ConfigError
-from genai_quality_monitor.core.models import DetectionConfig, QcOverride, ScoringConfig
+from genai_quality_monitor.core.models import QcOverride, ScoringConfig
 
-from .core_fixtures import QC_IDS, yaml_d, yaml_s, yaml_s5
+from .core_fixtures import QC_IDS, yaml_s, yaml_s5
 
 NAN = float("nan")
 INF = float("inf")
@@ -536,195 +533,6 @@ class ValidateScoringConfigShapeTest(ConfigErrorAssertions):
         for name, mapping, key in targets:
             with self.subTest(name), self.assertRaises(TypeError):
                 mapping[key] = 0.0
-
-
-# --- 5-2. validate_detection_config -------------------------------------------
-
-
-class ValidateDetectionConfigNormalTest(ConfigErrorAssertions):
-    def test_vd01_valid_detection_config_becomes_detection_config(self) -> None:
-        self.assertEqual(
-            validate_detection_config(yaml_d()),
-            DetectionConfig(
-                floor=3.2,
-                gradual_threshold=-0.3,
-                sudden_threshold=-0.3,
-                hard_gate_rate_threshold=0.03,
-                degrade_threshold=-0.3,
-                window_days=7,
-                benchmark_report_days=90,
-                pool_retention_days=90,
-                retention_years=1,
-                timezone="Asia/Tokyo",
-            ),
-        )
-
-    def test_vd26_integer_threshold_becomes_float(self) -> None:
-        raw = yaml_d()
-        raw["floor"] = 3
-        floor = validate_detection_config(raw).floor
-        self.assertEqual(floor, 3.0)
-        self.assertIs(type(floor), float)
-
-
-class DetectionConfigCase(ConfigErrorAssertions):
-    """YAML-D の1か所だけを変えて検証するヘルパー。テストは持たない。"""
-
-    def _passes(self, key: str, value: Any) -> DetectionConfig:
-        raw = yaml_d()
-        raw[key] = value
-        config = validate_detection_config(raw)
-        self.assertIsInstance(config, DetectionConfig)
-        return config
-
-    def _rejected(self, key: str, value: Any, reason: str) -> None:
-        raw = yaml_d()
-        raw[key] = value
-        self.assertProblems(validate_detection_config, raw, [(key, reason)])
-
-
-class ValidateDetectionConfigThresholdTest(DetectionConfigCase):
-    def test_vd02_floor_lower_bound_0_0_passes(self) -> None:
-        self._passes("floor", 0.0)
-
-    def test_vd03_floor_below_0_0_is_rejected(self) -> None:
-        self._rejected("floor", -0.1, "0.0〜4.0 で指定してください（値: -0.1）")
-
-    def test_vd04_floor_upper_bound_4_0_passes(self) -> None:
-        self._passes("floor", 4.0)
-
-    def test_vd05_floor_above_4_0_is_rejected(self) -> None:
-        self._rejected("floor", 4.1, "0.0〜4.0 で指定してください（値: 4.1）")
-
-    def test_vd06_diff_threshold_0_passes(self) -> None:
-        self._passes("gradual_threshold", 0.0)
-
-    def test_vd07_positive_gradual_threshold_is_rejected(self) -> None:
-        self._rejected("gradual_threshold", 0.1, "0 以下で指定してください（値: 0.1）")
-
-    def test_vd08_positive_sudden_threshold_is_rejected(self) -> None:
-        self._rejected("sudden_threshold", 0.1, "0 以下で指定してください（値: 0.1）")
-
-    def test_vd09_positive_degrade_threshold_is_rejected(self) -> None:
-        self._rejected("degrade_threshold", 0.1, "0 以下で指定してください（値: 0.1）")
-
-    def test_vd10_rate_threshold_lower_bound_0_passes(self) -> None:
-        self._passes("hard_gate_rate_threshold", 0.0)
-
-    def test_vd11_rate_threshold_below_0_is_rejected(self) -> None:
-        self._rejected("hard_gate_rate_threshold", -0.01, "0〜1 で指定してください（値: -0.01）")
-
-    def test_vd12_rate_threshold_upper_bound_1_passes(self) -> None:
-        self._passes("hard_gate_rate_threshold", 1.0)
-
-    def test_vd13_rate_threshold_above_1_is_rejected(self) -> None:
-        self._rejected("hard_gate_rate_threshold", 1.01, "0〜1 で指定してください（値: 1.01）")
-
-    def test_vd21_threshold_with_two_decimals_passes(self) -> None:
-        self.assertEqual(self._passes("floor", 3.25).floor, 3.25)
-
-    def test_vd22_threshold_with_three_decimals_is_rejected(self) -> None:
-        self._rejected("floor", 3.255, "小数第2位までで指定してください（値: 3.255）")
-
-    def test_vd23_rate_threshold_with_three_decimals_is_rejected(self) -> None:
-        self._rejected(
-            "hard_gate_rate_threshold", 0.025, "小数第2位までで指定してください（値: 0.025）"
-        )
-
-    def test_vd27_boolean_threshold_is_rejected(self) -> None:
-        self._rejected("floor", True, "数を指定してください（値: True）")
-
-    def test_vd29_out_of_range_with_three_decimals_reports_range_only(self) -> None:
-        self._rejected("floor", 4.155, "0.0〜4.0 で指定してください（値: 4.155）")
-
-    def test_vd30_integer_percent_rate_threshold_passes(self) -> None:
-        self.assertEqual(
-            self._passes("hard_gate_rate_threshold", 0.02).hard_gate_rate_threshold, 0.02
-        )
-
-    def test_vd31_nan_threshold_is_rejected_as_not_a_number(self) -> None:
-        self._rejected("gradual_threshold", NAN, "数を指定してください（値: nan）")
-
-
-class ValidateDetectionConfigDaysAndOthersTest(DetectionConfigCase):
-    def test_vd14_window_days_lower_bound_1_passes(self) -> None:
-        self._passes("window_days", 1)
-
-    def test_vd15_window_days_0_is_rejected(self) -> None:
-        self._rejected("window_days", 0, "1〜90 の整数で指定してください（値: 0）")
-
-    def test_vd16_non_integer_window_days_is_rejected(self) -> None:
-        self._rejected("window_days", 7.5, "1〜90 の整数で指定してください（値: 7.5）")
-
-    def test_vd17_benchmark_report_days_0_is_rejected(self) -> None:
-        self._rejected("benchmark_report_days", 0, "1〜365 の整数で指定してください（値: 0）")
-
-    def test_vd18_pool_retention_days_0_is_rejected(self) -> None:
-        self._rejected("pool_retention_days", 0, "1〜365 の整数で指定してください（値: 0）")
-
-    def test_vd19_retention_years_0_is_rejected(self) -> None:
-        self._rejected("retention_years", 0, "1〜10 の整数で指定してください（値: 0）")
-
-    def test_vd20_timezone_other_than_asia_tokyo_is_rejected(self) -> None:
-        self._rejected("timezone", "UTC", "Asia/Tokyo だけ指定できます（値: 'UTC'）")
-
-    def test_vd24_missing_required_key_is_rejected(self) -> None:
-        raw = yaml_d()
-        del raw["floor"]
-        self.assertProblems(validate_detection_config, raw, [("floor", "必須の項目がありません")])
-
-    def test_vd25_non_integer_retention_years_is_rejected(self) -> None:
-        self._rejected("retention_years", 1.5, "1〜10 の整数で指定してください（値: 1.5）")
-
-    def test_vd28_boolean_window_days_is_rejected(self) -> None:
-        self._rejected("window_days", True, "数を指定してください（値: True）")
-
-
-class ValidateDetectionConfigUpperBoundsTest(DetectionConfigCase):
-    """D-59: 日数・年数の上限。"""
-
-    def test_vd32_window_days_upper_bound_90_passes(self) -> None:
-        self.assertEqual(self._passes("window_days", 90).window_days, 90)
-
-    def test_vd33_window_days_above_90_is_rejected(self) -> None:
-        self._rejected("window_days", 91, "1〜90 の整数で指定してください（値: 91）")
-
-    def test_vd34_benchmark_report_days_upper_bound_365_passes(self) -> None:
-        self.assertEqual(
-            self._passes("benchmark_report_days", 365).benchmark_report_days, 365
-        )
-
-    def test_vd35_benchmark_report_days_above_365_is_rejected(self) -> None:
-        self._rejected(
-            "benchmark_report_days", 366, "1〜365 の整数で指定してください（値: 366）"
-        )
-
-    def test_vd36_pool_retention_days_above_365_is_rejected(self) -> None:
-        self._rejected(
-            "pool_retention_days", 366, "1〜365 の整数で指定してください（値: 366）"
-        )
-
-    def test_vd37_retention_years_upper_bound_10_passes(self) -> None:
-        self.assertEqual(self._passes("retention_years", 10).retention_years, 10)
-
-    def test_vd38_retention_years_above_10_is_rejected(self) -> None:
-        self._rejected("retention_years", 11, "1〜10 の整数で指定してください（値: 11）")
-
-
-class ValidateDetectionConfigShapeTest(ConfigErrorAssertions):
-    def test_vd39_unknown_item_is_rejected(self) -> None:
-        """D-55: 10項目のほかの名前（打ち間違い）は弾く。"""
-        raw = yaml_d()
-        raw["flor"] = 3.2
-        self.assertProblems(validate_detection_config, raw, [("flor", "知らない項目です")])
-
-    def test_vd40_whole_config_that_is_not_a_mapping_is_rejected_once(self) -> None:
-        """D-57: 途中で落ちずに1件だけ弾く。"""
-        self.assertProblems(
-            validate_detection_config,
-            None,  # type: ignore[arg-type]
-            [("（ファイル全体）", "キーと値の組で指定してください（値: None）")],
-        )
 
 
 if __name__ == "__main__":

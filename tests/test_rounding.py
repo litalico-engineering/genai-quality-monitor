@@ -1,7 +1,7 @@
-"""round_for_compare・diff_for_compare の単体テスト。
+"""round_for_compare の単体テスト。
 
-ケースは docs/test/unit_test_benchmark_report.md の 5-1（RC）・5-1b（DF）。
-丸めの結果と差は assertEqual で比べる（10進で割り切れる値として一致するはず: D-32）。
+ケースは RC（即0点の判定で 0.0 と比べる前の丸め。設計 3-2 P6）。
+丸めの結果は assertEqual で比べる（10進で割り切れる値として一致するはず: D-32）。
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import unittest
 
-from genai_quality_monitor.core.rounding import diff_for_compare, round_for_compare
+from genai_quality_monitor.core.rounding import round_for_compare
 
 
 class RoundForCompareTest(unittest.TestCase):
@@ -55,43 +55,6 @@ class RoundForCompareTest(unittest.TestCase):
             expected = sign * ((abs(k) + 5) // 10) / 100 + 0.0
             with self.subTest(k=k):
                 self.assertEqual(round_for_compare(k / 1000), expected)
-
-
-class DiffForCompareTest(unittest.TestCase):
-    def test_df01_diff_is_new_minus_base(self) -> None:
-        self.assertEqual(diff_for_compare(3.0, 3.5), -0.5)
-
-    def test_df02_decimal_diff_is_minus_0_295_where_float_gives_0_29499(self) -> None:
-        diff = diff_for_compare(3.205, 3.5)
-        self.assertEqual(diff, -0.295)
-        self.assertEqual(round_for_compare(diff), -0.30)
-
-    def test_df03_same_minus_0_295_for_pair_where_float_gives_0_29500(self) -> None:
-        self.assertEqual(diff_for_compare(3.01, 3.305), -0.295)
-
-    def test_df04_no_float_error_for_3_5_minus_3_8(self) -> None:
-        self.assertEqual(diff_for_compare(3.5, 3.8), -0.3)
-
-    def test_df05_positive_diff_has_no_float_error(self) -> None:
-        self.assertEqual(diff_for_compare(3.6, 3.5), 0.1)
-
-    def test_df06_same_values_give_zero(self) -> None:
-        self.assertEqual(diff_for_compare(3.5, 3.5), 0.0)
-
-    def test_df07_int_inputs_return_float(self) -> None:
-        result = diff_for_compare(4, 3)
-        self.assertIsInstance(result, float)
-        self.assertEqual(result, 1.0)
-
-    def test_df08_matches_decimal_difference_over_score_range(self) -> None:
-        # 期待値は Decimal を使わず整数で出す（実装と同じ方法だと同じ誤りを見逃すため）
-        mismatches = [
-            (a, b)
-            for a in range(0, 4001, 5)
-            for b in range(0, 4001, 5)
-            if diff_for_compare(a / 1000, b / 1000) != (a - b) / 1000
-        ]
-        self.assertEqual(mismatches, [])
 
 
 if __name__ == "__main__":

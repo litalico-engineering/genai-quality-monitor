@@ -1,6 +1,6 @@
 """JSONL の各行を契約スキーマで検証し、違反を書き出す。
 
-    uv run python -m genai_quality_monitor.cli.validate_events data/mock_input/sample
+    .venv/bin/python -m genai_quality_monitor.cli.validate_events data/mock_input/core_walkthrough
 
 違反が1件でもあれば終了コード 1 を返す。JSON として読めない行も違反として数える。
 """

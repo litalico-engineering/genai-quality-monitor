@@ -24,7 +24,3 @@ class EvaluationRepository(Protocol):
     ) -> Sequence[EvaluationRecord]:
         """target_date_jst が start 以上 end 以下の評価を返す（両端を含む）。"""
         ...
-
-    def purge_before(self, cutoff: date) -> int:
-        """target_date_jst が cutoff より前の評価を削除し、削除件数を返す（ADR: メタデータ1年保持）。"""
-        ...

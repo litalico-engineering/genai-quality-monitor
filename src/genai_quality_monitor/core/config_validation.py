@@ -12,7 +12,7 @@ from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
 from .errors import ConfigError, ConfigProblem
-from .models import DetectionConfig, QcOverride, ScoringConfig
+from .models import QcOverride, ScoringConfig
 
 WHOLE_FILE = "（ファイル全体）"  # Config 全体を指す path（D-57）
 REQUIRED = "必須の項目がありません"
@@ -122,10 +122,6 @@ def _in_range(low: float, high: float, label: str) -> Check:
 
 def _positive(value: float) -> str | None:
     return None if value > 0 else f"正の数を指定してください（値: {value!r}）"
-
-
-def _not_positive(value: float) -> str | None:
-    return None if value <= 0 else f"0 以下で指定してください（値: {value!r}）"
 
 
 _MAPPING_VALUE = (_in_range(0.0, 4.0, "0.0〜4.0"), _at_most_decimals(1, "1"))
@@ -320,57 +316,3 @@ def validate_scoring_config(raw: Mapping[str, Any]) -> ScoringConfig:
         default_weights=MappingProxyType(default_weights),
         product_overrides=MappingProxyType(product_overrides),
     )
-
-
-_DETECTION_THRESHOLDS: dict[str, tuple[Check, ...]] = {
-    "floor": (_in_range(0.0, 4.0, "0.0〜4.0"),),
-    "gradual_threshold": (_not_positive,),
-    "sudden_threshold": (_not_positive,),
-    "hard_gate_rate_threshold": (_in_range(0.0, 1.0, "0〜1"),),
-    "degrade_threshold": (_not_positive,),
-}
-# 日数・年数の上限。業務の意味で決め、日付の計算が桁あふれしないようにする（D-59）。
-_DETECTION_DAYS: dict[str, int] = {
-    "window_days": 90,
-    "benchmark_report_days": 365,
-    "pool_retention_days": 365,
-    "retention_years": 10,
-}
-_TWO_DECIMALS = _at_most_decimals(2, "2")
-DETECTION_ITEMS = frozenset(_DETECTION_THRESHOLDS) | frozenset(_DETECTION_DAYS) | {"timezone"}
-
-
-def validate_detection_config(raw: Mapping[str, Any]) -> DetectionConfig:
-    """異常検知 Config を検証し、DetectionConfig にする。不正なら ConfigError。"""
-    _check_whole(raw)
-    problems = _Problems()
-    _unknown_items(problems, raw, "", DETECTION_ITEMS)
-    values: dict[str, Any] = {}
-
-    for key, checks in _DETECTION_THRESHOLDS.items():
-        if key not in raw:
-            problems.add(key, REQUIRED)
-            continue
-        values[key] = _number(problems, key, raw[key], *checks, _TWO_DECIMALS)
-
-    for key, upper in _DETECTION_DAYS.items():
-        if key not in raw:
-            problems.add(key, REQUIRED)
-            continue
-        value = raw[key]
-        if not _is_number(value):
-            problems.add(key, NOT_A_NUMBER.format(value=value))
-        elif not isinstance(value, int) or not 1 <= value <= upper:
-            problems.add(key, f"1〜{upper} の整数で指定してください（値: {value!r}）")
-        else:
-            values[key] = value
-
-    if "timezone" not in raw:
-        problems.add("timezone", REQUIRED)
-    elif raw["timezone"] != "Asia/Tokyo":
-        problems.add("timezone", f"Asia/Tokyo だけ指定できます（値: {raw['timezone']!r}）")
-    else:
-        values["timezone"] = raw["timezone"]
-
-    problems.raise_if_any()
-    return DetectionConfig(**values)

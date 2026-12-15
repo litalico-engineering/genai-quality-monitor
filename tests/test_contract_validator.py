@@ -12,7 +12,7 @@ from genai_quality_monitor.cli.validate_events import run
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_DIR = ROOT / "schemas"
-SAMPLE_DIR = ROOT / "data" / "mock_input" / "sample"
+WALKTHROUGH_DIR = ROOT / "data" / "mock_input" / "core_walkthrough"
 EXAMPLES_DIR = SCHEMA_DIR / "examples"
 
 FEEDBACK = {
@@ -57,9 +57,9 @@ class ContractValidatorTest(unittest.TestCase):
             with self.subTest(event_type=payload["event_type"]):
                 self.assertEqual(self.v.validate(payload), [])
 
-    def test_sample_data_has_no_violations(self) -> None:
+    def test_walkthrough_data_has_no_violations(self) -> None:
         out = io.StringIO()
-        self.assertEqual(run([SAMPLE_DIR], SCHEMA_DIR, out), 0, out.getvalue())
+        self.assertEqual(run([WALKTHROUGH_DIR], SCHEMA_DIR, out), 0, out.getvalue())
 
     def test_feedback_rating_outside_enum(self) -> None:
         bad = copy.deepcopy(FEEDBACK)

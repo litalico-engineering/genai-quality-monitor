@@ -3,7 +3,7 @@
 -- テーブルの持ち主で2つに分かれる:
 --   [既存基盤が持つ・本システムは読むだけ]  contents（本番: S3 入出力テキスト・90日TTL）
 --   [本システムが持つ]                      それ以外（本番: 本システム用の DynamoDB テーブル）
--- 保持期間（ADR 0001）: メタデータ1年、入出力テキスト90日。モックでは purge_before で削除する。
+-- 保持期間（ADR 0001）: メタデータ1年、入出力テキスト90日。削除はこのブランチの範囲外。
 -- QC別の値はすべて JSON カラムで持ち、QC-06 以降の追加でスキーマを変えない。
 -- 日時は UTC の ISO 8601 文字列、基準日は JST の YYYY-MM-DD 文字列。
 
@@ -117,30 +117,6 @@ FROM evaluations e
 LEFT JOIN feedbacks f
     ON f.product_id = e.product_id
    AND f.message_id = e.message_id;
-
--- ベンチマーク回帰の実行結果
-CREATE TABLE IF NOT EXISTS benchmark_runs (
-    run_id                    TEXT NOT NULL,
-    trace_id                  TEXT NOT NULL,
-    product_id                TEXT NOT NULL,
-    kind                      TEXT NOT NULL,   -- config_change / judge_change
-    executed_at_utc           TEXT NOT NULL,
-    base_adjusted_score       REAL NOT NULL,
-    new_adjusted_score        REAL NOT NULL,
-    base_flat_score           REAL NOT NULL,
-    new_flat_score            REAL NOT NULL,
-    diff                      REAL NOT NULL,   -- diff_for_compare(新, 基準)。判定に使う
-    flat_diff                 REAL NOT NULL,   -- フラットの差。記録だけ（D-30）
-    base_config_version       TEXT NOT NULL,
-    new_config_version        TEXT NOT NULL,
-    new_judge_model_id        TEXT,            -- judge_change のときだけ
-    new_judge_prompt_version  TEXT,
-    PRIMARY KEY (run_id, trace_id)
-);
-
--- daily がプロダクトと期間で読む（list_run_results_between）
-CREATE INDEX IF NOT EXISTS idx_benchmark_runs_product_time
-    ON benchmark_runs (product_id, executed_at_utc);
 
 ------------------------------------------------------------
 -- ベンチマーク用DB（直近プール・本システムが持つ・90日保持）

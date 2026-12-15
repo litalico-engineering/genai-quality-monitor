@@ -25,7 +25,3 @@ class FeedbackRepository(Protocol):
         人間評価のない評価も含める（LEFT JOIN 相当）。
         """
         ...
-
-    def purge_before(self, cutoff: date) -> int:
-        """target_date_jst が cutoff より前のフィードバックを削除し、削除件数を返す（ADR: メタデータ1年保持）。"""
-        ...

@@ -10,21 +10,19 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date
 from importlib import resources
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 from ...core.models import (
-    BenchmarkKind,
     BenchmarkPoolEntry,
-    BenchmarkRunResult,
     ContentRecord,
     EvaluationRecord,
     EvaluationWithFeedback,
     FeedbackRecord,
 )
-from ...core.timeutil import parse_utc, target_date_jst, to_utc_iso
+from ...core.timeutil import parse_utc, to_utc_iso
 
 MEMORY = ":memory:"
 
@@ -53,12 +51,6 @@ def _insert_if_absent(conn: sqlite3.Connection, sql: str, params: Iterable[Any])
     with conn:
         cur = conn.execute(sql + " ON CONFLICT DO NOTHING", tuple(params))
     return cur.rowcount == 1
-
-
-def _purge_before(conn: sqlite3.Connection, table: str, cutoff: date) -> int:
-    with conn:
-        cur = conn.execute(f"DELETE FROM {table} WHERE target_date_jst < ?", (cutoff.isoformat(),))
-    return cur.rowcount
 
 
 class SQLiteIngestLedger:
@@ -177,9 +169,6 @@ class SQLiteEvaluationRepository:
         )
         return [_row_to_evaluation(r) for r in self._conn.execute(sql, params)]
 
-    def purge_before(self, cutoff: date) -> int:
-        return _purge_before(self._conn, "evaluations", cutoff)
-
 
 _FB_COLUMNS = (
     "idempotency_key, product_id, message_id, trace_id, rating, comment, category, "
@@ -264,9 +253,6 @@ class SQLiteFeedbackRepository:
             for ev in evaluations
         ]
 
-    def purge_before(self, cutoff: date) -> int:
-        return _purge_before(self._conn, "feedbacks", cutoff)
-
 
 _POOL_COLUMNS = (
     "trace_id, message_id, product_id, model_id, prompt_version, "
@@ -275,31 +261,8 @@ _POOL_COLUMNS = (
 )
 
 
-def _row_to_pool_entry(row: sqlite3.Row) -> BenchmarkPoolEntry:
-    return BenchmarkPoolEntry(
-        trace_id=row["trace_id"],
-        message_id=row["message_id"],
-        product_id=row["product_id"],
-        model_id=row["model_id"],
-        prompt_version=row["prompt_version"],
-        base_adjusted_score=row["base_adjusted_score"],
-        base_flat_score=row["base_flat_score"],
-        base_qc_scores=json.loads(row["base_qc_scores"]),
-        config_version=row["config_version"],
-        stored_at_utc=parse_utc(row["stored_at_utc"]),
-        target_date_jst=_date(row["target_date_jst"]),
-    )
-
-
-_RUN_COLUMNS = (
-    "run_id, trace_id, product_id, kind, executed_at_utc, base_adjusted_score, "
-    "new_adjusted_score, base_flat_score, new_flat_score, diff, flat_diff, "
-    "base_config_version, new_config_version, new_judge_model_id, new_judge_prompt_version"
-)
-
-
 class SQLiteBenchmarkRepository:
-    """基準スコアのプール（90日保持）と回帰結果。本文は ContentStore から読む。"""
+    """基準スコアのプール（90日保持）。本文は ContentStore から読む。"""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
@@ -324,97 +287,6 @@ class SQLiteBenchmarkRepository:
             ),
         )
 
-    def sample_pool(
-        self,
-        limit: int,
-        product_id: str | None = None,
-        since: date | None = None,
-    ) -> Sequence[BenchmarkPoolEntry]:
-        if limit < 0:
-            raise ValueError("limit は 0 以上")
-        sql = f"SELECT {_POOL_COLUMNS} FROM benchmark_pool WHERE 1 = 1"
-        params: list[Any] = []
-        if product_id is not None:
-            sql += " AND product_id = ?"
-            params.append(product_id)
-        if since is not None:
-            sql += " AND target_date_jst >= ?"
-            params.append(since.isoformat())
-        sql += " ORDER BY target_date_jst DESC, trace_id LIMIT ?"
-        params.append(limit)
-        return [_row_to_pool_entry(r) for r in self._conn.execute(sql, params)]
-
-    def purge_before(self, cutoff: date) -> int:
-        return _purge_before(self._conn, "benchmark_pool", cutoff)
-
-    def save_run_result(self, result: BenchmarkRunResult) -> None:
-        with self._conn:
-            self._conn.execute(
-                f"INSERT OR REPLACE INTO benchmark_runs ({_RUN_COLUMNS}) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    result.run_id,
-                    result.trace_id,
-                    result.product_id,
-                    result.kind.value,
-                    to_utc_iso(result.executed_at_utc),
-                    result.base_adjusted_score,
-                    result.new_adjusted_score,
-                    result.base_flat_score,
-                    result.new_flat_score,
-                    result.diff,
-                    result.flat_diff,
-                    result.base_config_version,
-                    result.new_config_version,
-                    result.new_judge_model_id,
-                    result.new_judge_prompt_version,
-                ),
-            )
-
-    def list_run_results(self, run_id: str) -> Sequence[BenchmarkRunResult]:
-        rows = self._conn.execute(
-            f"SELECT {_RUN_COLUMNS} FROM benchmark_runs WHERE run_id = ? ORDER BY trace_id",
-            (run_id,),
-        )
-        return [_row_to_run_result(r) for r in rows]
-
-    def list_run_results_between(self, first: date, last: date, product_id: str) -> Sequence[BenchmarkRunResult]:
-        # 日付は実行日時の JST の日付で比べる。文字列の UTC 時刻のまま比べると、
-        # JST の日付の境目（UTC 15:00）と小数秒の書き方で取り違えるので、正確な判定は読んでから行う。
-        # ただし履歴全体を読まないよう、SQL では余白つきの下限で先に絞る。JST の first は
-        # UTC の前日 15:00 に始まるので、UTC の日付が前日以降の行だけ読めば取りこぼさない。
-        # 下限は日付だけの文字列（"YYYY-MM-DD"）なので、小数秒の有無に関わらず正しく比べられる
-        lower_utc = (first - timedelta(days=1)).isoformat()
-        rows = self._conn.execute(
-            f"SELECT {_RUN_COLUMNS} FROM benchmark_runs WHERE product_id = ? AND executed_at_utc >= ?",
-            (product_id, lower_utc),
-        )
-        runs = [_row_to_run_result(r) for r in rows]
-        return sorted(
-            (r for r in runs if first <= target_date_jst(r.executed_at_utc) <= last),
-            key=lambda r: (r.executed_at_utc, r.trace_id),
-        )
-
-
-def _row_to_run_result(r: sqlite3.Row) -> BenchmarkRunResult:
-    return BenchmarkRunResult(
-        run_id=r["run_id"],
-        trace_id=r["trace_id"],
-        product_id=r["product_id"],
-        kind=BenchmarkKind(r["kind"]),
-        executed_at_utc=parse_utc(r["executed_at_utc"]),
-        base_adjusted_score=r["base_adjusted_score"],
-        new_adjusted_score=r["new_adjusted_score"],
-        base_flat_score=r["base_flat_score"],
-        new_flat_score=r["new_flat_score"],
-        diff=r["diff"],
-        flat_diff=r["flat_diff"],
-        base_config_version=r["base_config_version"],
-        new_config_version=r["new_config_version"],
-        new_judge_model_id=r["new_judge_model_id"],
-        new_judge_prompt_version=r["new_judge_prompt_version"],
-    )
-
 
 _CONTENT_COLUMNS = (
     "trace_id, product_id, message_id, model_id, prompt_version, input_text, output_text, "
@@ -425,8 +297,8 @@ _CONTENT_COLUMNS = (
 class SQLiteContentStore:
     """既存基盤の S3（仮名化済み入出力・90日TTL）のモック。
 
-    Port としては get() だけ（読み取り専用）。seed() / expire_before() は、
-    モックで既存基盤の Ingest と TTL 削除の振る舞いを再現するためのもの。
+    Port としては get()・find_by_message() だけ（読み取り専用）。seed() は、
+    モックで既存基盤の Ingest の振る舞いを再現するためのもの。
     """
 
     def __init__(self, conn: sqlite3.Connection) -> None:
@@ -480,6 +352,3 @@ class SQLiteContentStore:
                 record.target_date_jst.isoformat(),
             ),
         )
-
-    def expire_before(self, cutoff: date) -> int:
-        return _purge_before(self._conn, "contents", cutoff)
