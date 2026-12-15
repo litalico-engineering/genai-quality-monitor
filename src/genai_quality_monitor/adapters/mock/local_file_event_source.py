@@ -12,6 +12,7 @@ from typing import Iterator, Sequence
 
 from ...core.idempotency import IdempotencyKeyError, compute_idempotency_key
 from ...core.models import RawEvent, RejectedEvent
+from ..jsonl_lines import iter_jsonl_lines
 
 
 class LocalFileEventSource:
@@ -47,29 +48,29 @@ class LocalFileEventSource:
     def read(self, event_type: str | None = None) -> Iterator[RawEvent]:
         self._rejected = []
         for file in self._files():
-            with file.open(encoding="utf-8") as f:
-                for lineno, line in enumerate(f, start=1):
-                    text = line.strip()
-                    if not text:
-                        continue
-                    source = f"{file.name}:{lineno}"
-                    try:
-                        payload = json.loads(text)
-                    except json.JSONDecodeError as e:
-                        self._rejected.append(RejectedEvent(source, f"JSON として読めません: {e.msg}", text))
-                        continue
-                    if not isinstance(payload, dict):
-                        self._rejected.append(RejectedEvent(source, "JSON オブジェクトではありません", text))
-                        continue
-                    etype = payload.get("event_type")
-                    if not isinstance(etype, str) or not etype:
-                        self._rejected.append(RejectedEvent(source, "event_type がありません", text))
-                        continue
-                    if event_type is not None and etype != event_type:
-                        continue
-                    try:
-                        key = compute_idempotency_key(etype, payload)
-                    except IdempotencyKeyError as e:
-                        self._rejected.append(RejectedEvent(source, str(e), text))
-                        continue
-                    yield RawEvent(event_type=etype, payload=payload, idempotency_key=key, source=source)
+            for line in iter_jsonl_lines(file):
+                source = f"{file.name}:{line.lineno}"
+                text = line.text
+                if text is None:
+                    self._rejected.append(RejectedEvent(source, line.error or "", ""))
+                    continue
+                try:
+                    payload = json.loads(text)
+                except json.JSONDecodeError as e:
+                    self._rejected.append(RejectedEvent(source, f"JSON として読めません: {e.msg}", text))
+                    continue
+                if not isinstance(payload, dict):
+                    self._rejected.append(RejectedEvent(source, "JSON オブジェクトではありません", text))
+                    continue
+                etype = payload.get("event_type")
+                if not isinstance(etype, str) or not etype:
+                    self._rejected.append(RejectedEvent(source, "event_type がありません", text))
+                    continue
+                if event_type is not None and etype != event_type:
+                    continue
+                try:
+                    key = compute_idempotency_key(etype, payload)
+                except IdempotencyKeyError as e:
+                    self._rejected.append(RejectedEvent(source, str(e), text))
+                    continue
+                yield RawEvent(event_type=etype, payload=payload, idempotency_key=key, source=source)
