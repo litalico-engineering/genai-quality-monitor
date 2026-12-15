@@ -28,6 +28,10 @@ def _rows(name: str) -> list[dict]:
 FB = _rows("feedbacks.jsonl")
 
 
+def _without(row: dict, key: str) -> dict:
+    return {k: v for k, v in row.items() if k != key}
+
+
 def _line(row: dict) -> bytes:
     return json.dumps(row, ensure_ascii=False).encode("utf-8")
 
@@ -43,6 +47,11 @@ class ContractExceptionTest(unittest.TestCase):
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
+
+    def _fresh(self) -> None:
+        """subTest ごとに一時フォルダを作り直す。"""
+        self.tearDown()
+        self.setUp()
 
     def _stage(self, lines: list[bytes]) -> tuple[list[str], list[dict]]:
         """feedbacks.jsonl に lines を書いて契約検証し、(落とした記録, 通った行) を返す。"""
@@ -102,6 +111,61 @@ class ContractExceptionTest(unittest.TestCase):
         self.assertTrue(rejected[0].startswith("feedbacks.jsonl:1 (root) "))
         self.assertEqual([r["identity"]["message_id"] for r in kept], ["msg-102"])
 
+
+    def test_1a_files_not_for_ingest_are_not_read(self) -> None:
+        # benchmark_ で始まるファイル・拡張子が .jsonl でないファイル・サブフォルダは読まない
+        (self.dir / "in" / "sub").mkdir(parents=True)
+        for name in ("benchmark_feedbacks.jsonl", "feedbacks.json", "sub/feedbacks.jsonl"):
+            (self.dir / "in" / name).write_bytes(_line(FB[0]) + b"\n")
+        rejected = stage_valid_lines(self.dir / "in", self.dir / "staged", self.validator)
+        self.assertEqual(rejected, [])
+        self.assertEqual(sorted(p.name for p in (self.dir / "staged").iterdir()), [])
+
+    def test_1c_blank_lines_are_skipped(self) -> None:
+        rejected, kept = self._stage([b"", _line(FB[0]), b"   ", b"\t", _line(FB[1])])
+        self.assertEqual(rejected, [])
+        self.assertEqual(len(kept), 2)
+
+    def test_1d_unreadable_json_is_rejected_alone(self) -> None:
+        for label, broken in (("閉じ括弧が無い", _line(FB[1])[:-1]),
+                              ("BOM 付き", b"\xef\xbb\xbf" + _line(FB[1]))):
+            with self.subTest(label):
+                self._fresh()
+                rejected, kept = self._stage([_line(FB[0]), broken])
+                self.assertEqual(len(rejected), 1)
+                self.assertTrue(rejected[0].startswith("feedbacks.jsonl:2 (root) "))
+                self.assertEqual([r["identity"]["message_id"] for r in kept], ["msg-101"])
+
+    def test_1f_unresolvable_event_type_is_an_event_v1_violation(self) -> None:
+        rows = {"オブジェクトでない": [1, 2], "event_type が無い": _without(FB[0], "event_type"),
+                "知らない種別": {**FB[0], "event_type": "unknown"}, "数": {**FB[0], "event_type": 1}}
+        for label, row in rows.items():
+            with self.subTest(label):
+                self.assertEqual([v.path for v in self.validator.validate(row)], [""])
+
+    def test_1h_schema_violations_are_all_recorded_and_the_line_dropped(self) -> None:
+        cases = {
+            "必須の欠け": (_without(FB[0], "timestamp"), [""]),
+            "列挙の外": ({**FB[0], "feedback": {**FB[0]["feedback"], "rating": "good"}}, ["feedback.rating"]),
+            "const": ({**FB[0], "schema_version": "2.0"}, ["schema_version"]),
+            "日時の形（タイムゾーン無し）": ({**FB[0], "timestamp": "2026-11-22T01:10:00"}, ["timestamp"]),
+            "pattern（product_id に _）": ({**FB[0], "identity": {**FB[0]["identity"], "product_id": "product_a"}},
+                                          ["identity.product_id"]),
+            "2つの違反": ({**FB[0], "schema_version": "2.0", "timestamp": "x"}, ["schema_version", "timestamp"]),
+        }
+        for label, (row, paths) in cases.items():
+            with self.subTest(label):
+                self._fresh()
+                rejected, kept = self._stage([_line(row), _line(FB[1])])
+                self.assertEqual([x.split(" ")[1] for x in rejected], [p or "(root)" for p in paths])
+                self.assertEqual([r["identity"]["message_id"] for r in kept], ["msg-102"])
+
+    def test_1h_judge_label_must_match_output_format(self) -> None:
+        jr = _rows("judge_results.jsonl")[0]
+        row = copy.deepcopy(jr)
+        row["output_format"] = "five_level"  # ラベルは ternary のまま
+        self.assertEqual({v.path for v in self.validator.validate(row)},
+                         {f"qc_results.QC-0{i}.label" for i in range(1, 6)})
 
 if __name__ == "__main__":
     unittest.main()
