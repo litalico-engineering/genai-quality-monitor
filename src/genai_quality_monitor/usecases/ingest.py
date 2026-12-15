@@ -4,6 +4,11 @@
 評価に回答側モデルの情報を付けるため、この順にする。Judge 評価は Core の score_one で採点し、
 評価とベンチマーク用のプールに保存する。算出エラーは記録して残りを続ける（D-10）。
 
+取り込む前に、3種を trace_id で結べるかを確かめる（D-98）。trace_id は中身を解釈しない一意なキーとして扱い、
+結ぶ相手はこの実行の llm_invocation と ContentStore（前の実行までの分）。結べない行・食い違う行は落として
+linkage_rejected に理由を残す。何度確かめても結果が変わらないものは台帳に載せ、次の実行で繰り返さない。
+回答がまだ届いていないだけかもしれないもの（結べない）は台帳に載せず、次の実行で確かめ直す。
+
 本文（ContentStore）の持ち主は既存基盤で、本システムは書き込まない。モックで本文を置きたい
 呼び出し側は on_invocation に渡す（content_record_from_invocation で ContentRecord にできる）。
 """
@@ -27,6 +32,7 @@ from ..core.models import (
 from ..core.scoring import score_one
 from ..core.timeutil import parse_utc, target_date_jst
 from ..ports.benchmark_repository import BenchmarkRepository
+from ..ports.content_store import ContentStore
 from ..ports.evaluation_repository import EvaluationRepository
 from ..ports.event_source import EventSource
 from ..ports.feedback_repository import FeedbackRepository
@@ -43,6 +49,13 @@ class IngestResult:
     duplicates: int = 0
     scored: int = 0
     scoring_errors: list[str] = field(default_factory=list)  # "trace_id kind detail"
+    linkage_rejected: list[str] = field(default_factory=list)  # "読み込み元 理由"（D-98）
+
+
+@dataclass(frozen=True)
+class _Problem:
+    reason: str
+    final: bool  # True なら台帳に載せる（何度確かめても結果が変わらない）
 
 
 def content_record_from_invocation(p: Payload) -> ContentRecord:
@@ -65,28 +78,113 @@ def run_ingest(
     evaluations: EvaluationRepository,
     benchmark: BenchmarkRepository,
     scoring: ScoringConfig,
+    contents: ContentStore,
     on_invocation: Callable[[Payload], None] | None = None,
 ) -> IngestResult:
     result = IngestResult()
-    invocations: dict[str, Payload] = {}
+    answers = _Answers(contents)
+    judged: set[str] = set()
     for etype in INGEST_ORDER:
         events = list(source.read(etype))
         result.source_rejected += len(source.rejected)
         for ev in events:
-            if not ledger.mark_ingested(ev.idempotency_key, ev.event_type):
+            if ledger.is_ingested(ev.idempotency_key):
                 result.duplicates += 1
                 continue
-            result.ingested[etype] = result.ingested.get(etype, 0) + 1
             p = ev.payload
+            problem = _check_linkage(etype, p, answers, evaluations, judged)
+            if problem is not None:
+                result.linkage_rejected.append(f"{ev.source} {problem.reason}")
+                if problem.final:
+                    ledger.mark_ingested(ev.idempotency_key, ev.event_type)
+                continue
+            ledger.mark_ingested(ev.idempotency_key, ev.event_type)
+            result.ingested[etype] = result.ingested.get(etype, 0) + 1
             if etype == EventType.LLM_INVOCATION:
-                invocations[p["identity"]["trace_id"]] = p
+                answers.add(content_record_from_invocation(p))
                 if on_invocation is not None:
                     on_invocation(p)
             elif etype == EventType.FEEDBACK:
                 _save_feedback(feedbacks, ev.idempotency_key, p)
             else:
-                _score(evaluations, benchmark, scoring, ev.idempotency_key, p, invocations, result)
+                judged.add(p["trace_id"])
+                _score(evaluations, benchmark, scoring, ev.idempotency_key, p, answers, result)
     return result
+
+
+class _Answers:
+    """結ぶ相手の回答（llm_invocation）。この実行で読んだ分を先に見て、無ければ ContentStore を引く。"""
+
+    def __init__(self, contents: ContentStore) -> None:
+        self._contents = contents
+        self._by_trace: dict[str, ContentRecord] = {}
+        self._by_message: dict[tuple[str, str | None], ContentRecord] = {}
+
+    def add(self, c: ContentRecord) -> None:
+        self._by_trace[c.trace_id] = c
+        self._by_message.setdefault((c.product_id, c.message_id), c)
+
+    def by_trace(self, trace_id: str) -> ContentRecord | None:
+        return self._by_trace.get(trace_id) or self._contents.get(trace_id)
+
+    def by_message(self, product_id: str, message_id: str) -> ContentRecord | None:
+        return self._by_message.get((product_id, message_id)) or self._contents.find_by_message(product_id, message_id)
+
+
+def _check_linkage(
+    etype: str, p: Payload, answers: _Answers, evaluations: EvaluationRepository, judged: set[str],
+) -> _Problem | None:
+    """3種を trace_id で結べるか、結んだ相手と食い違わないか（D-98）。問題が無ければ None。"""
+    if etype == EventType.LLM_INVOCATION:
+        c = content_record_from_invocation(p)
+        first = answers.by_trace(c.trace_id)
+        if first is not None and first.timestamp_utc != c.timestamp_utc:
+            return _Problem(f"同じ trace_id の llm_invocation が先に届いています（trace_id: {c.trace_id}）", True)
+        return None
+
+    if etype == EventType.JUDGE_RESULT:
+        trace_id, product_id, message_id = p["trace_id"], p["product_id"], p["message_id"]
+        answer = answers.by_trace(trace_id)
+        if answer is None:
+            return _Problem(f"結べる llm_invocation がありません（trace_id: {trace_id}）", False)
+        mismatch = _id_mismatch(answer, product_id, message_id)
+        if mismatch is not None:
+            return mismatch
+        if trace_id in judged or evaluations.get(trace_id) is not None:
+            return _Problem(f"同じ trace_id の judge_result が先に届いています（trace_id: {trace_id}）", True)
+        return None
+
+    identity = p["identity"]
+    trace_id, product_id, message_id = identity.get("trace_id"), identity["product_id"], identity["message_id"]
+    if trace_id:
+        answer = answers.by_trace(trace_id)
+        if answer is None:
+            return _Problem(f"結べる llm_invocation がありません（trace_id: {trace_id}）", False)
+        mismatch = _id_mismatch(answer, product_id, message_id)
+        if mismatch is not None:
+            return mismatch
+    else:
+        answer = answers.by_message(product_id, message_id)
+        if answer is None:
+            return _Problem(
+                f"結べる llm_invocation がありません（product_id: {product_id}, message_id: {message_id}）", False)
+    feedback_day = target_date_jst(parse_utc(p["timestamp"]))
+    if feedback_day != answer.target_date_jst:
+        return _Problem(
+            f"回答の日と違う日の feedback です（回答: {answer.target_date_jst.isoformat()}, "
+            f"feedback: {feedback_day.isoformat()}, trace_id: {answer.trace_id}）", True)
+    return None
+
+
+def _id_mismatch(answer: ContentRecord, product_id: str, message_id: str | None) -> _Problem | None:
+    """結んだ回答と product_id・message_id が同じか。値は identity（judge_result は直下）から取る。"""
+    for name, mine, theirs in (("product_id", product_id, answer.product_id),
+                               ("message_id", message_id, answer.message_id)):
+        if mine != theirs:
+            return _Problem(
+                f"{name} が llm_invocation と違います（trace_id: {answer.trace_id}, "
+                f"llm_invocation: {theirs}, この行: {mine}）", True)
+    return None
 
 
 def _save_feedback(feedbacks: FeedbackRepository, key: str, p: Payload) -> None:
@@ -105,7 +203,7 @@ def _score(
     scoring: ScoringConfig,
     key: str,
     p: Payload,
-    invocations: Mapping[str, Payload],
+    answers: _Answers,
     result: IngestResult,
 ) -> None:
     raw = parse_judge_result(p)
@@ -113,8 +211,8 @@ def _score(
     if isinstance(outcome, ScoringError):
         result.scoring_errors.append(f"{outcome.trace_id} {outcome.kind} {outcome.detail}")
         return
-    inv = invocations.get(raw.trace_id, {})
-    ts = parse_utc(inv["timestamp"]) if inv else raw.evaluated_at_utc
+    answer = answers.by_trace(raw.trace_id)  # 結べることは _check_linkage で確かめ済み
+    ts = answer.timestamp_utc if answer else raw.evaluated_at_utc
     qc_scores = {qc: s for qc, s in outcome.qc_scores.items() if s is not None}
     r = outcome.result
     record = EvaluationRecord(
@@ -126,8 +224,8 @@ def _score(
         qc_reasons={qc: j.reason for qc, j in raw.qc_results.items()}, qc_eligible=outcome.qc_eligible,
         config_version=outcome.config_version,
         judge_model_id=raw.judge_model_id, judge_prompt_version=raw.judge_prompt_version,
-        model_id=inv.get("model", {}).get("model_id"),
-        prompt_version=inv.get("model", {}).get("prompt_version"),
+        model_id=answer.model_id if answer else None,
+        prompt_version=answer.prompt_version if answer else None,
     )
     evaluations.save(record)
     benchmark.save_pool_entry(BenchmarkPoolEntry(
