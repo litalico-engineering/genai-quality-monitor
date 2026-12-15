@@ -128,5 +128,19 @@ class DedupTest(_Base):
         self.assertIsNotNone(self.run.evaluations.get(jr["trace_id"]))
 
 
+class LinkTest(_Base):
+    """振り分けと紐付けの段（4-a〜4-j）。D-98 の分は test_ingest_linkage.py。"""
+
+    def test_4h_feedback_without_evaluation_is_counted(self) -> None:
+        # 回答と 👎 はあるが評価が無い（msg-104 の評価を抜く）。保存はして、件数を出す（F11・D-34）
+        r = self.run(INV + FB + JR[:3])
+        self.assertEqual((r.ingested.get("feedback"), r.feedback_without_evaluation), (4, 1))
+
+    def test_4h_evaluation_later_in_the_same_run_is_counted_as_linked(self) -> None:
+        # 同じ実行で後から来た評価にも結ぶ（評価をすべて保存した後に数える）
+        r = self.run(INV + FB + JR)
+        self.assertEqual(r.feedback_without_evaluation, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

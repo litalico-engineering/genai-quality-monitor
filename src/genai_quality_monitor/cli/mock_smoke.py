@@ -82,6 +82,7 @@ def main(argv: list[str] | None = None) -> int:
           f"不正 {result.source_rejected} 件 / 紐付けで落とした行 {len(result.linkage_rejected)} 件")
     for line in result.linkage_rejected:
         print(f"  {line}")
+    print(f"[Ingest] 評価の無い人間評価 {result.feedback_without_evaluation} 件（集計・レポートに出ない）")
     print(f"[Scoring] 評価 {result.scored} 件を保存（Config {scoring.config_version}）/ "
           f"算出エラー {len(result.scoring_errors)} 件")
     for err in result.scoring_errors:
