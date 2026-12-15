@@ -12,6 +12,18 @@
 
 ---
 
+## 0. 終了条件とテスト結果の対応（まとめ）
+
+| # | 終了条件 | 説明している節 | 対応するテスト | 結果 |
+|---|---|---|---|---|
+| ① | 契約スキーマに基づくデータがどういうものかを JSONL で示せている | §2 データ | `ContractDataTest` cw01・cw02、CLI `validate_events` | 2 / 2 ok、違反 0 件 → §6-1 |
+| ② | データのどの部分が契約スキーマのどの部分にもとづいているかを示せている | §3 対応表 | `ContractDataTest` cw03 | ok → §6-2 |
+| ③ | 変換ステップがどのような条件でスコア化しているかをコードで説明できている（3段階ごと） | §4 変換の3段階 | `ConversionRulesTest` cw10（①）・cw11（②）・cw12（③） | 3 / 3 ok → §6-3 |
+| ④ | スコア化されたものに対して、どのような式で算出されているかをコードで説明できている | §5 算出式 | `ScoreFormulaTest` cw20〜cw24 | 5 / 5 ok → §6-4 |
+| ⑤ | 集計用 DB とベンチマーク回帰用 DB にすべてのデータが紐づけたまま格納されている | §6-5 SQL と結果の表 | `StorageLinkageTest` cw30〜cw36 | 7 / 7 ok → §6-5 |
+
+合計 18 / 18 ok。既存のテストを含めた 634 件もすべて ok（2026-12-15 実行）。
+
 ## 1. 全体の流れ
 
 色は層を表す。青＝契約（入力）、オレンジ＝コア（変換・スコア）、緑＝保存先。
@@ -217,34 +229,93 @@ adjusted_score = max(0.0, score)                  （compute_total_score L64-72�
 
 ---
 
-## 6. テスト結果
+## 6. テスト結果（終了条件ごと）
 
-### 6-1. 実行したコマンドと結果
+テストのクラスは終了条件にそろえてある。条件ごとに、クラスを1つ指定して単独で流せる。
+
+### 6-1. 終了条件①「契約スキーマに基づくデータがどういうものかを JSONL で示せている」
+
+示すもの: §2 の4件（[data/mock_input/core_walkthrough/](../../../data/mock_input/core_walkthrough/)）
+テスト: `ContractDataTest` の cw01・cw02、CLI `validate_events`
+
+| テスト | 確かめていること | 結果 |
+|---|---|---|
+| CLI `validate_events` | 3ファイル12行すべてが契約スキーマに合う | 違反 0 件（終了コード 0） |
+| cw01 `every_line_conforms_to_its_contract` | 1行ずつ、event_type に合ったスキーマ（llm-invocation-v1 / feedback-v1 / judge-result-v0）で検証して違反が無い | ok |
+| cw02 `four_cases_each_have_all_three_events` | 4件それぞれに llm_invocation・feedback・judge_result が1件ずつある | ok |
 
 ```
 $ .venv/bin/python -m genai_quality_monitor.cli.validate_events data/mock_input/core_walkthrough
-違反 0 件                                    （終了コード 0）
-
-$ .venv/bin/python -m unittest tests.test_core_walkthrough -v
-Ran 18 tests ... OK
-
-$ .venv/bin/python -m unittest discover -s tests -t .
-Ran 634 tests ... OK                         （既存のテストも壊れていない）
+違反 0 件
 ```
 
-### 6-2. 終了条件とテストの対応
+### 6-2. 終了条件②「データのどの部分が契約スキーマのどの部分にもとづいているかを示せている」
 
-| 終了条件 | テストのクラス | 確かめていること |
+示すもの: §3 の対応表（フィールド → スキーマの定義 → 必須か → 格納先の列）
+テスト: `ContractDataTest` の cw03（対応表の「紐付けキー」の行が実データで成り立つことの裏付け）
+
+| テスト | 確かめていること | 結果 |
 |---|---|---|
-| データを JSONL で示す | `ContractDataTest` cw01-02 | 12行すべてが契約スキーマに違反0で合う。4件それぞれに3種のデータがそろっている |
-| どこが契約のどこに当たるか | `ContractDataTest` cw03（対応表は §3） | llm_invocation と feedback の (product_id, message_id, trace_id) が一致し、judge_result とも一致する |
-| 変換の3段階 | `ConversionRulesTest` cw10-12 | ① ラベル → 点が §4 の表どおり。② 5つとも算出対象。③ 重みはすべて 1.0 |
-| 算出式 | `ScoreFormulaTest` cw20-24 | ④ が致命的な劣化でだけ発動する。⑤ の値が §5 の表どおり（試算 −4.0 を含む）。総合スコアと unclamped が一致する。score_one が同じ結果を出す |
-| DB に紐付けたまま格納 | `StorageLinkageTest` cw30-36 | 下の 6-3 |
+| cw03 `link_keys_match_across_events` | llm_invocation と feedback の `identity` の (product_id, message_id, trace_id) が一致し、judge_result の (product_id, message_id, trace_id) とも一致する | ok |
 
-### 6-3. DB の紐付けの確認（`StorageLinkageTest`）
+```
+$ .venv/bin/python -m unittest tests.test_core_walkthrough.ContractDataTest -v
+test_cw01_every_line_conforms_to_its_contract ... ok
+test_cw02_four_cases_each_have_all_three_events ... ok
+test_cw03_link_keys_match_across_events ... ok
+Ran 3 tests ... OK
+```
 
-本番と同じ順（契約検証 → 取り込み → スコア算出 → 保存）で一時 SQLite に流し、次の SQL で4表を結ぶ。どこかで紐付けが切れていれば、その行が欠ける。
+対応表のうち、テストで確かめていないもの（スキーマのパスの読み方そのもの）は §3 の記述で示す。
+
+### 6-3. 終了条件③「変換ステップがどのような条件でスコア化しているかをコードで説明できている（3段階ごと）」
+
+示すもの: §4（conversion.py の行リンクと、条件 → 値の表）
+テスト: `ConversionRulesTest`（本物の [config/mock/scoring.yaml](../../../config/mock/scoring.yaml) を読んで動かす）
+
+| 段階 | テスト | 確かめていること | 結果 |
+|---|---|---|---|
+| ① 正規化 | cw10 `rule1_normalize_maps_labels_to_scores` | マッピングが OK=4.0 / warning=2.0 / critical=0.0 で、4件のラベルが §5 の表の s のとおりの点になる | ok |
+| ② 算出対象 | cw11 `rule2_all_qcs_are_eligible` | QC-01〜05 がすべて算出対象（true） | ok |
+| ③ 重み | cw12 `rule3_all_weights_are_one` | QC-01〜05 の重みがすべて 1.0 | ok |
+
+```
+$ .venv/bin/python -m unittest tests.test_core_walkthrough.ConversionRulesTest -v
+test_cw10_rule1_normalize_maps_labels_to_scores ... ok
+test_cw11_rule2_all_qcs_are_eligible ... ok
+test_cw12_rule3_all_weights_are_one ... ok
+Ran 3 tests ... OK
+```
+
+### 6-4. 終了条件④「スコア化されたものに対して、どのような式で算出されているかをコードで説明できている」
+
+示すもの: §5（scoring.py の行リンク、式、4件の計算過程）
+テスト: `ScoreFormulaTest`
+
+| テスト | 確かめていること | 結果 |
+|---|---|---|
+| cw20 `hard_gate_fires_only_on_critical` | ④ ハードゲートは致命的な劣化（msg-104）でだけ発動する | ok |
+| cw21 `penalty_formula_values` | ⑤ `4.0 − 0.5 × Σ w(4−s)²` の値が 4.0 / 2.0 / 0.0 / −4.0（試算） | ok |
+| cw22 `total_score` | 総合スコア（adjusted・flat）が 4.0 / 2.0 / 0.0 / 0.0、unclamped が 4.0 / 2.0 / 0.0 / None | ok |
+| cw23 `multi_degradation_and_critical_differ_only_by_gate` | 複数項目の劣化と致命的な劣化は同じ 0.0 点で、hard_gate と unclamped だけが違う | ok |
+| cw24 `score_one_runs_the_same_steps` | 1件の入口 score_one が ①〜⑤ を通して同じ結果を出す | ok |
+
+```
+$ .venv/bin/python -m unittest tests.test_core_walkthrough.ScoreFormulaTest -v
+test_cw20_hard_gate_fires_only_on_critical ... ok
+test_cw21_penalty_formula_values ... ok
+test_cw22_total_score ... ok
+test_cw23_multi_degradation_and_critical_differ_only_by_gate ... ok
+test_cw24_score_one_runs_the_same_steps ... ok
+Ran 5 tests ... OK
+```
+
+### 6-5. 終了条件⑤「集計用 DB とベンチマーク回帰用 DB にすべてのデータが紐づけたまま格納されているか」
+
+示すもの: 下の SQL と結果の表
+テスト: `StorageLinkageTest`（本番と同じ順に、契約検証 → 取り込み → スコア算出 → 保存を一時 SQLite に流す）
+
+集計用 DB は evaluations・feedbacks、ベンチマーク回帰用 DB は benchmark_pool。本文の contents（既存基盤の模擬）も含めて、次の SQL で4表を結ぶ。どこかで紐付けが切れていれば、その行が欠ける。
 
 ```sql
 FROM contents c
@@ -262,17 +333,37 @@ JOIN feedbacks      f ON f.product_id = e.product_id AND f.message_id = e.messag
 | msg-103 | …CDE03 | answer-model-v1 / v1.0.0 | judge-model-v1 / j1 | mock-v1 | 2,4,4,2,4 | 0.0 | 0.0 | 0 | 0.0 | 0.0 | thumbs_down |
 | msg-104 | …CDE04 | answer-model-v1 / v1.0.0 | judge-model-v1 / j1 | mock-v1 | 4,0,4,4,4 | 0.0 | 0.0 | **1** | **None** | 0.0 | thumbs_down |
 
-テストごとの確認内容:
+| テスト | 確かめていること | 結果 |
+|---|---|---|
+| cw30 `every_event_is_ingested_and_scored` | 契約違反で落ちた行 0。取り込み件数は 4 / 4 / 4、スコア化 4、重複 0、算出エラー 0 | ok |
+| cw31 `each_table_has_four_rows` | contents・evaluations・feedbacks・benchmark_pool がどれも4行 | ok |
+| cw32 `all_four_join_without_loss` | 4表を結んでも4件そろう（欠けも重複もない） | ok |
+| cw33 `keys_and_versions_stay_linked` | trace_id・message_id・product_id が全表で一致する。回答側の版（model_id・prompt_version）は llm_invocation から取られ、contents・evaluations・benchmark_pool に同じ値で入る。Judge の版と config_version も入る | ok |
+| cw34 `scores_are_stored_as_expected` | Judge の生ラベル、qc_scores、総合スコア、ハードゲート、unclamped、rating が期待どおり | ok |
+| cw35 `benchmark_pool_keeps_the_same_scores` | ベンチマーク回帰用 DB の基準値（base_*）が evaluations と同じ値。後で新しい Judge や Config の結果と比べる元になる | ok |
+| cw36 `repository_join_attaches_exactly_its_own_feedback` | リポジトリの結合関数 [list_evaluations_with_feedback](../../../src/genai_quality_monitor/adapters/mock/sqlite_repositories.py#L227-L259) でも、各評価に自分の feedback がちょうど1件付く | ok |
 
-| テスト | 確かめていること |
-|---|---|
-| cw30 | 契約違反で落ちた行 0。取り込み件数は 4 / 4 / 4、スコア化 4、重複 0、算出エラー 0 |
-| cw31 | contents・evaluations・feedbacks・benchmark_pool がどれも4行 |
-| cw32 | 4表を結んでも4件そろう（欠けも重複もない） |
-| cw33 | trace_id・message_id・product_id が全表で一致する。回答側の版（model_id・prompt_version）は llm_invocation から取られ、contents・evaluations・benchmark_pool に同じ値で入る。Judge の版と config_version も入る |
-| cw34 | Judge の生ラベル、qc_scores、総合スコア、ハードゲート、unclamped、rating が期待どおり |
-| cw35 | benchmark_pool の基準値（base_*）が evaluations と同じ値。後で新しい Judge や Config の結果と比べる元になる |
-| cw36 | リポジトリの結合関数 [list_evaluations_with_feedback](../../../src/genai_quality_monitor/adapters/mock/sqlite_repositories.py#L227-L259) でも、各評価に自分の feedback がちょうど1件付く |
+```
+$ .venv/bin/python -m unittest tests.test_core_walkthrough.StorageLinkageTest -v
+test_cw30_every_event_is_ingested_and_scored ... ok
+test_cw31_each_table_has_four_rows ... ok
+test_cw32_all_four_join_without_loss ... ok
+test_cw33_keys_and_versions_stay_linked ... ok
+test_cw34_scores_are_stored_as_expected ... ok
+test_cw35_benchmark_pool_keeps_the_same_scores ... ok
+test_cw36_repository_join_attaches_exactly_its_own_feedback ... ok
+Ran 7 tests ... OK
+```
+
+### 6-6. 全体
+
+```
+$ .venv/bin/python -m unittest tests.test_core_walkthrough
+Ran 18 tests ... OK
+
+$ .venv/bin/python -m unittest discover -s tests -t .
+Ran 634 tests ... OK                         （既存のテストも壊れていない）
+```
 
 ---
 
