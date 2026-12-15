@@ -85,6 +85,23 @@ class ContractExceptionTest(unittest.TestCase):
         events = list(LocalFileEventSource(self.dir / "staged").read())
         self.assertEqual([e.source for e in events], ["feedbacks.jsonl:1", "feedbacks.jsonl:2"])
 
+    def test_1g_non_string_event_type_is_a_violation_not_a_crash(self) -> None:
+        for value in ([], {}, ["feedback"]):
+            with self.subTest(event_type=value):
+                row = copy.deepcopy(FB[0])
+                row["event_type"] = value
+                violations = self.validator.validate(row)
+                # 知らない種別と同じく event-v1 にかかり、どの枝にも当てはまらない違反になる
+                self.assertEqual([v.path for v in violations], [""])
+
+    def test_1g_other_lines_are_still_kept(self) -> None:
+        row = copy.deepcopy(FB[0])
+        row["event_type"] = []
+        rejected, kept = self._stage([_line(row), _line(FB[1])])
+        self.assertEqual(len(rejected), 1)
+        self.assertTrue(rejected[0].startswith("feedbacks.jsonl:1 (root) "))
+        self.assertEqual([r["identity"]["message_id"] for r in kept], ["msg-102"])
+
 
 if __name__ == "__main__":
     unittest.main()

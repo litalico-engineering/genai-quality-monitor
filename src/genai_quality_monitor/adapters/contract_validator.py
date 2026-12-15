@@ -71,7 +71,9 @@ class ContractValidator:
     def validate(self, payload: Any) -> list[SchemaViolation]:
         """違反の一覧を返す。違反が無ければ空。並びは項目の場所の順で決まる。"""
         event_type = payload.get("event_type") if isinstance(payload, Mapping) else None
-        uri = SCHEMA_ID_BY_EVENT_TYPE.get(event_type, EVENT_SCHEMA_ID)
+        # 文字列でない event_type（配列・オブジェクトなど）は知らない種別と同じに扱う。そのまま辞書を引くと
+        # 配列は TypeError になり、1行の誤りで全体が止まるため（D-28・D-85）
+        uri = SCHEMA_ID_BY_EVENT_TYPE.get(event_type, EVENT_SCHEMA_ID) if isinstance(event_type, str) else EVENT_SCHEMA_ID
         validator = self._validators.get(uri, self._validators[EVENT_SCHEMA_ID])
         violations = [
             SchemaViolation(
