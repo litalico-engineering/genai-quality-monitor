@@ -134,18 +134,26 @@ class IdempotencyKeyTest(unittest.TestCase):
         key = compute_idempotency_key("judge_result", judge("2026-11-26t01:00:00z"))
         self.assertEqual(key, f"judge_result#t1#{TS}")
 
-    def test_ik18_id_with_separator_or_other_chars_is_error(self) -> None:
-        # 区切りの # や / が入ると別のイベントが同じキーになる。許すのは英数字・_・-（D-79・D-87）
-        self.assertKeyError("judge_result", judge(TS, trace_id="t#1"), "trace_id に使えない文字があります（値: 't#1'）")
+    def test_ik18_separators_in_ids_are_escaped(self) -> None:
+        # 区切りの # や / は置き換えてキーに入れる。% を先に置き換える（D-94。D-87 を変更）
+        self.assertEqual(compute_idempotency_key("judge_result", judge(TS, trace_id="t#1")), f"judge_result#t%231#{TS}")
         cases = [
-            ({"product_id": "p/m", "message_id": "x"}, "identity.product_id に使えない文字があります（値: 'p/m'）"),
-            ({"product_id": "p", "message_id": "m/x"}, "identity.message_id に使えない文字があります（値: 'm/x'）"),
-            ({"product_id": "p", "message_id": "m\n"}, "identity.message_id に使えない文字があります（値: 'm\\n'）"),
-            ({"product_id": "p", "message_id": 1}, "identity.message_id に使えない文字があります（値: 1）"),
+            ({"product_id": "p/m", "message_id": "x"}, f"feedback#p%2Fm/x#{TS}"),
+            ({"product_id": "p", "message_id": "m/x"}, f"feedback#p/m%2Fx#{TS}"),
+            ({"product_id": "p", "message_id": "m%2Fx"}, f"feedback#p/m%252Fx#{TS}"),  # 元の % と区別できる
+            ({"product_id": "p.a", "message_id": "メッセージ 1\n"}, f"feedback#p.a/メッセージ 1\n#{TS}"),  # ほかは置き換えない
         ]
-        for identity, message in cases:
+        for identity, key in cases:
             with self.subTest(identity=identity):
-                self.assertKeyError("feedback", {"identity": identity, "timestamp": TS}, message)
+                self.assertEqual(compute_idempotency_key("feedback", {"identity": identity, "timestamp": TS}), key)
+        # 置き換えの前は同じキーになっていた組が、別のキーになる
+        a = compute_idempotency_key("feedback", {"identity": {"product_id": "p/m", "message_id": "x"}, "timestamp": TS})
+        b = compute_idempotency_key("feedback", {"identity": {"product_id": "p", "message_id": "m/x"}, "timestamp": TS})
+        self.assertNotEqual(a, b)
+
+    def test_ik18b_non_string_id_is_error(self) -> None:
+        self.assertKeyError("feedback", {"identity": {"product_id": "p", "message_id": 1}, "timestamp": TS},
+                            "identity.message_id が文字列ではありません（値: 1）")
 
     def test_ik19_ids_in_canonical_form_are_accepted(self) -> None:
         payload = {"identity": {"product_id": "product-a", "message_id": "msg-1"}, "timestamp": TS}

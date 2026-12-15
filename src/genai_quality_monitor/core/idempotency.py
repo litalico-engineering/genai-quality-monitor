@@ -11,20 +11,16 @@ Conditional Write でこのキーの存在をチェックする。
 - judge_result（モック用の暫定イベント）は `evaluated_at` を timestamp とみなす
 - timestamp は RFC 3339 として読み、UTC の `Z` 付きにそろえてから使う（`+09:00` と `Z` の表記ゆれ対策）。
   小数秒は全桁を残す（D-86）
-- キーに入れる ID は英数字・`_`・`-` だけ（D-79 と同じ）。区切りの `#`・`/` が値に入ると、
-  別のイベントが同じキーになるため（D-87）
+- ID の形は確かめない（契約スキーマの検証が受け持つ: D-94）。キーに入れる ID は `%` → `%25`、`#` → `%23`、
+  `/` → `%2F` の順で置き換える。区切りの `#`・`/` が値に入っても、別のイベントが同じキーにならないため（D-94）
 """
 
 from __future__ import annotations
 
-import re
 from typing import Any, Mapping
 
 from .models import EventType
 from .timeutil import normalize_utc_iso
-
-_ID = re.compile(r"[A-Za-z0-9_-]+")
-
 
 class IdempotencyKeyError(ValueError):
     """冪等性キーを作るための項目が足りない・不正。"""
@@ -38,9 +34,10 @@ def _present(value: Any) -> bool:
 def _require_id(value: Any, name: str) -> str:
     if not _present(value):
         raise IdempotencyKeyError(f"{name} がありません")
-    if not isinstance(value, str) or not _ID.fullmatch(value):
-        raise IdempotencyKeyError(f"{name} に使えない文字があります（値: {value!r}）")
-    return value
+    if not isinstance(value, str):
+        raise IdempotencyKeyError(f"{name} が文字列ではありません（値: {value!r}）")
+    # % を先に置き換える。置き換えの後に現れる % と元の % を区別するため（D-94）
+    return value.replace("%", "%25").replace("#", "%23").replace("/", "%2F")
 
 
 def _normalize_ts(value: Any, name: str) -> str:
