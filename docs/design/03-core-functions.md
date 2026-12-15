@@ -1099,7 +1099,7 @@ flowchart TB
 | F7 | 現在時刻・基準日・`run_id`・実行日時は cli が決めて main に渡す | `mock_smoke` の中で `datetime.now()` を呼んでいる | 純粋でない値を main とコアから追い出し、テストで固定できるようにするため |
 | F8 | `EvaluationRecord`（`evaluations` テーブル）に Judge の出力形式（`judge_output_format`）を保存する。`config_change` は保存済みの生ラベル・判定理由・出力形式から `RawJudgeResult` を組み直して `score_one` に渡す | 出力形式を保存していない | 組み直すのに出力形式が要る。新 Config で形式を変えたときは `FORMAT_MISMATCH` として正しく見つかる |
 | F9 | `AlertRepository` ポートと `alerts`・`alert_runs` テーブルを作る（D-18・D-36 の追記、主キーと最新の実行の決め方は D-44）。`purge_before(cutoff)` は `target_date_jst < cutoff`（発火した日）の `alerts`・`alert_runs` を消す（D-83）。F6 と合わせて行う | ポート・テーブルが無い | daily とレポートの「アラート多発」で使う（DoD-5）。2章・3章の流れにあるのに TODO から漏れていた（D-39） |
-| F10 | `IngestLedger` に `purge_before` を足し、purge の対象に入れる（保持1年）。台帳に基準日の列を足し、`mark_ingested(key, event_type, target_date_jst)` で main が渡す（評価は評価の基準日、人間評価は人間評価の日付）。purge は `PurgeCutoffs.evaluations` を渡し、基準日がそれより前の行を消す（D-52） | `purge_before` が無い | 保持1年としているのに削除されない（D-39） |
+| F10 | `IngestLedger` に `purge_before` を足し、purge の対象に入れる（保持は評価と同じ。D-97 で90日）。台帳に基準日の列を足し、`mark_ingested(key, event_type, target_date_jst)` で main が渡す（評価は評価の基準日、人間評価は人間評価の日付）。purge は `PurgeCutoffs.evaluations` を渡し、基準日がそれより前の行を消す（D-52） | `purge_before` が無い | 保持1年としているのに削除されない（D-39） |
 | F11 | `EvaluationRepository` に `exists_for_message(product_id, message_id)` を足し、ingest のまとめに `feedback_without_evaluation` を足す | 対応する評価が無い 👎 を数える処理が無い | 集計・レポートに出ない 👎 の件数を取り込みのまとめで見せるため（D-34） |
 
 **単体テストで固定する挙動**（仕様どおりだが直感と違うもの。後から「バグでは」と直されないようにする: D-39）
