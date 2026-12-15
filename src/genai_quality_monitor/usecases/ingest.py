@@ -98,8 +98,8 @@ def run_ingest(
                 if problem.final:
                     ledger.mark_ingested(ev.idempotency_key, ev.event_type)
                 continue
-            ledger.mark_ingested(ev.idempotency_key, ev.event_type)
-            result.ingested[etype] = result.ingested.get(etype, 0) + 1
+            # 台帳には保存が終わってから載せる。採点に失敗した評価は載せず、Config を直して
+            # やり直せば取り込めるようにする（F3）
             if etype == EventType.LLM_INVOCATION:
                 answers.add(content_record_from_invocation(p))
                 if on_invocation is not None:
@@ -108,7 +108,10 @@ def run_ingest(
                 _save_feedback(feedbacks, ev.idempotency_key, p)
             else:
                 judged.add(p["trace_id"])
-                _score(evaluations, benchmark, scoring, ev.idempotency_key, p, answers, result)
+                if not _score(evaluations, benchmark, scoring, ev.idempotency_key, p, answers, result):
+                    continue
+            ledger.mark_ingested(ev.idempotency_key, ev.event_type)
+            result.ingested[etype] = result.ingested.get(etype, 0) + 1
     return result
 
 
@@ -205,12 +208,13 @@ def _score(
     p: Payload,
     answers: _Answers,
     result: IngestResult,
-) -> None:
+) -> bool:
+    """採点して保存できたら True。採点に失敗したら記録して False（台帳に載せない: F3）。"""
     raw = parse_judge_result(p)
     outcome = score_one(raw, resolve_product_config(scoring, raw.product_id))
     if isinstance(outcome, ScoringError):
         result.scoring_errors.append(f"{outcome.trace_id} {outcome.kind} {outcome.detail}")
-        return
+        return False
     answer = answers.by_trace(raw.trace_id)  # 結べることは _check_linkage で確かめ済み
     ts = answer.timestamp_utc if answer else raw.evaluated_at_utc
     qc_scores = {qc: s for qc, s in outcome.qc_scores.items() if s is not None}
@@ -235,3 +239,4 @@ def _score(
         config_version=outcome.config_version, model_id=record.model_id, prompt_version=record.prompt_version,
     ))
     result.scored += 1
+    return True

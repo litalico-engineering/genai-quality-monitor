@@ -107,5 +107,26 @@ class KeyTest(_Base):
         self.assertTrue(self.run.ledger.is_ingested("feedback#product-a/msg%2F101#2026-11-22T01:10:00Z"))
 
 
+class DedupTest(_Base):
+    """重複排除の段（3-a〜3-g）。"""
+
+    def test_3g_scoring_error_is_not_in_ledger_and_retried_after_config_fix(self) -> None:
+        # Config に無い QC が入った評価は採点に失敗する。台帳に載せないので、Config を直せば取り込める（F3）
+        jr = copy.deepcopy(JR[0])
+        jr["qc_results"]["QC-06"] = {"label": "OK", "reason": None}
+        r1 = self.run(INV + [jr] + JR[1:])
+        self.assertEqual((len(r1.scoring_errors), r1.scored), (1, 3))
+        self.assertFalse(self.run.ledger.is_ingested(f"judge_result#{jr['trace_id']}#2026-11-22T01:05:00Z"))
+        self.assertEqual(r1.ingested.get("judge_result"), 3)  # 採点に失敗した件は取り込みに数えない
+
+        raw = copy.deepcopy(SCORING_RAW)
+        raw["config_version"] = "mock-v1-qc06"
+        raw["defaults"]["eligible"]["QC-06"] = True
+        raw["defaults"]["weights"]["QC-06"] = 1.0
+        r2 = self.run(INV + [jr] + JR[1:], scoring=validate_scoring_config(raw))
+        self.assertEqual((r2.scoring_errors, r2.scored, r2.duplicates), ([], 1, 7))
+        self.assertIsNotNone(self.run.evaluations.get(jr["trace_id"]))
+
+
 if __name__ == "__main__":
     unittest.main()
