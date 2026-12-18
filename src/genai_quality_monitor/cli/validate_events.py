@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Iterator, TextIO
 
 from ..adapters.contract_validator import ContractValidator, SchemaViolation
+from ..adapters.jsonl_lines import iter_jsonl_lines
 
 DEFAULT_SCHEMA_DIR = Path("schemas")
 
@@ -35,19 +36,18 @@ def iter_violations(
 ) -> Iterator[tuple[str, SchemaViolation]]:
     """(ファイル名:行番号, 違反) を順に返す。"""
     for file in _jsonl_files(paths):
-        with file.open(encoding="utf-8") as f:
-            for lineno, line in enumerate(f, start=1):
-                text = line.strip()
-                if not text:
-                    continue
-                source = f"{file}:{lineno}"
-                try:
-                    payload = json.loads(text)
-                except json.JSONDecodeError as e:
-                    yield source, SchemaViolation("", f"JSON として読めません: {e.msg}")
-                    continue
-                for v in validator.validate(payload):
-                    yield source, v
+        for line in iter_jsonl_lines(file):
+            source = f"{file}:{line.lineno}"
+            if line.text is None:
+                yield source, SchemaViolation("", line.error or "")
+                continue
+            try:
+                payload = json.loads(line.text)
+            except json.JSONDecodeError as e:
+                yield source, SchemaViolation("", f"JSON として読めません: {e.msg}")
+                continue
+            for v in validator.validate(payload):
+                yield source, v
 
 
 def run(paths: list[Path], schema_dir: Path, out: TextIO) -> int:

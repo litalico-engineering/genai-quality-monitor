@@ -22,6 +22,8 @@ from typing import Any, Mapping
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
+from .jsonl_lines import iter_jsonl_lines
+
 EVENT_SCHEMA_ID = "urn:litalico:ai-quality:event:1.0"
 
 SCHEMA_ID_BY_EVENT_TYPE: Mapping[str, str] = {
@@ -69,7 +71,9 @@ class ContractValidator:
     def validate(self, payload: Any) -> list[SchemaViolation]:
         """違反の一覧を返す。違反が無ければ空。並びは項目の場所の順で決まる。"""
         event_type = payload.get("event_type") if isinstance(payload, Mapping) else None
-        uri = SCHEMA_ID_BY_EVENT_TYPE.get(event_type, EVENT_SCHEMA_ID)
+        # 文字列でない event_type（配列・オブジェクトなど）は知らない種別と同じに扱う。そのまま辞書を引くと
+        # 配列は TypeError になり、1行の誤りで全体が止まるため（D-28・D-85）
+        uri = SCHEMA_ID_BY_EVENT_TYPE.get(event_type, EVENT_SCHEMA_ID) if isinstance(event_type, str) else EVENT_SCHEMA_ID
         validator = self._validators.get(uri, self._validators[EVENT_SCHEMA_ID])
         violations = [
             SchemaViolation(
@@ -94,17 +98,19 @@ def stage_valid_lines(input_dir: Path, staged_dir: Path, validator: ContractVali
         if file.name.startswith("benchmark_"):
             continue
         kept: list[str] = []
-        for lineno, line in enumerate(file.read_text(encoding="utf-8").splitlines(), start=1):
-            if not line.strip():
+        for line in iter_jsonl_lines(file):
+            where = f"{file.name}:{line.lineno}"
+            if line.text is None:
+                rejected.append(f"{where} (root) {line.error}")
                 continue
             try:
-                violations = validator.validate(json.loads(line))
+                violations = validator.validate(json.loads(line.text))
             except json.JSONDecodeError as e:
-                rejected.append(f"{file.name}:{lineno} (root) {e.msg}")
+                rejected.append(f"{where} (root) {e.msg}")
                 continue
             if violations:
-                rejected.extend(f"{file.name}:{lineno} {v.path or '(root)'} {v.message}" for v in violations)
+                rejected.extend(f"{where} {v.path or '(root)'} {v.message}" for v in violations)
                 continue
-            kept.append(line)
+            kept.append(line.text)
         (staged_dir / file.name).write_text("".join(f"{x}\n" for x in kept), encoding="utf-8")
     return rejected
