@@ -656,7 +656,7 @@ def build_daily_report(inp: DailyReportInput) -> Report
 
 | 関数 | シグネチャ | 規則 | 状態 |
 |---|---|---|---|
-| `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。timestamp は RFC 3339 の date-time として読み、UTC の `Z` 付きにそろえ、小数秒は全桁を残す（末尾の 0 は落とす: D-86）。ID の形は確かめない（契約スキーマの検証が受け持つ: D-94）。キーに入れる ID は `%` → `%25`、`#` → `%23`、`/` → `%2F` の順で置き換える（区切りの `#`・`/` が値に入っても、別のイベントが同じキーにならないため。英数字・`_`・`-`・`.` の ID は変わらない: D-94。D-87 を変更）。`feedback` で `trace_id` が無い（null）ときは、捨てずに **`feedback#{product_id}/{message_id}#{UTC に正規化した timestamp}`** を使う（ADR 0001 6章・8章の暫定。本番の形は U11 で確認する。D-29）。それでも必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み（D-94 の置き換えはこれから） |
+| `compute_idempotency_key` | `(event_type: str, payload: Mapping[str, Any]) -> str` | キーは `{event_type}#{trace_id}#{UTC に正規化した timestamp}`（ADR S2）。timestamp は RFC 3339 の date-time として読み、UTC の `Z` 付きにそろえ、小数秒は全桁を残す（末尾の 0 は落とす: D-86）。ID の形は確かめない（契約スキーマの検証が受け持つ: D-94）。キーに入れる ID は `%` → `%25`、`#` → `%23`、`/` → `%2F` の順で置き換える（区切りの `#`・`/` が値に入っても、別のイベントが同じキーにならないため。英数字・`_`・`-`・`.` の ID は変わらない: D-94。D-87 を変更）。`feedback` で `trace_id` が無い（null）ときは、捨てずに **`feedback#{product_id}/{message_id}#{UTC に正規化した timestamp}`** を使う（ADR 0001 6章・8章の暫定。本番の形は U11 で確認する。D-29）。それでも必要な項目が無ければ `IdempotencyKeyError`。キーを作れないイベントは、`EventSource` の実装が `RejectedEvent` にして `rejected()` で返す（F1・D-28） | 🟧 実装済み（D-94 の置き換えを含む） |
 | `target_date_jst` | `(dt: datetime) -> date` | UTC の日時を JST の日付（基準日の判定に使う）にする。`datetime` でなければ `CoreInputError(NOT_A_DATE)`、タイムゾーンの無い日時（`utcoffset()` が `None`）は `ValueError`（文言は 3-15、D-25 R1・D-88） | 🟧 実装済み |
 | `purge_cutoffs` | `(today: date, cfg: DetectionConfig) -> PurgeCutoffs` | 評価・人間評価・アラートは **`today − 366 × retention_years` 日**、テストセットは `today − pool_retention_days`（90日）。どちらも日数で数える。各リポジトリの `purge_before` は「この日より前」を消すので、前日（基準日）から数えて、評価・人間評価・アラートは 366 × `retention_years` 日分、テストセットは `pool_retention_days` 日分が残る。1年を 366 日で数えるのは、2/29 をまたいでも1年分を必ず残すため（閏日をまたがなければ1年と1日が残る: D-81）。`IngestLedger.purge_before` には `evaluations` の日付を渡し、台帳に記録した基準日で消す（F10・D-52）。`AlertRepository.purge_before` には `alerts` の日付を渡し、アラートが発火した日（`alerts`・`alert_runs` の `target_date_jst`。検知の基準日）で消す（F9・D-83）。エラー: `today` が `date` でなければ（時刻付きの `datetime` も）`CoreInputError(NOT_A_DATE)`（データを消す基準なので D-48 の例外にする: D-84）。日数・年数は検証済みなので確かめない（D-48） | 🟧 実装済み |
 | `pool_since` | `(base_date: date, cfg: DetectionConfig) -> date` | 回帰の件を選ぶ起点（`sample_pool` の `since`）。`base_date − (pool_retention_days − 1)` で、基準日を含めて `pool_retention_days` 日分になる。`purge_cutoffs(基準日の翌日).benchmark_pool` と同じ日になる（D-46・D-82）。エラーはなし（`purge_cutoffs` と同じ: D-48） | 🟧 実装済み |
@@ -1093,7 +1093,7 @@ flowchart TB
 |---|---|---|---|
 | F1 | 生イベントの詰め替え（正本スキーマ → `FeedbackRecord`、Judge の出力 → `RawJudgeResult`）と冪等性キーの作成は、`EventSource` の実装（アダプタ）が行う。`EventSource.read()` は詰め替え済みの値とキーを返す。スキーマ違反やキーを作れないイベントは `read()` に含めず、`rejected()` で返す。main は件数を取り込みのまとめに出すだけで、検証はしない（D-28） | `read()` は `RawEvent`（payload のまま）を返し、詰め替えは `mock_smoke` が行っている。キーはアダプタが作っている | 外部の形式を知るのはアダプタの責務（R7）。キーの計算自体はコアの純粋関数 `compute_idempotency_key` で、アダプタがそれを呼ぶ |
 | F2 | 評価の基準日は **回答の日時**（`ContentStore` の `timestamp_utc`）で決める。回答の記録が無ければ Judge の評価日時を使う。回答側モデル・プロンプト版も `ContentStore` から取る。`llm_invocation` を `ContentStore` に入れるのは既存基盤の仕事で、モックではスモーク・テストの準備処理が代わりに行う。**入れるのは取り込みの前**で、ingest は本文を書かない。本文が無く評価日時で代えた件は `missing_content` として数える（D-27） | `mock_smoke` が `llm_invocation` を読んで本文を入れ、評価に回答日時を付けている | 劣化は「いつの回答が悪かったか」で見るため。本文と回答の記録は既存基盤が持つ（R4） |
-| F3 | `ScoringError` の件は台帳に記録しない。保存が全部終わってから台帳に記録する | `mark_ingested` を最初に呼んでいる | Config を直して ingest をやり直せば取り込めるようにするため。保存の途中で落ちてもやり直せる（保存は `trace_id` で重複しない） |
+| F3 | `ScoringError` の件は台帳に記録しない。保存が全部終わってから台帳に記録する | 実装済み | Config を直して ingest をやり直せば取り込めるようにするため。保存の途中で落ちてもやり直せる（保存は `trace_id` で重複しない） |
 | F4 | `resolve_product_config` は main がプロダクトごとに1回だけ呼び、結果を使い回す | — | 純粋関数なので何度呼んでも同じ結果。毎件呼ぶ必要がない |
 | F5 | daily が読む期間は `2 × window_days` 日（14日）。[2章](02-hexagonal-architecture.md) の「15日分」は14日分に直した | `mock_smoke` は基準日1日分だけ | 判定に使うのは14日分（D-2） |
 | F6 | 回帰結果に `product_id`（テストセットの entry から取る。新スコアと違えば `PRODUCT_MISMATCH`: D-51）を持たせ、`BenchmarkRepository` に「期間とプロダクトで回帰結果を読む」メソッドを足す | 実装済み（`list_run_results_between(first, last, product_id)`。期間は実行日時の JST の日付: D-96） | プロダクトごとのレポートに直近90日の回帰結果を載せるため（D-11） |
@@ -1101,7 +1101,7 @@ flowchart TB
 | F8 | `EvaluationRecord`（`evaluations` テーブル）に Judge の出力形式（`judge_output_format`）を保存する。`config_change` は保存済みの生ラベル・判定理由・出力形式から `RawJudgeResult` を組み直して `score_one` に渡す | 出力形式を保存していない | 組み直すのに出力形式が要る。新 Config で形式を変えたときは `FORMAT_MISMATCH` として正しく見つかる |
 | F9 | `AlertRepository` ポートと `alerts`・`alert_runs` テーブルを作る（D-18・D-36 の追記、主キーと最新の実行の決め方は D-44）。`purge_before(cutoff)` は `target_date_jst < cutoff`（発火した日）の `alerts`・`alert_runs` を消す（D-83）。F6 と合わせて行う | ポート・テーブルが無い | daily とレポートの「アラート多発」で使う（DoD-5）。2章・3章の流れにあるのに TODO から漏れていた（D-39） |
 | F10 | `IngestLedger` に `purge_before` を足し、purge の対象に入れる（保持は評価と同じ。D-97 で90日）。台帳に基準日の列を足し、`mark_ingested(key, event_type, target_date_jst)` で main が渡す（評価は評価の基準日、人間評価は人間評価の日付）。purge は `PurgeCutoffs.evaluations` を渡し、基準日がそれより前の行を消す（D-52） | `purge_before` が無い | 保持1年としているのに削除されない（D-39） |
-| F11 | `EvaluationRepository` に `exists_for_message(product_id, message_id)` を足し、ingest のまとめに `feedback_without_evaluation` を足す | 対応する評価が無い 👎 を数える処理が無い | 集計・レポートに出ない 👎 の件数を取り込みのまとめで見せるため（D-34） |
+| F11 | `EvaluationRepository` に `exists_for_message(product_id, message_id)` を足し、ingest のまとめに `feedback_without_evaluation` を足す | 実装済み | 集計・レポートに出ない 👎 の件数を取り込みのまとめで見せるため（D-34） |
 | F12 | ingest で3種を trace_id で結べるかを確かめ、結べない行は落として `linkage_rejected` に理由を出す。`ContentStore` に `find_by_message(product_id, message_id)` を足す（D-98） | 実装済み | SDK 側で trace_id の扱いが漏れても、別の回答の評価・人間評価を集計に入れないため |
 
 **単体テストで固定する挙動**（仕様どおりだが直感と違うもの。後から「バグでは」と直されないようにする: D-39）
@@ -1250,7 +1250,7 @@ class CoreInputError(ValueError):
 | 日時として読めない（文字列でない値、RFC 3339 の date-time の形でない値、存在しない日時、UTC にすると 1〜9999 年の外に出る日時: D-85・D-86） | `{項目名} が不正な日時です（値: {値}）` |
 | ID（`trace_id`・`identity.product_id`・`identity.message_id`）が文字列でない（D-94） | `{項目名} が文字列ではありません（値: {値}）` |
 
-ID に英数字・`_`・`-` のほかの文字があっても誤りにしない（D-94。D-87 の `{項目名} に使えない文字があります（値: {値}）` は使わなくなる）。コードは D-87 のままで、直すのはこれから。
+ID に英数字・`_`・`-` のほかの文字があっても誤りにしない（D-94。D-87 の `{項目名} に使えない文字があります（値: {値}）` は使わなくなった）。キーの置き換えは実装済み（ファイル名の `product_id` の形は別）。
 
 `EventSource` の実装は、この例外を受けたイベントを `RejectedEvent` にして `rejected()` で返す（F1・D-28）。`IdempotencyKeyError` でない例外を漏らすと読み込み全体が止まるので、日時の誤りはすべてこの例外にそろえる（D-85）。
 

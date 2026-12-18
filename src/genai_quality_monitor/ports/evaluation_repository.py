@@ -15,6 +15,10 @@ class EvaluationRepository(Protocol):
 
     def get(self, trace_id: str) -> EvaluationRecord | None: ...
 
+    def exists_for_message(self, product_id: str, message_id: str) -> bool:
+        """その回答（product_id と message_id）の評価が1件でもあれば True（F11・D-34）。"""
+        ...
+
     def list_by_date_range(
         self, start: date, end: date, product_id: str | None = None
     ) -> Sequence[EvaluationRecord]:

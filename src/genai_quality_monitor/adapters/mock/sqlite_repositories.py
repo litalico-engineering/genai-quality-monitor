@@ -162,6 +162,12 @@ class SQLiteEvaluationRepository:
         ).fetchone()
         return _row_to_evaluation(row) if row else None
 
+    def exists_for_message(self, product_id: str, message_id: str) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 FROM evaluations WHERE product_id = ? AND message_id = ? LIMIT 1", (product_id, message_id)
+        ).fetchone()
+        return row is not None
+
     def list_by_date_range(
         self, start: date, end: date, product_id: str | None = None
     ) -> Sequence[EvaluationRecord]:

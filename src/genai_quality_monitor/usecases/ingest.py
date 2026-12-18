@@ -50,6 +50,7 @@ class IngestResult:
     scored: int = 0
     scoring_errors: list[str] = field(default_factory=list)  # "trace_id kind detail"
     linkage_rejected: list[str] = field(default_factory=list)  # "読み込み元 理由"（D-98）
+    feedback_without_evaluation: int = 0  # この実行で保存した人間評価のうち、実行の終わりに評価が無い件（F11・D-34）
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,7 @@ def run_ingest(
     result = IngestResult()
     answers = _Answers(contents)
     judged: set[str] = set()
+    saved_feedbacks: list[tuple[str, str]] = []
     for etype in INGEST_ORDER:
         events = list(source.read(etype))
         result.source_rejected += len(source.rejected)
@@ -98,17 +100,26 @@ def run_ingest(
                 if problem.final:
                     ledger.mark_ingested(ev.idempotency_key, ev.event_type)
                 continue
-            ledger.mark_ingested(ev.idempotency_key, ev.event_type)
-            result.ingested[etype] = result.ingested.get(etype, 0) + 1
+            # 台帳には保存が終わってから載せる。採点に失敗した評価は載せず、Config を直して
+            # やり直せば取り込めるようにする（F3）
             if etype == EventType.LLM_INVOCATION:
                 answers.add(content_record_from_invocation(p))
                 if on_invocation is not None:
                     on_invocation(p)
             elif etype == EventType.FEEDBACK:
                 _save_feedback(feedbacks, ev.idempotency_key, p)
+                saved_feedbacks.append((p["identity"]["product_id"], p["identity"]["message_id"]))
             else:
                 judged.add(p["trace_id"])
-                _score(evaluations, benchmark, scoring, ev.idempotency_key, p, answers, result)
+                if not _score(evaluations, benchmark, scoring, ev.idempotency_key, p, answers, result):
+                    continue
+            ledger.mark_ingested(ev.idempotency_key, ev.event_type)
+            result.ingested[etype] = result.ingested.get(etype, 0) + 1
+    # 評価をすべて保存した後に見る。同じ実行で後から来た評価にも結べるため（F11・D-34）
+    result.feedback_without_evaluation = sum(
+        1 for product_id, message_id in saved_feedbacks
+        if not evaluations.exists_for_message(product_id, message_id)
+    )
     return result
 
 
@@ -205,12 +216,13 @@ def _score(
     p: Payload,
     answers: _Answers,
     result: IngestResult,
-) -> None:
+) -> bool:
+    """採点して保存できたら True。採点に失敗したら記録して False（台帳に載せない: F3）。"""
     raw = parse_judge_result(p)
     outcome = score_one(raw, resolve_product_config(scoring, raw.product_id))
     if isinstance(outcome, ScoringError):
         result.scoring_errors.append(f"{outcome.trace_id} {outcome.kind} {outcome.detail}")
-        return
+        return False
     answer = answers.by_trace(raw.trace_id)  # 結べることは _check_linkage で確かめ済み
     ts = answer.timestamp_utc if answer else raw.evaluated_at_utc
     qc_scores = {qc: s for qc, s in outcome.qc_scores.items() if s is not None}
@@ -235,3 +247,4 @@ def _score(
         config_version=outcome.config_version, model_id=record.model_id, prompt_version=record.prompt_version,
     ))
     result.scored += 1
+    return True
