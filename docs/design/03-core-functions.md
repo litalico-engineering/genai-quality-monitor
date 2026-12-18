@@ -754,6 +754,7 @@ flowchart LR
 * 順番が逆になると、劣化の日を取り違える。基準日は回答日時で決まり（F2）、本文が無ければ Judge の評価日時で代える。スコアと基準日は取り込みのときに確定するので、後から本文を入れても直らない。
   * 例: 11/30 に回答し 12/1 に Judge が採点した件を、本文より先に取り込むと 12/1 の件として集計される。
 * 本文が無く評価日時で代えた件は `missing_content` として数え、取り込みのまとめに出す。順番の間違いは仕組みでは防げないので、この件数で気づく。
+* **D-98 で変更**: 取り込みは、3種が trace_id で結べるか・結んだ回答と `product_id`・`message_id` が同じか・同じ trace_id の2件目でないか・人間評価が回答と同じ日か、を確かめ、結べない行は落として理由を記録する（評価日時では代えない）。結ぶ相手は同じ実行の `llm_invocation` と `ContentStore`。下の流れ図は D-98 の前のもの。
 
 ```mermaid
 sequenceDiagram
@@ -1101,6 +1102,7 @@ flowchart TB
 | F9 | `AlertRepository` ポートと `alerts`・`alert_runs` テーブルを作る（D-18・D-36 の追記、主キーと最新の実行の決め方は D-44）。`purge_before(cutoff)` は `target_date_jst < cutoff`（発火した日）の `alerts`・`alert_runs` を消す（D-83）。F6 と合わせて行う | ポート・テーブルが無い | daily とレポートの「アラート多発」で使う（DoD-5）。2章・3章の流れにあるのに TODO から漏れていた（D-39） |
 | F10 | `IngestLedger` に `purge_before` を足し、purge の対象に入れる（保持は評価と同じ。D-97 で90日）。台帳に基準日の列を足し、`mark_ingested(key, event_type, target_date_jst)` で main が渡す（評価は評価の基準日、人間評価は人間評価の日付）。purge は `PurgeCutoffs.evaluations` を渡し、基準日がそれより前の行を消す（D-52） | `purge_before` が無い | 保持1年としているのに削除されない（D-39） |
 | F11 | `EvaluationRepository` に `exists_for_message(product_id, message_id)` を足し、ingest のまとめに `feedback_without_evaluation` を足す | 対応する評価が無い 👎 を数える処理が無い | 集計・レポートに出ない 👎 の件数を取り込みのまとめで見せるため（D-34） |
+| F12 | ingest で3種を trace_id で結べるかを確かめ、結べない行は落として `linkage_rejected` に理由を出す。`ContentStore` に `find_by_message(product_id, message_id)` を足す（D-98） | 実装済み | SDK 側で trace_id の扱いが漏れても、別の回答の評価・人間評価を集計に入れないため |
 
 **単体テストで固定する挙動**（仕様どおりだが直感と違うもの。後から「バグでは」と直されないようにする: D-39）
 

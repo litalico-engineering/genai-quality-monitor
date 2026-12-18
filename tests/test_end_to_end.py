@@ -138,7 +138,7 @@ class _Pipeline:
         self.result.contract_rejected = stage_valid_lines(self.input_dir, staged, ContractValidator(SCHEMA_DIR))
         r = run_ingest(
             LocalFileEventSource(staged), self.ledger, self.feedbacks, self.evaluations, self.benchmark,
-            self.scoring, on_invocation=lambda p: self.contents.seed(content_record_from_invocation(p)),
+            self.scoring, self.contents, on_invocation=lambda p: self.contents.seed(content_record_from_invocation(p)),
         )
         self.result.source_rejected = r.source_rejected
         self.result.ingested = r.ingested

@@ -427,9 +427,21 @@ class SQLiteContentStore:
         self._conn = conn
 
     def get(self, trace_id: str) -> ContentRecord | None:
-        r = self._conn.execute(
+        return self._to_record(self._conn.execute(
             f"SELECT {_CONTENT_COLUMNS} FROM contents WHERE trace_id = ?", (trace_id,)
-        ).fetchone()
+        ).fetchone())
+
+    def find_by_message(self, product_id: str, message_id: str) -> ContentRecord | None:
+        rows = self._conn.execute(
+            f"SELECT {_CONTENT_COLUMNS} FROM contents WHERE product_id = ? AND message_id = ?",
+            (product_id, message_id),
+        ).fetchall()
+        # 文字列の並びでは小数秒の有無で前後が逆になる（"…00.5Z" < "…00Z"）ので、日時に直して比べる
+        records = [self._to_record(r) for r in rows]
+        return min(records, key=lambda c: (c.timestamp_utc, c.trace_id), default=None)
+
+    @staticmethod
+    def _to_record(r: sqlite3.Row | None) -> ContentRecord | None:
         if r is None:
             return None
         return ContentRecord(

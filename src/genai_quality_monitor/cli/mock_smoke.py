@@ -73,13 +73,15 @@ def main(argv: list[str] | None = None) -> int:
     for line in rejected:
         print(f"  {line}")
     result = run_ingest(
-        LocalFileEventSource(staged), ledger, feedbacks, evaluations, benchmark, scoring,
+        LocalFileEventSource(staged), ledger, feedbacks, evaluations, benchmark, scoring, contents,
         # 本文は既存基盤が入れるもの。モックではここで代わりに入れる（D-27）
         on_invocation=lambda p: contents.seed(content_record_from_invocation(p)),
     )
     ingested = ", ".join(f"{getattr(k, 'value', k)} {n}" for k, n in result.ingested.items())
     print(f"[Ingest] 取り込み {ingested} / 重複 {result.duplicates} 件 / "
-          f"不正 {result.source_rejected} 件")
+          f"不正 {result.source_rejected} 件 / 紐付けで落とした行 {len(result.linkage_rejected)} 件")
+    for line in result.linkage_rejected:
+        print(f"  {line}")
     print(f"[Scoring] 評価 {result.scored} 件を保存（Config {scoring.config_version}）/ "
           f"算出エラー {len(result.scoring_errors)} 件")
     for err in result.scoring_errors:

@@ -223,7 +223,7 @@ class StorageLinkageTest(unittest.TestCase):
         cls.rejected = stage_valid_lines(INPUT_DIR, work / "staged", ContractValidator(SCHEMA_DIR))
         cls.result = run_ingest(
             LocalFileEventSource(work / "staged"), SQLiteIngestLedger(cls.conn), cls.feedback_repo,
-            SQLiteEvaluationRepository(cls.conn), SQLiteBenchmarkRepository(cls.conn), cls.scoring,
+            SQLiteEvaluationRepository(cls.conn), SQLiteBenchmarkRepository(cls.conn), cls.scoring, contents,
             on_invocation=lambda p: contents.seed(content_record_from_invocation(p)),
         )
         cls.conn.row_factory = sqlite3.Row

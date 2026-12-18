@@ -14,3 +14,10 @@ class ContentStore(Protocol):
     def get(self, trace_id: str) -> ContentRecord | None:
         """見つからない（TTL で消えた場合を含む）ときは None。"""
         ...
+
+    def find_by_message(self, product_id: str, message_id: str) -> ContentRecord | None:
+        """trace_id が無い人間評価を回答に結ぶために、product_id と message_id で引く（D-98）。
+
+        見つからないときは None。複数あれば回答日時の最も早いもの（先着を正とする）。
+        """
+        ...
