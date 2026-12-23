@@ -1,23 +1,36 @@
 """契約検証のテスト。
 
 届いたイベントを保存する前に、基盤の契約（schemas/）どおりかを確かめる。
+ファイルの検証では、各行を次の3つのどれか1つに分ける。違反の行があっても、後ろの行を漏らさない。
+
+- accepted：契約どおりで、保存の対象
+- rejected：上の accepted と下の out_of_scope 以外のすべて。契約違反と、イベントとして読めない行
+- out_of_scope：契約どおりだが、12月は保存しない種類（agent_step・review_result）。「対象外」と呼ぶ
+
 V1〜V8 は docs/notes/dev-policy-2026-12-late/test-cases.md の2節の ID。詳しい理由もそこにある。
 """
 
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 
-from genai_quality_monitor.adapters.contract_validator import ContractValidator
+from genai_quality_monitor.adapters.contract_validator import (
+    ContractValidator,
+    FileValidation,
+    validate_file,
+)
 
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / "schemas"
 VALID_DIR = SCHEMA_DIR / "examples" / "valid"
 INVALID_DIR = SCHEMA_DIR / "examples" / "invalid"
 
 TRACE_ID_1 = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B"
+TRACE_ID_2 = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6C"
+TRACE_ID_3 = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6D"
 
 TIMESTAMP_WITHOUT_TIMEZONE = "2026-12-23T20:00:00"
 
@@ -68,6 +81,23 @@ class ContractValidationTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.validator = ContractValidator(SCHEMA_DIR)
 
+    def _validate_lines(self, *lines: str | bytes) -> FileValidation:
+        """lines を1つの JSONL に書いて検証する。末尾の改行の後ろを違反に数える誤りも見つけるため、改行で終える。"""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "events.jsonl"
+            raw = [line.encode("utf-8") if isinstance(line, str) else line for line in lines]
+            path.write_bytes(b"".join(line + b"\n" for line in raw))
+            return validate_file(path, self.validator)
+
+    def _assert_only_line_2_is_rejected(self, result: FileValidation) -> None:
+        self.assertEqual(
+            [(line.lineno, line.payload["identity"]["trace_id"]) for line in result.accepted],
+            [(1, TRACE_ID_1), (3, TRACE_ID_3)],
+        )
+        self.assertEqual([line.lineno for line in result.rejected], [2])
+        self.assertNotEqual(result.rejected[0].violations, [])
+        self.assertEqual(result.out_of_scope, [])
+
     # V1・V2 の例は、基盤の契約リポジトリ（正本）の写し。正本の CI と同じ判定になることを確かめる。
     # 件数は schemas/README.md の表と同じ。正本を取り直して件数が変わったら、ここも合わせる
     def test_v1_valid_examples_have_no_violations(self) -> None:
@@ -102,6 +132,73 @@ class ContractValidationTest(unittest.TestCase):
         for name, event in _events_outside_the_four_types().items():
             with self.subTest(event_type=name):
                 self.assertNotEqual(self.validator.validate(event), [])
+
+    def test_v4_event_type_outside_the_four_types_is_not_out_of_scope(self) -> None:
+        # 対象外は、保存しないと決めた agent_step・review_result だけ
+        for name, event in _events_outside_the_four_types().items():
+            with self.subTest(event_type=name):
+                result = self._validate_lines(json.dumps(event))
+                self.assertEqual([line.lineno for line in result.rejected], [1])
+                self.assertEqual(result.out_of_scope, [])
+                self.assertEqual(result.accepted, [])
+
+    def test_v5_contract_violation_does_not_drop_later_lines(self) -> None:
+        # 違反の場所を2つにする。件数を行ではなく場所で数える誤りがあると、2行目が2件になって見つかる
+        two_violations = _llm_invocation(
+            TRACE_ID_2, schema_version="2.0", usage={"input_tokens": -1, "output_tokens": 1}
+        )
+        result = self._validate_lines(
+            json.dumps(_llm_invocation(TRACE_ID_1)),
+            json.dumps(two_violations),
+            json.dumps(_llm_invocation(TRACE_ID_3)),
+        )
+        self._assert_only_line_2_is_rejected(result)
+        self.assertCountEqual(
+            [v.path for v in result.rejected[0].violations],
+            ["schema_version", "usage.input_tokens"],
+        )
+
+    def test_v6_unreadable_line_does_not_drop_later_lines(self) -> None:
+        # 読めない行で例外を出すと、全体が止まって後ろの行を漏らす。例外にせず、違反として記録する
+        unreadable_lines = {
+            "閉じ括弧の無い JSON": json.dumps(_llm_invocation(TRACE_ID_2))[:-1],
+            "UTF-8 として読めない": b"\xff",
+            "オブジェクトでない JSON": "[1, 2]",
+        }
+        for name, line in unreadable_lines.items():
+            with self.subTest(line=name):
+                result = self._validate_lines(
+                    json.dumps(_llm_invocation(TRACE_ID_1)),
+                    line,
+                    json.dumps(_llm_invocation(TRACE_ID_3)),
+                )
+                self._assert_only_line_2_is_rejected(result)
+
+    def test_v7_agent_step_and_review_result_are_out_of_scope(self) -> None:
+        # 契約どおりなので違反にはしない。保存しないが、黙って捨てず、対象外として数える（R6）。
+        # V7 の「保存は0行」は、LLM呼び出し記録を保存する PR で確かめる（保存の実装がまだ無い）
+        events = [_load(VALID_DIR / "agent-step.json"), _load(VALID_DIR / "review-result.json")]
+        for event in events:
+            with self.subTest(event_type=event["event_type"]):
+                self.assertEqual(self.validator.validate(event), [])
+
+        result = self._validate_lines(*(json.dumps(event) for event in events))
+        self.assertEqual(
+            [(line.lineno, line.payload["event_type"]) for line in result.out_of_scope],
+            [(1, "agent_step"), (2, "review_result")],
+        )
+        self.assertEqual(result.rejected, [])
+        self.assertEqual(result.accepted, [])
+
+    def test_v8_feedback_is_accepted(self) -> None:
+        # 保存を 1月に回しても（C6）、人間フィードバックは「対象外」にしない。V1〜V7 では、この誤りに気づけない
+        result = self._validate_lines(json.dumps(_feedback()))
+        self.assertEqual(
+            [(line.lineno, line.payload["event_type"]) for line in result.accepted],
+            [(1, "feedback")],
+        )
+        self.assertEqual(result.rejected, [])
+        self.assertEqual(result.out_of_scope, [])
 
 
 if __name__ == "__main__":

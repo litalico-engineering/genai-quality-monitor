@@ -18,6 +18,8 @@ from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
+from .jsonl_lines import iter_jsonl_lines
+
 EVENT_SCHEMA_ID = "urn:litalico:ai-quality:event:1.0"
 
 SCHEMA_ID_BY_EVENT_TYPE: Mapping[str, str] = {
@@ -27,6 +29,8 @@ SCHEMA_ID_BY_EVENT_TYPE: Mapping[str, str] = {
     "review_result": "urn:litalico:ai-quality:review-result:1.0",
 }
 
+OUT_OF_SCOPE_EVENT_TYPES = frozenset({"agent_step", "review_result"})
+
 
 @dataclass(frozen=True)
 class SchemaViolation:
@@ -34,6 +38,31 @@ class SchemaViolation:
 
     path: str
     message: str
+
+
+@dataclass(frozen=True)
+class EventLine:
+    """違反の無い1行。lineno は 1 から数える。"""
+
+    lineno: int
+    payload: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class RejectedLine:
+    """違反のある1行。違反の場所がいくつあっても、件数は1件と数える。"""
+
+    lineno: int
+    violations: list[SchemaViolation]
+
+
+@dataclass(frozen=True)
+class FileValidation:
+    """ファイルの検証結果。空行を除くどの行も、3つのうち1つにだけ入る。"""
+
+    accepted: list[EventLine]
+    rejected: list[RejectedLine]
+    out_of_scope: list[EventLine]  # 契約は通るが保存しない agent_step・review_result（R6）
 
 
 class ContractValidator:
@@ -69,3 +98,28 @@ class ContractValidator:
             for error in self._validators[uri].iter_errors(payload)
         ]
         return sorted(violations, key=lambda v: (v.path, v.message))
+
+
+def validate_file(path: str | Path, validator: ContractValidator) -> FileValidation:
+    """JSONL のファイルを1行ずつ検証する。違反の行があっても、後ろの行の検証を続ける。"""
+    accepted: list[EventLine] = []
+    rejected: list[RejectedLine] = []
+    out_of_scope: list[EventLine] = []
+    for line in iter_jsonl_lines(Path(path)):
+        if line.text is None:
+            rejected.append(RejectedLine(line.lineno, [SchemaViolation("", line.error)]))
+            continue
+        try:
+            payload = json.loads(line.text)
+        except json.JSONDecodeError as e:
+            rejected.append(RejectedLine(line.lineno, [SchemaViolation("", e.msg)]))
+            continue
+        # 種類で分ける前に検証する。逆にすると、契約違反の agent_step などを対象外に数えてしまう
+        violations = validator.validate(payload)
+        if violations:
+            rejected.append(RejectedLine(line.lineno, violations))
+        elif payload["event_type"] in OUT_OF_SCOPE_EVENT_TYPES:
+            out_of_scope.append(EventLine(line.lineno, payload))
+        else:
+            accepted.append(EventLine(line.lineno, payload))
+    return FileValidation(accepted, rejected, out_of_scope)
