@@ -43,7 +43,7 @@ def _full_invocation(**overrides: Any) -> dict[str, Any]:
 
 
 def _minimal_invocation() -> dict[str, Any]:
-    """必須の項目だけの記録。日時は JST で書き、UTC にそろえ忘れる誤りを見つける。"""
+    """必須の項目だけの記録。日時は JST で書き、UTC で届いた記録と同じ形で保存されるかを見る。"""
     return {
         "schema_version": "1.0",
         "event_type": "llm_invocation",
@@ -75,13 +75,10 @@ class IngestLlmInvocationTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
-        self._set_local_timezone_to_neither_utc_nor_jst()
+        self._set_local_timezone_to_non_jst()
 
-    def _set_local_timezone_to_neither_utc_nor_jst(self) -> None:
-        """UTC や JST に直し忘れ、実行環境の時刻を使う誤りを見つける。
-
-        環境が JST だと日付（date_jst）の誤りに、UTC だと日時（timestamp_utc）の誤りに気づけない。
-        """
+    def _set_local_timezone_to_non_jst(self) -> None:
+        """日本の PC では、JST に直し忘れて PC の時刻を使っても、期待値と一致して気づけないため。"""
         self.addCleanup(time.tzset)  # 後に登録した env.stop が先に動き、元の TZ に戻してから呼ばれる
         env = mock.patch.dict(os.environ, {"TZ": "America/New_York"})
         env.start()
@@ -120,7 +117,7 @@ class IngestLlmInvocationTest(unittest.TestCase):
                     "input_tokens": 1500,
                     "output_tokens": 350,
                     "content_ref": TRACE_ID_1,
-                    "timestamp_utc": "2026-12-22T15:30:00Z",
+                    "timestamp_jst": "2026-12-23T00:30:00+09:00",
                     "date_jst": "2026-12-23",  # UTC では 12/22
                 }
             ],
@@ -147,7 +144,7 @@ class IngestLlmInvocationTest(unittest.TestCase):
                     "input_tokens": 20,
                     "output_tokens": 7,
                     "content_ref": None,
-                    "timestamp_utc": "2026-12-23T23:00:00Z",
+                    "timestamp_jst": "2026-12-24T08:00:00+09:00",
                     "date_jst": "2026-12-24",
                 }
             ],
@@ -170,10 +167,10 @@ class IngestLlmInvocationTest(unittest.TestCase):
 
         self.assertEqual(result, IngestResult(saved=2, duplicates=0, not_saved=0))
         self.assertEqual(
-            [(r["trace_id"], r["timestamp_utc"], r["date_jst"]) for r in self._rows("llm_invocations")],
+            [(r["trace_id"], r["timestamp_jst"], r["date_jst"]) for r in self._rows("llm_invocations")],
             [
-                (TRACE_ID_1, "2026-12-22T15:30:00Z", "2026-12-23"),
-                (TRACE_ID_2, "2026-12-23T23:00:00Z", "2026-12-24"),
+                (TRACE_ID_1, "2026-12-23T00:30:00+09:00", "2026-12-23"),
+                (TRACE_ID_2, "2026-12-24T08:00:00+09:00", "2026-12-24"),
             ],
         )
 

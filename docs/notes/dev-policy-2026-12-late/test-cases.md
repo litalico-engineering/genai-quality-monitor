@@ -139,14 +139,17 @@ flowchart LR
     class c,m,e,f store
 ```
 
-日時（`_utc`）は UTC にそろえ、日付（`date_jst`）は JST に直して入れる。
+日時（`_jst`）も日付（`date_jst`）も JST にそろえる。日時は末尾の `+09:00` を残す。
+
+- 届く日時は、標準の使い方なら UTC だが、JST に直して保存する。日ごとの集計を JST で行うので、日時も同じ基準にすれば、日時の先頭10文字と日付が一致し、合っているかを見て確かめられる。
+- `+09:00` を残すのは、どの瞬間かを1つに決めるため。無いと、V3 で違反にしている「タイムゾーンの無い日時」を自分で作ることになる。
 
 ### 6-1. LLM呼び出し記録：`contents` と `llm_invocations`
 
 | テーブル | 主キー | ほかの列 |
 |---|---|---|
 | `contents` | `trace_id` | `input_text`（空可）・`output_text`（空可） |
-| `llm_invocations` | `trace_id` | `product_id`・`message_id`（空可）・`model_id`・`prompt_version`（空可）・`input_tokens`・`output_tokens`・`content_ref`（空可）・`timestamp_utc`・`date_jst` |
+| `llm_invocations` | `trace_id` | `product_id`・`message_id`（空可）・`model_id`・`prompt_version`（空可）・`input_tokens`・`output_tokens`・`content_ref`（空可）・`timestamp_jst`・`date_jst` |
 
 - 入出力テキストは `llm_invocations` に持たず、置き場所（`content_ref`）だけを持つ。基盤も、`content` を S3 に置き、メタデータには `content_s3_uri` を残している（genai-quality-platform `functions/ingest.py` の `ingest_llm`）。
 - `content` が無ければ、`content_ref` は空にする。`content_ref` があっても、入力と出力がそろっているとは限らない（値が null でも置かれる）。そのため、R4 の判定は Judge に渡す前にテキストを読んで行う。
@@ -164,7 +167,7 @@ flowchart LR
 | 応答の側の変化を調べる | `model_id`・`prompt_version`（空可） | LLM呼び出し記録 |
 | 物差しの側の変化を調べる | `judge_model_id`・`judge_prompt_version`・`config_version`（スコア設定の版） | Judge の結果・スコア設定 |
 | 点数の内訳（QC ごとの JSON） | `qc_labels`・`qc_reasons`（Judge が返した QC）、`qc_scores`・`qc_eligible`（算出対象か。全 QC） | Judge の結果・スコア化 |
-| 記録 | `evaluated_at_utc`（Judge が評価した日時） | Judge の結果 |
+| 記録 | `evaluated_at_jst`（Judge が評価した日時） | Judge の結果 |
 
 - LLM呼び出し記録の値を写すのは、基盤のメタデータがある DynamoDB に、テーブルの結合が無いため。保存した LLM呼び出し記録は書き換えない（R1）ので、写した値はずれない。
 - スコアの範囲と、即0点の印と止める前の値の食い違いは、テーブルの CHECK で弾く（`05838f4` の `schema.sql` から引き継ぐ）。
@@ -181,7 +184,7 @@ flowchart LR
 
 | 主キー | ほかの列 |
 |---|---|
-| `feedback_id`（R2） | `product_id`・`message_id`・`trace_id`（空可）・`rating`・`comment`（空可）・`category`（空可）・`timestamp_utc`・`date_jst`（**付いた日**。B14・R3） |
+| `feedback_id`（R2） | `product_id`・`message_id`・`trace_id`（空可）・`rating`・`comment`（空可）・`category`（空可）・`timestamp_jst`・`date_jst`（**付いた日**。B14・R3） |
 
 - 付いた日時は `evaluations` に持たない。評価は呼び出しの日、人間フィードバックは付いた日で別々に集計し、集計した数字どうしを比べる（B14〜B16）。
 - 先に結び付けて集計すると、Judge が評価した応答に付いた分しか数えられず、人間bad率から漏れが出る。
@@ -240,7 +243,7 @@ T1〜T4 では、固定 Judge の結果も用意しておく。結果が無い�
 | P5 | 評価まで終わったあと、同じファイルでもう一度実行 | 評価は1行のまま、中身も変わらない | 評価が二重になる |
 | P6 | `qc_scores` に QC のキーが1つ足りない評価を、直接保存する | 例外になり、行は増えない | コードの誤りで欠けた QC を、外した QC と見分けられない |
 | P7 | スコアが 4.0 を超える評価と、即0点の印があるのに止める前の値もある評価を、直接保存する | どちらも例外になり、行は増えない | 食い違った行が残る |
-| P8 | 日時の `T` と `Z` が小文字の LLM呼び出し記録（`2026-12-22t15:30:00z`） | 1行保存され、`timestamp_utc` は `2026-12-22T15:30:00Z`、`date_jst` は `2026-12-23` | 契約は通る（RFC 3339 は小文字も許す）のに、保存で例外になり、後ろの記録まで漏らす |
+| P8 | 日時の `T` と `Z` が小文字の LLM呼び出し記録（`2026-12-22t15:30:00z`） | 1行保存され、`timestamp_jst` は `2026-12-23T00:30:00+09:00`、`date_jst` は `2026-12-23` | 契約は通る（RFC 3339 は小文字も許す）のに、保存で例外になり、後ろの記録まで漏らす |
 
 C6 で人間フィードバックの保存を 1月に回した場合は、P3 を D3 の判定から除く。
 
