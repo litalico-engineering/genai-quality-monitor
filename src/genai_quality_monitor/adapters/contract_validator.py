@@ -58,7 +58,7 @@ class RejectedLine:
 
 @dataclass(frozen=True)
 class FileValidation:
-    """ファイルの検証結果。空行を除くどの行も、3つのうち1つにだけ入る。"""
+    """ファイルの検証結果。どの行も、3つのうち1つにだけ入る。"""
 
     accepted: list[EventLine]
     rejected: list[RejectedLine]

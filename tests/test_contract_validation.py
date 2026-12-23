@@ -164,6 +164,7 @@ class ContractValidationTest(unittest.TestCase):
             "閉じ括弧の無い JSON": json.dumps(_llm_invocation(TRACE_ID_2))[:-1],
             "UTF-8 として読めない": b"\xff",
             "オブジェクトでない JSON": "[1, 2]",
+            "空行": "",
         }
         for name, line in unreadable_lines.items():
             with self.subTest(line=name):
