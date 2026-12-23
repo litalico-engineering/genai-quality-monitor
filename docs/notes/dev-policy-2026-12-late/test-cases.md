@@ -2,7 +2,7 @@
 
 [開発方針](README.md)の終了条件 D3 で確かめるテストケースの表。実装する前に確定する（C5）。表の1行に、対応する unittest を1つ以上書く。
 
-言葉と、D・C・R・B の番号の意味は[開発方針](README.md)のとおり。スコア化・入出力テキストなし・保存のケースは、このあと足す。
+言葉と、D・C・R・B の番号の意味は[開発方針](README.md)のとおり。スコア化・入出力テキストなし・保存のケースは、このあと足す。その期待値を書くために、固定 Judge の結果の形と、保存するテーブルの列を5節・6節で決めておく。
 
 ```mermaid
 flowchart LR
@@ -70,7 +70,94 @@ S4-F の補足：
 - 契約に「取り消し」を表す値は無いので、取り消し自体は届かない。時刻の違う同じ評価が2件届いた形になる。
 - 2行をどう数えるかは人間bad率の話なので、1月に決める（C4）。
 
-## 5. 入れないと決めたもの
+## 5. 固定 Judge の結果の形
+
+基盤に judge_result の契約は無い（B1）ので、12月のモック用の形をここで決める。届くイベントではなく、Judge の戻り値として扱う。ファイルは JSONL で、1行が1件。trace_id で引く。
+
+| 項目 | 必須 | 説明 |
+|---|---|---|
+| `trace_id` | ○ | 1つの trace_id に1件（R5） |
+| `product_id` | ○ | LLM呼び出し記録と一致するかを確かめる |
+| `evaluated_at` | ○ | Judge が評価した日時。集計には使わない |
+| `output_format` | ○ | ラベルの形式。`ternary`（OK・warning・critical）か `five_level`（1〜5） |
+| `judge.model_id`・`judge.prompt_version` | ○ | Judge の版（R5） |
+| `qc_results` | ○ | QC の ID ごとに、`label`（必須）と `reason`（任意） |
+
+消す前の `judge-result-v0` から、次の3つを外した。
+
+- `schema_version`・`event_type`：イベントではないため。イベントとして流すと、V4 の「知らない event_type」になる。
+- `message_id`：LLM呼び出し記録にあるため。v0 では必須で、message_id の無い呼び出しを評価できなかった（R5）。
+
+## 6. テーブルの列
+
+どのテーブルも、主キーの行が「無ければ書く」。重複の判定と保存が1つの操作になる（R1・R2）。
+
+```mermaid
+flowchart LR
+    ev["LLM呼び出し記録"] -->|"① content"| c[("contents<br/>基盤の S3 の代わり")]
+    ev -->|"② それ以外と置き場所"| m[("llm_invocations")]
+    m -->|"評価の行がまだ無いもの"| r{"入力と出力が<br/>そろっているか（R4）"}
+    c -->|"Judge のときに読む"| r
+    r -->|"はい"| j["固定 Judge<br/>→ スコア化"] --> e[("evaluations")]
+    r -->|"いいえ"| n["評価せず、件数を出す"]
+    fb["人間フィードバック"] --> f[("feedbacks")]
+    classDef contract fill:#dbeafe,stroke:#2563eb
+    classDef core fill:#ffedd5,stroke:#ea580c
+    classDef store fill:#dcfce7,stroke:#16a34a
+    class ev,fb contract
+    class r,j,n core
+    class c,m,e,f store
+```
+
+日時（`_utc`）は UTC にそろえ、日付（`date_jst`）は JST に直して入れる。
+
+### 6-1. LLM呼び出し記録：`contents` と `llm_invocations`
+
+| テーブル | 主キー | ほかの列 |
+|---|---|---|
+| `contents` | `trace_id` | `input_text`（空可）・`output_text`（空可） |
+| `llm_invocations` | `trace_id` | `product_id`・`message_id`（空可）・`model_id`・`prompt_version`（空可）・`input_tokens`・`output_tokens`・`content_ref`（空可）・`timestamp_utc`・`date_jst` |
+
+- 入出力テキストは `llm_invocations` に持たず、置き場所（`content_ref`）だけを持つ。基盤も、`content` を S3 に置き、メタデータには `content_s3_uri` を残している（genai-quality-platform `functions/ingest.py` の `ingest_llm`）。
+- `content` が無ければ、`content_ref` は空にする。`content_ref` があっても、入力と出力がそろっているとは限らない（値が null でも置かれる）。そのため、R4 の判定は Judge に渡す前にテキストを読んで行う。
+- 書く順は基盤と同じで、`contents` が先。逆にすると、間で止まったときに、置き場所だけがあって中身の無い記録が残る。
+- Judge に渡す対象は、今回届いた分ではなく「評価の行がまだ無いもの」から選ぶ。記録を保存した直後に止まると、次の実行ではその記録が重複になるが、評価は漏れない。
+
+### 6-2. 評価：`evaluations`
+
+主キーは `trace_id`（R5）。1月の日次集計と7日移動平均は、この表から計算する。
+
+| 使いみち | 列 | 元 |
+|---|---|---|
+| 日ごとに数える | `product_id`・`date_jst`（**呼び出しの日**。B15） | LLM呼び出し記録 |
+| スコア | `adjusted_score`・`flat_score`・`hard_gate_triggered`（即0点の印）・`adjusted_score_unclamped`・`flat_score_unclamped`（0.0 で止める前の値。即0点なら空） | スコア化 |
+| 応答の側の変化を調べる | `model_id`・`prompt_version`（空可） | LLM呼び出し記録 |
+| 物差しの側の変化を調べる | `judge_model_id`・`judge_prompt_version`・`config_version`（スコア設定の版） | Judge の結果・スコア設定 |
+| 点数の内訳（QC ごとの JSON） | `qc_labels`・`qc_reasons`（Judge が返した QC）、`qc_scores`・`qc_eligible`（算出対象か。全 QC） | Judge の結果・スコア化 |
+| 記録 | `evaluated_at_utc`（Judge が評価した日時） | Judge の結果 |
+
+- LLM呼び出し記録の値を写すのは、基盤のメタデータがある DynamoDB に、テーブルの結合が無いため。保存した LLM呼び出し記録は書き換えない（R1）ので、写した値はずれない。
+- スコアの範囲と、即0点の印と止める前の値の食い違いは、テーブルの CHECK で弾く（`05838f4` の `schema.sql` から引き継ぐ）。
+
+スコアの無い QC は、理由によって残り方を変える。
+
+| 状態 | 残り方 |
+|---|---|
+| 意図して算出対象から外した | `qc_scores` は null、`qc_eligible` は false。null はこの意味だけに使う |
+| 算出対象なのに Judge の結果に無い、ラベルが読めないなど | エラー。評価の行を作らず、実行結果に種類・trace_id・QC と件数を出す。評価の行が無いので、原因を直すまで次の実行でも出る |
+| `qc_scores` に QC のキーが無い | コードの誤り。保存のときに弾く |
+
+### 6-3. 人間フィードバック：`feedbacks`
+
+| 主キー | ほかの列 |
+|---|---|
+| `feedback_id`（R2） | `product_id`・`message_id`・`trace_id`（空可）・`rating`・`comment`（空可）・`category`（空可）・`timestamp_utc`・`date_jst`（**付いた日**。B14・R3） |
+
+- 付いた日時は `evaluations` に持たない。評価は呼び出しの日、人間フィードバックは付いた日で別々に集計し、集計した数字どうしを比べる（B14〜B16）。
+- 先に結び付けて集計すると、Judge が評価した応答に付いた分しか数えられず、人間bad率から漏れが出る。
+- 1件ずつ中身を見るときだけ結び付ける。`evaluations` の trace_id から `llm_invocations` の message_id を引き、product_id＋message_id で `feedbacks` を引く。`feedbacks` の trace_id は使わない（R3）。
+
+## 7. 入れないと決めたもの
 
 | ケース | 理由 |
 |---|---|
