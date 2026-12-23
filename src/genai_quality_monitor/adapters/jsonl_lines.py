@@ -12,14 +12,11 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-UNDECODABLE = "UTF-8 として読めません"
-
 
 @dataclass(frozen=True)
 class JsonlLine:
     lineno: int  # 1 から数える
     text: str | None  # 前後の空白を取った行。UTF-8 として読めなければ None
-    error: str | None = None  # text が None のときの理由
 
 
 def iter_jsonl_lines(path: Path) -> Iterator[JsonlLine]:
@@ -30,6 +27,6 @@ def iter_jsonl_lines(path: Path) -> Iterator[JsonlLine]:
         try:
             text = raw.decode("utf-8").strip()
         except UnicodeDecodeError:
-            yield JsonlLine(lineno, None, UNDECODABLE)
+            yield JsonlLine(lineno, None)
             continue
         yield JsonlLine(lineno, text)

@@ -107,7 +107,7 @@ def validate_file(path: str | Path, validator: ContractValidator) -> FileValidat
     out_of_scope: list[EventLine] = []
     for line in iter_jsonl_lines(Path(path)):
         if line.text is None:
-            rejected.append(RejectedLine(line.lineno, [SchemaViolation("", line.error)]))
+            rejected.append(RejectedLine(line.lineno, [SchemaViolation("", "UTF-8 として読めません")]))
             continue
         try:
             payload = json.loads(line.text)
