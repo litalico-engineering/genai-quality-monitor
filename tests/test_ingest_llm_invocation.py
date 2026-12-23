@@ -73,10 +73,10 @@ class IngestLlmInvocationTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
-        # 実行環境の時刻を UTC にする。日本の PC では、JST への変換を忘れて環境の時刻で
-        # 日付を決めても、期待値と一致して気づけない
+        # UTC や JST に直し忘れ、実行環境の時刻を使う誤りを見つける。
+        # 環境が JST だと日付（date_jst）の誤りに、UTC だと日時（timestamp_utc）の誤りに気づけない
         self.addCleanup(time.tzset)
-        env = mock.patch.dict(os.environ, {"TZ": "UTC"})
+        env = mock.patch.dict(os.environ, {"TZ": "America/New_York"})
         env.start()
         self.addCleanup(env.stop)
         time.tzset()
