@@ -7,7 +7,7 @@
 ```mermaid
 flowchart LR
     c["契約検証<br/>V1〜V7"] --> i["LLM呼び出し記録の取り込み<br/>S1-L・S2-L・P1"] --> j["固定 Judge → スコア化<br/>J1〜J9・T1〜T5"] --> s["評価の保存<br/>P2・P4〜P7"]
-    c --> f["人間フィードバックの取り込み<br/>S1-F〜S5-F・P3"]
+    c --> f["人間フィードバックの取り込み<br/>S1-F〜S6-F・P3"]
     classDef contract fill:#dbeafe,stroke:#2563eb
     classDef core fill:#ffedd5,stroke:#ea580c
     classDef store fill:#dcfce7,stroke:#16a34a
@@ -69,14 +69,26 @@ C6 で人間フィードバックの保存を 1月に回した場合は、この
 | S3-F | JSON のキーの順だけ違う | 1行、重複1件 | ハッシュの前にキーの順をそろえ忘れる |
 | S4-F | 同じ評価で timestamp だけ違う（付け直し） | 2行、重複0件 | 別の評価まで重複として捨てる |
 | S5-F | rating だけ違う（👍 と 👎。timestamp は同じ） | 2行、重複0件 | 評価の中身を見ずに重複とする |
+| S6-F | 日本語のコメントがある1件（下の補足）。最上位に `feedback_id`・`expires_at` を足したものでも試す | どちらも、feedback_id が補足の固定の値と一致 | 計算方法が基盤と違う（R2 の①〜③） |
 
 本番での意味：
 
 - S1-F：本番では、同じイベントが2回届いても、基盤の取り込みが feedback_id で除く。12月は基盤を通さずファイルを直接読むので、こちらで確かめる。
 - S2-F：S2-L と同じで、日次処理を同じ日のデータでやり直す場合に当たる。
-- S3-F：本番で起きる場面を表すケースではなく、feedback_id の計算が基盤と同じかを確かめるケース。本番では基盤が付けた feedback_id を読めばよく、こちらで計算するのは、契約どおりのイベントに feedback_id が無い 12月だけ（R2）。
+- S3-F：本番で起きる場面を表すケースではなく、feedback_id の計算でキーの順をそろえているかを確かめるケース。S6-F も同じく、計算が基盤と同じかを確かめる。本番では基盤が付けた feedback_id を読めばよく、こちらで計算するのは、契約どおりのイベントに feedback_id が無い 12月だけ（R2）。
 - S4-F：利用者が同じ評価をもう一度付けた場合に当たる。基盤でも2件になる。
 - S5-F：利用者が 👍 を 👎 に変えた場合に当たる。基盤でも2件になる。本番ではふつう timestamp も違うが、rating の違いだけで別の件になることを確かめるため、わざとそろえている。
+
+S6-F の補足：
+
+- S1-F〜S5-F は、こちらで計算したハッシュどうしを比べるので、計算方法が基盤と違っていても気づけない。そのため、基盤の方法で計算した値と比べる。
+- 入力は次の1件（架空データ）。
+
+  ```json
+  {"schema_version": "1.0", "event_type": "feedback", "timestamp": "2026-12-23T01:00:00Z", "identity": {"product_id": "product-a", "message_id": "msg-001"}, "feedback": {"rating": "thumbs_down", "comment": "回答が古い"}}
+  ```
+
+- 固定の値は `4c1cdb4823bc2f6a6ad3edc8947cf49865892190ed7ef7d1b11b6c601f419f65`。genai-quality-platform `functions/ingest.py` の `drop_owned_fields`・`event_id` で計算した（2026-12-23 時点）。
 
 S4-F の補足：
 
