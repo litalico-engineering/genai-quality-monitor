@@ -54,7 +54,7 @@ flowchart LR
 | ID | 論点 | 仮置きルール | 根拠 | 違っていたら直す場所 |
 |---|---|---|---|---|
 | R1 | LLM呼び出し記録の重複 | 同じ trace_id の行がすでにあれば保存しない。中身は比べない | B4・B5。前提は下の補足 | 重複を見るキー |
-| R2 | 人間フィードバックの重複 | イベント全体のハッシュ（feedback_id）が同じなら重複として捨て、違えば別の件として保存する。feedback_id は契約には無いので、基盤と同じ方法（キーの順をそろえた JSON の SHA-256）でこちらでも計算する | B6。genai-quality-platform `functions/ingest.py` の `ingest_feedback`・`event_id` | 重複を見るキー |
+| R2 | 人間フィードバックの重複 | イベント全体のハッシュ（feedback_id）が同じなら重複として捨て、違えば別の件として保存する。feedback_id は契約には無いので、基盤と同じ方法でこちらでも計算する。方法は、①イベントの最上位に `feedback_id`・`expires_at`（保存期限。受信から1年後）があれば除く。どちらも基盤の取り込みが自分で書き込む項目で、`ingest.py` の `FEEDBACK_OWNED_FIELDS` に定義されている、②キーの順をそろえ、区切りに空白を入れず、日本語をエスケープしない JSON（UTF-8）にする、③SHA-256 を取る | B6。genai-quality-platform `functions/ingest.py` の `ingest_feedback`（①は `FEEDBACK_OWNED_FIELDS`、②は `canonical_json`、③は `event_id`） | 重複を見るキー |
 | R3 | 人間フィードバックと LLM呼び出し記録の結び付け | 取り込みでは結び付けない。対応する記録が無くても落とさず、message_id と付いた日（JST）を入れて保存する。あとで結び付けるときは product_id＋message_id を使い、trace_id は使わない | B3・B8・B14。SDK は trace_id の無い人間フィードバックにも新しい trace_id を付けるので、値があっても LLM呼び出し記録を指すとは限らない | 人間フィードバックの保存の列 |
 | R4 | 入出力テキストがそろわない LLM呼び出し記録 | 保存するが、Judge に渡さず、評価の行も作らない。件数を出す。`content` が無い・値が null か空文字・S3 の URI だけ、のどれも「そろわない」とする | B2・B11、C2 | Judge に渡す条件 |
 | R5 | Judge の結果の単位 | 1つの trace_id に1件。message_id は無くてもよい。Judge の版は主キーに入れず、列として保存する | **基盤に直接の記述なし**。Judge の母数が「呼び出し」で数えられていること（B11）からの推測。12月は固定 Judge で版が1つ | 評価テーブルの主キー |
