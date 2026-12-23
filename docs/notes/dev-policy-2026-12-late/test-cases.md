@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart LR
-    c["契約検証<br/>V1〜V6"] --> i["LLM呼び出し記録の取り込み<br/>S1-L・S2-L・P1"] --> j["固定 Judge → スコア化<br/>J1〜J9・T1〜T5"] --> s["評価の保存<br/>P2・P4〜P7"]
+    c["契約検証<br/>V1〜V7"] --> i["LLM呼び出し記録の取り込み<br/>S1-L・S2-L・P1"] --> j["固定 Judge → スコア化<br/>J1〜J9・T1〜T5"] --> s["評価の保存<br/>P2・P4〜P7"]
     c --> f["人間フィードバックの取り込み<br/>S1-F〜S5-F・P3"]
     classDef contract fill:#dbeafe,stroke:#2563eb
     classDef core fill:#ffedd5,stroke:#ea580c
@@ -32,6 +32,7 @@ flowchart LR
 | V4 | 知らない event_type | 違反。「対象外」には数えない | R6 の対象外は agent_step・review_result だけ |
 | V5 | 正常 → 契約違反 → 正常 の3行 | 2件が通り、違反1件（2行目） | 1行の違反で、後ろの記録を漏らさない |
 | V6 | 正常 → JSON として壊れた行 → 正常 の3行 | 2件が通り、違反1件（2行目） | 同上。読めない行でも止まらない |
+| V7 | agent_step と review_result を1件ずつ | どちらも違反0件。保存は0行、「対象外」2件 | R6。保存しないものを、違反にも、黙って捨てることにもしない |
 
 V3 の補足：
 
