@@ -8,11 +8,14 @@ ID は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。詳しい
 from __future__ import annotations
 
 import json
+import os
 import tempfile
+import time
 import unittest
 from contextlib import closing
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from genai_quality_monitor.adapters.contract_validator import ContractValidator, validate_file
 from genai_quality_monitor.adapters.sqlite.invocations import connect
@@ -70,6 +73,13 @@ class IngestLlmInvocationTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
+        # 実行環境の時刻を UTC にする。日本の PC では、JST への変換を忘れて環境の時刻で
+        # 日付を決めても、期待値と一致して気づけない
+        self.addCleanup(time.tzset)
+        env = mock.patch.dict(os.environ, {"TZ": "UTC"})
+        env.start()
+        self.addCleanup(env.stop)
+        time.tzset()
 
     def _run(self, *events: dict[str, Any]) -> IngestResult:
         """events を1つの JSONL に書き、検証して保存する。1回ごとに接続を開いて閉じる。"""
@@ -152,12 +162,14 @@ class IngestLlmInvocationTest(unittest.TestCase):
         self.assertEqual(len(self._rows("contents")), 1)
 
     def test_s2l_same_file_twice_does_not_add_rows(self) -> None:
-        # _run は毎回接続を開き直すので、2回目は前回の保存分をファイルから見つけるしかない
-        first = self._run(_full_invocation())
+        # _run は毎回接続を開き直すので、2回目は前回の保存分をファイルから見つけるしかない。
+        # 2件にするのは、重複が何件でも1件と数える誤りを見つけるため
+        events = [_full_invocation(), _minimal_invocation()]
+        first = self._run(*events)
         before = (self._rows("llm_invocations"), self._rows("contents"))
-        second = self._run(_full_invocation())
-        self.assertEqual(first, IngestResult(saved=1, duplicates=0, not_saved=0))
-        self.assertEqual(second, IngestResult(saved=0, duplicates=1, not_saved=0))
+        second = self._run(*events)
+        self.assertEqual(first, IngestResult(saved=2, duplicates=0, not_saved=0))
+        self.assertEqual(second, IngestResult(saved=0, duplicates=2, not_saved=0))
         self.assertEqual((self._rows("llm_invocations"), self._rows("contents")), before)
 
     def test_v7_out_of_scope_events_are_not_saved(self) -> None:
@@ -172,8 +184,8 @@ class IngestLlmInvocationTest(unittest.TestCase):
 
     def test_feedback_is_counted_as_not_saved(self) -> None:
         # 人間フィードバックの保存はまだ無い。黙って捨てず、件数に出す
-        result = self._run(_feedback(), _full_invocation())
-        self.assertEqual(result, IngestResult(saved=1, duplicates=0, not_saved=1))
+        result = self._run(_feedback(), _feedback(), _full_invocation())
+        self.assertEqual(result, IngestResult(saved=1, duplicates=0, not_saved=2))
         self.assertEqual(len(self._rows("llm_invocations")), 1)
 
 
