@@ -17,7 +17,10 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from genai_quality_monitor.adapters.contract_validator import ContractValidator, validate_file
+from genai_quality_monitor.adapters.contract_validator import (
+    ContractValidator,
+    validate_file,
+)
 from genai_quality_monitor.adapters.sqlite.invocations import connect
 from genai_quality_monitor.usecases.ingest import IngestResult, ingest
 
@@ -34,7 +37,11 @@ def _full_invocation(**overrides: Any) -> dict[str, Any]:
         "schema_version": "1.0",
         "event_type": "llm_invocation",
         "timestamp": "2026-12-22T15:30:00Z",
-        "identity": {"product_id": "product-a", "trace_id": TRACE_ID_1, "message_id": "msg-001"},
+        "identity": {
+            "product_id": "product-a",
+            "trace_id": TRACE_ID_1,
+            "message_id": "msg-001",
+        },
         "model": {"model_id": "answer-model-v1", "prompt_version": "prompt-v2"},
         "usage": {"input_tokens": 1500, "output_tokens": 350},
         "content": {"input_text": "架空の質問", "output_text": "架空の応答"},
@@ -79,7 +86,9 @@ class IngestLlmInvocationTest(unittest.TestCase):
 
     def _set_local_timezone_to_non_jst(self) -> None:
         """日本の PC では、JST に直し忘れて PC の時刻を使っても、期待値と一致して気づけないため。"""
-        self.addCleanup(time.tzset)  # 後に登録した env.stop が先に動き、元の TZ に戻してから呼ばれる
+        self.addCleanup(
+            time.tzset
+        )  # 後に登録した env.stop が先に動き、元の TZ に戻してから呼ばれる
         env = mock.patch.dict(os.environ, {"TZ": "America/New_York"})
         env.start()
         self.addCleanup(env.stop)
@@ -98,7 +107,10 @@ class IngestLlmInvocationTest(unittest.TestCase):
     def _rows(self, table: str) -> list[dict[str, Any]]:
         """接続を開き直して、保存された行を読む。確定（commit）し忘れた行は見えない。"""
         with closing(connect(self.dir / "test.db")) as conn:
-            return [dict(r) for r in conn.execute(f"SELECT * FROM {table} ORDER BY trace_id")]
+            return [
+                dict(r)
+                for r in conn.execute(f"SELECT * FROM {table} ORDER BY trace_id")
+            ]
 
     # P1：保存した列が、入力の値と一致する
     def test_p1_full_invocation_is_saved_to_matching_columns(self) -> None:
@@ -124,7 +136,13 @@ class IngestLlmInvocationTest(unittest.TestCase):
         )
         self.assertEqual(
             self._rows("contents"),
-            [{"trace_id": TRACE_ID_1, "input_text": "架空の質問", "output_text": "架空の応答"}],
+            [
+                {
+                    "trace_id": TRACE_ID_1,
+                    "input_text": "架空の質問",
+                    "output_text": "架空の応答",
+                }
+            ],
         )
 
     def test_p1_t1_missing_optional_items_are_saved_as_null(self) -> None:
@@ -152,10 +170,14 @@ class IngestLlmInvocationTest(unittest.TestCase):
         self.assertEqual(self._rows("contents"), [])
 
     def test_t4_content_with_only_s3_uri_has_content_ref(self) -> None:
-        result = self._ingest(_full_invocation(content={"input_s3_uri": "s3://example-bucket/input.json"}))
+        result = self._ingest(
+            _full_invocation(content={"input_s3_uri": "s3://example-bucket/input.json"})
+        )
 
         self.assertEqual(result, IngestResult(saved=1, duplicates=0, not_saved=0))
-        self.assertEqual([r["content_ref"] for r in self._rows("llm_invocations")], [TRACE_ID_1])
+        self.assertEqual(
+            [r["content_ref"] for r in self._rows("llm_invocations")], [TRACE_ID_1]
+        )
         self.assertEqual(
             self._rows("contents"),
             [{"trace_id": TRACE_ID_1, "input_text": None, "output_text": None}],
@@ -163,11 +185,16 @@ class IngestLlmInvocationTest(unittest.TestCase):
 
     def test_p8_lowercase_timestamp_is_saved(self) -> None:
         # 契約は小文字の t と z も通す。保存で例外になると、後ろの記録まで漏れる
-        result = self._ingest(_full_invocation(timestamp="2026-12-22t15:30:00z"), _minimal_invocation())
+        result = self._ingest(
+            _full_invocation(timestamp="2026-12-22t15:30:00z"), _minimal_invocation()
+        )
 
         self.assertEqual(result, IngestResult(saved=2, duplicates=0, not_saved=0))
         self.assertEqual(
-            [(r["trace_id"], r["timestamp_jst"], r["date_jst"]) for r in self._rows("llm_invocations")],
+            [
+                (r["trace_id"], r["timestamp_jst"], r["date_jst"])
+                for r in self._rows("llm_invocations")
+            ],
             [
                 (TRACE_ID_1, "2026-12-23T00:30:00+09:00", "2026-12-23"),
                 (TRACE_ID_2, "2026-12-24T08:00:00+09:00", "2026-12-24"),
@@ -215,7 +242,9 @@ class IngestLlmInvocationTest(unittest.TestCase):
         result = self._ingest(_feedback(), _feedback(), _full_invocation())
 
         self.assertEqual(result, IngestResult(saved=1, duplicates=0, not_saved=2))
-        self.assertEqual([r["trace_id"] for r in self._rows("llm_invocations")], [TRACE_ID_1])
+        self.assertEqual(
+            [r["trace_id"] for r in self._rows("llm_invocations")], [TRACE_ID_1]
+        )
 
 
 if __name__ == "__main__":
