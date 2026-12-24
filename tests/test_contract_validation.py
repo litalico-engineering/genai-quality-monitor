@@ -127,6 +127,33 @@ class ContractValidationTest(unittest.TestCase):
                 violations = self.validator.validate(event)
                 self.assertEqual([v.path for v in violations], ["timestamp"])
 
+    def test_violation_message_does_not_contain_input_values(self) -> None:
+        # 違反の理由は画面やログに出る。会話の本文が入ると、保存しないはずの場所に残る
+        secret = "DUMMY-BODY"
+        events = {
+            "知らない event_type": _llm_invocation(
+                event_type="unknown", content={"input_text": secret, "output_text": secret}
+            ),
+            "本文の型違い": _llm_invocation(content={"input_text": [secret], "output_text": None}),
+            "content の型違い": _llm_invocation(content=[secret]),
+        }
+        for name, event in events.items():
+            with self.subTest(event=name):
+                violations = self.validator.validate(event)
+                self.assertNotEqual(violations, [])
+                for violation in violations:
+                    self.assertNotIn(secret, violation.message)
+
+    def test_violation_message_tells_which_rule_was_broken(self) -> None:
+        without_model = _llm_invocation()
+        del without_model["model"]
+        self.assertIn("model", self.validator.validate(without_model)[0].message)
+        wrong_type = _llm_invocation(usage={"input_tokens": "1", "output_tokens": 1})
+        self.assertEqual(
+            [(v.path, v.message) for v in self.validator.validate(wrong_type)],
+            [("usage.input_tokens", 'type: "integer"')],
+        )
+
     # V4：契約の4種類だけを通し、それ以外はすべて違反にする
     def test_v4_event_type_outside_the_four_types_is_a_violation(self) -> None:
         for name, event in _events_outside_the_four_types().items():

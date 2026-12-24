@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 from referencing import Registry, Resource
 
 from .jsonl_lines import iter_jsonl_lines
@@ -39,7 +39,7 @@ TOO_DEEP = "入れ子が深すぎて検証できません"
 
 @dataclass(frozen=True)
 class SchemaViolation:
-    """違反の場所1つ。path は項目の場所（例: identity.trace_id）。根なら空文字。"""
+    """違反の場所1つ。path は項目の場所（例: identity.trace_id）。根なら空文字。message に入力の値は入れない。"""
 
     path: str
     message: str
@@ -98,11 +98,18 @@ class ContractValidator:
         violations = [
             SchemaViolation(
                 path=".".join(str(p) for p in error.absolute_path),
-                message=error.message,
+                message=_message(error),
             )
             for error in self._validators[uri].iter_errors(payload)
         ]
         return sorted(violations, key=lambda v: (v.path, v.message))
+
+
+def _message(error: ValidationError) -> str:
+    """違反の理由。error.message には入力の値（会話の本文など）が入るので、契約の側の値だけで作る。"""
+    if error.validator == "required":
+        return error.message  # 入るのは契約の項目名だけ。どの項目が無いかが分かる
+    return f"{error.validator}: {json.dumps(error.validator_value, ensure_ascii=False)}"
 
 
 def _parse_line(text: str) -> Any:
