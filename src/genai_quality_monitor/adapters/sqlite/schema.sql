@@ -1,5 +1,5 @@
 -- 列の意味は docs/notes/dev-policy-2026-12-late/test-cases.md の6節。
--- 日時も日付も JST。日時は +09:00 付きの ISO 8601、日付（date_jst）は YYYY-MM-DD の文字列。
+-- 日時は UTC で、+00:00 付きの ISO 8601。日付（date_jst）は集計で数える日で、JST の YYYY-MM-DD。
 
 -- 入出力テキスト。基盤の S3 の代わり
 CREATE TABLE IF NOT EXISTS contents (
@@ -18,6 +18,6 @@ CREATE TABLE IF NOT EXISTS llm_invocations (
     input_tokens    INTEGER NOT NULL,
     output_tokens   INTEGER NOT NULL,
     content_ref     TEXT,              -- contents の trace_id。content が無ければ空
-    timestamp_jst   TEXT NOT NULL,
+    timestamp_utc   TEXT NOT NULL,
     date_jst        TEXT NOT NULL
 );

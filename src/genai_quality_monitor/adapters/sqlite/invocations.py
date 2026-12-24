@@ -8,7 +8,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from ...core.timeutil import parse_jst
+from ...core.timeutil import jst_date, parse_utc
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
@@ -46,7 +46,7 @@ def save_llm_invocation(conn: sqlite3.Connection, payload: Mapping[str, Any]) ->
                 "output_text": content.get("output_text"),
             },
         )
-    timestamp = parse_jst(payload["timestamp"])
+    timestamp = parse_utc(payload["timestamp"])
     return _insert_if_absent(
         conn,
         "llm_invocations",
@@ -59,7 +59,7 @@ def save_llm_invocation(conn: sqlite3.Connection, payload: Mapping[str, Any]) ->
             "input_tokens": usage["input_tokens"],
             "output_tokens": usage["output_tokens"],
             "content_ref": trace_id if content is not None else None,
-            "timestamp_jst": timestamp.isoformat(),
-            "date_jst": timestamp.date().isoformat(),
+            "timestamp_utc": timestamp.isoformat(),
+            "date_jst": jst_date(timestamp),
         },
     )

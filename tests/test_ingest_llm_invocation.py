@@ -129,8 +129,8 @@ class IngestLlmInvocationTest(unittest.TestCase):
                     "input_tokens": 1500,
                     "output_tokens": 350,
                     "content_ref": TRACE_ID_1,
-                    "timestamp_jst": "2026-12-23T00:30:00+09:00",
-                    "date_jst": "2026-12-23",  # UTC では 12/22
+                    "timestamp_utc": "2026-12-22T15:30:00+00:00",
+                    "date_jst": "2026-12-23",  # 集計で数える日。UTC では 12/22
                 }
             ],
         )
@@ -162,7 +162,7 @@ class IngestLlmInvocationTest(unittest.TestCase):
                     "input_tokens": 20,
                     "output_tokens": 7,
                     "content_ref": None,
-                    "timestamp_jst": "2026-12-24T08:00:00+09:00",
+                    "timestamp_utc": "2026-12-23T23:00:00+00:00",
                     "date_jst": "2026-12-24",
                 }
             ],
@@ -192,12 +192,12 @@ class IngestLlmInvocationTest(unittest.TestCase):
         self.assertEqual(result, IngestResult(saved=2, duplicates=0, not_saved=0))
         self.assertEqual(
             [
-                (r["trace_id"], r["timestamp_jst"], r["date_jst"])
+                (r["trace_id"], r["timestamp_utc"], r["date_jst"])
                 for r in self._rows("llm_invocations")
             ],
             [
-                (TRACE_ID_1, "2026-12-23T00:30:00+09:00", "2026-12-23"),
-                (TRACE_ID_2, "2026-12-24T08:00:00+09:00", "2026-12-24"),
+                (TRACE_ID_1, "2026-12-22T15:30:00+00:00", "2026-12-23"),
+                (TRACE_ID_2, "2026-12-23T23:00:00+00:00", "2026-12-24"),
             ],
         )
 
