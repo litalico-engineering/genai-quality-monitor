@@ -14,13 +14,16 @@ from pathlib import Path
 from ..adapters.contract_validator import ContractValidator, FileValidation, validate_file
 from ..adapters.judge_results import JudgeResultError, read_judge_results
 from ..adapters.scoring_config import ScoringConfigError, read_scoring_config
-from ..adapters.sqlite.invocations import connect
+from ..adapters.sqlite.invocations import SaveError, connect
 from ..usecases.evaluate import EvaluateResult, evaluate
 from ..usecases.ingest import IngestResult, ingest
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """契約違反や評価エラーがあっても 0。設定か Judge の結果が壊れていれば、何も書かずに 1。"""
+    """契約違反や評価エラーがあっても 0。設定か Judge の結果が壊れていれば、何も書かずに 1。
+
+    保存できない記録があったときも 1。その前の記録は残り、後ろの記録の保存と評価はしない（P11）。
+    """
     args = _parse_args(argv)
     # DB に触る前に読み終える。接続するだけでもファイルとテーブルができるため
     try:
@@ -32,7 +35,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     validation = validate_file(args.events, ContractValidator(args.schemas))
     args.db.parent.mkdir(parents=True, exist_ok=True)
     with closing(connect(args.db)) as conn:
-        ingested = ingest(conn, validation.accepted)
+        try:
+            ingested = ingest(conn, validation.accepted)
+        except SaveError as e:
+            print(f"エラー: {e}", file=sys.stderr)
+            return 1
         evaluated = evaluate(conn, judge_results, config)
     _print_report(validation, ingested, evaluated)
     return 0

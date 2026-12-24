@@ -1,12 +1,13 @@
 """コマンド1つで、架空データを端から端まで流すテスト。
 
 入力は data/mock_input/、設定は config/mock/scoring.yaml（QC-01 の重みは 0.5、ほかは 1.0）。
-期待値は手計算の値。G1・G5・G6・J13 は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。
+期待値は手計算の値。G1・G5・G6・J13・P11 は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。
 """
 
 from __future__ import annotations
 
 import io
+import json
 import tempfile
 import unittest
 from contextlib import chdir, closing, redirect_stderr, redirect_stdout
@@ -36,12 +37,13 @@ class RunCommandTest(unittest.TestCase):
     def _run(
         self,
         *,
+        events: Path = MOCK_INPUT / "events.jsonl",
         judge_results: Path = MOCK_INPUT / "judge_results.jsonl",
         config: Path = MOCK_CONFIG,
     ) -> tuple[int, str, str]:
         """終了コード・標準出力・標準エラーを返す。"""
         args = {
-            "--events": MOCK_INPUT / "events.jsonl",
+            "--events": events,
             "--judge-results": judge_results,
             "--config": config,
             "--schemas": ROOT / "schemas",
@@ -124,6 +126,30 @@ class RunCommandTest(unittest.TestCase):
         # 直していないので、そろわない件とエラーの件は2回目も出る
         self.assertIn("評価: 保存 0 / 入出力がそろわない 1 / エラー 1", out)
         self.assertEqual(self._tables(), tables_after_first)
+
+    def test_p11_unsavable_record_stops_and_rerun_saves_the_rest(self) -> None:
+        lines = (MOCK_INPUT / "events.jsonl").read_text(encoding="utf-8").splitlines()
+        too_large = json.loads(lines[1])
+        too_large["usage"]["input_tokens"] = 2**63
+        events = self.dir / "events.jsonl"
+        events.write_text("\n".join([lines[0], json.dumps(too_large), *lines[2:]]) + "\n")
+
+        code, out, err = self._run(events=events)
+
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn(f"trace_id={too_large['identity']['trace_id']}", err)
+        tables = self._tables()
+        self.assertEqual(
+            {table: len(rows) for table, rows in tables.items()},
+            {"contents": 1, "llm_invocations": 1, "evaluations": 0, "feedbacks": 0},
+        )
+
+        # 直したファイルでやり直すと、止まった記録も後ろの記録もそろう
+        self.assertEqual(self._run()[0], 0)
+        self.assertEqual(
+            {table: len(rows) for table, rows in self._tables().items()},
+            {"contents": 4, "llm_invocations": 5, "evaluations": 3, "feedbacks": 1},
+        )
 
     def _config_with(self, old: str, new: str) -> Path:
         text = MOCK_CONFIG.read_text(encoding="utf-8")
