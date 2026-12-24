@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 from referencing import Registry, Resource
 
 from .jsonl_lines import iter_jsonl_lines
@@ -29,12 +29,22 @@ SCHEMA_ID_BY_EVENT_TYPE: Mapping[str, str] = {
     "review_result": "urn:litalico:ai-quality:review-result:1.0",
 }
 
+# pipeline は event_type を持たないが、llm-invocation と feedback が参照する
+REQUIRED_SCHEMA_IDS = frozenset(
+    {EVENT_SCHEMA_ID, "urn:litalico:ai-quality:pipeline:1.0", *SCHEMA_ID_BY_EVENT_TYPE.values()}
+)
+
 OUT_OF_SCOPE_EVENT_TYPES = frozenset({"agent_step", "review_result"})
+
+UNREADABLE_JSON = (
+    "JSON として扱えません（NaN・無限大・壊れた文字・桁の多すぎる整数・深すぎる入れ子のどれか）"
+)
+TOO_DEEP = "入れ子が深すぎて検証できません"
 
 
 @dataclass(frozen=True)
 class SchemaViolation:
-    """違反の場所1つ。path は項目の場所（例: identity.trace_id）。根なら空文字。"""
+    """違反の場所1つ。path は項目の場所（例: identity.trace_id）。根なら空文字。message に入力の値は入れない。"""
 
     path: str
     message: str
@@ -72,8 +82,10 @@ class ContractValidator:
             schema = json.loads(path.read_text(encoding="utf-8"))
             Draft202012Validator.check_schema(schema)
             schemas[schema["$id"]] = schema
-        if EVENT_SCHEMA_ID not in schemas:
-            raise FileNotFoundError(f"{EVENT_SCHEMA_ID} のスキーマがありません: {schema_dir}")
+        # ここで見ないと、欠けたスキーマを使う行が来たところで例外になり、全体が止まる
+        missing = sorted(REQUIRED_SCHEMA_IDS - schemas.keys())
+        if missing:
+            raise FileNotFoundError(f"スキーマがありません: {', '.join(missing)}（{schema_dir}）")
         registry = Registry().with_resources(
             (uri, Resource.from_contents(schema)) for uri, schema in schemas.items()
         )
@@ -93,11 +105,28 @@ class ContractValidator:
         violations = [
             SchemaViolation(
                 path=".".join(str(p) for p in error.absolute_path),
-                message=error.message,
+                message=_message(error),
             )
             for error in self._validators[uri].iter_errors(payload)
         ]
         return sorted(violations, key=lambda v: (v.path, v.message))
+
+
+def _message(error: ValidationError) -> str:
+    """違反の理由。error.message には入力の値（会話の本文など）が入るので、契約の側の値だけで作る。"""
+    if error.validator == "required":
+        return error.message  # 入るのは契約の項目名だけ。どの項目が無いかが分かる
+    return f"{error.validator}: {json.dumps(error.validator_value, ensure_ascii=False)}"
+
+
+def _parse_line(text: str) -> Any:
+    """1行を読む。後で保存できない値（NaN・無限大・片方だけのサロゲート）があれば ValueError。
+
+    json.loads はこれらを通すので、書き出せるかで確かめる。通すと、後の保存や feedback_id の計算で止まる。
+    """
+    payload = json.loads(text)
+    json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return payload
 
 
 def validate_file(path: str | Path, validator: ContractValidator) -> FileValidation:
@@ -110,12 +139,20 @@ def validate_file(path: str | Path, validator: ContractValidator) -> FileValidat
             rejected.append(RejectedLine(line.lineno, [SchemaViolation("", "UTF-8 として読めません")]))
             continue
         try:
-            payload = json.loads(line.text)
+            payload = _parse_line(line.text)
         except json.JSONDecodeError as e:
             rejected.append(RejectedLine(line.lineno, [SchemaViolation("", e.msg)]))
             continue
+        except (ValueError, RecursionError):
+            # 文法は正しくても、桁の多すぎる整数は ValueError、深すぎる入れ子は RecursionError になる
+            rejected.append(RejectedLine(line.lineno, [SchemaViolation("", UNREADABLE_JSON)]))
+            continue
         # 種類で分ける前に検証する。逆にすると、契約違反の agent_step などを対象外に数えてしまう
-        violations = validator.validate(payload)
+        try:
+            violations = validator.validate(payload)
+        except RecursionError:
+            # JSON として読めた深さでも、検証のほうが先に限界になることがある
+            violations = [SchemaViolation("", TOO_DEEP)]
         if violations:
             rejected.append(RejectedLine(line.lineno, violations))
         elif payload["event_type"] in OUT_OF_SCOPE_EVENT_TYPES:
