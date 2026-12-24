@@ -271,6 +271,12 @@ class EvaluateFlowTest(unittest.TestCase):
         self.assertEqual(len(self._rows("llm_invocations")), 2)
         self.assertEqual([r["trace_id"] for r in self._rows()], [TRACE_ID_2])
 
+    def test_every_incomplete_record_is_counted(self) -> None:
+        # 何件あっても1件と数える誤りを見つけるため、2件にする
+        self._ingest(*(_event(t, content={}) for t in (TRACE_ID_1, TRACE_ID_2)))
+
+        self.assertEqual(self._evaluate().incomplete, 2)
+
     # P1・P2：LLM呼び出し記録の値が写る。message_id が無くても評価する（R5）
     def test_p1_p2_values_of_invocation_are_copied(self) -> None:
         self._ingest(
