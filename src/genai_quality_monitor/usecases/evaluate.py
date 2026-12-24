@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..adapters.sqlite.evaluations import list_unevaluated, save_evaluations
-from ..core.errors import ScoringError, ScoringErrorKind
+from ..core.errors import ScoringError, ScoringErrorKind, ScoringProblem
 from ..core.models import Evaluation, ProductScoringConfig, RawJudgeResult
 from ..core.scoring import score_one
 
@@ -38,9 +38,8 @@ def evaluate(
         invocation = unevaluated.meta
         raw = judge_results.get(invocation.trace_id)
         if raw is None:
-            errors.append(
-                ScoringError(ScoringErrorKind.MISSING_JUDGE_RESULT, invocation.trace_id, None)
-            )
+            problem = ScoringProblem(ScoringErrorKind.MISSING_JUDGE_RESULT, None)
+            errors.append(ScoringError(invocation.trace_id, (problem,)))
             continue
         outcome = score_one(raw, config)
         if isinstance(outcome, ScoringError):
