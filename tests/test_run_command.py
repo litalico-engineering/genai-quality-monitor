@@ -68,11 +68,11 @@ class RunCommandTest(unittest.TestCase):
             out.splitlines(),
             [
                 "契約検証: 通過 8 / 違反 1 / 対象外 1",
+                "契約違反:",
+                '  5行目 timestamp: format: "date-time"',
                 "LLM呼び出し記録: 保存 5 / 重複 1",
                 "人間フィードバック: 保存 1 / 重複 1",
                 "評価: 保存 3 / 入出力がそろわない 1 / エラー 1",
-                "契約違反:",
-                '  5行目 timestamp: format: "date-time"',
                 "評価エラー（記録 1 件・問題 1 件）:",
                 f"  missing_judge_result trace_id={_trace_id('E')}",
             ],
@@ -168,7 +168,16 @@ class RunCommandTest(unittest.TestCase):
 
         code, out, err = self._run(events=events)
 
-        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(code, 1)
+        # 契約違反は、保存で止まっても出る。保存と一緒に直せるようにする
+        self.assertEqual(
+            out.splitlines(),
+            [
+                "契約検証: 通過 8 / 違反 1 / 対象外 1",
+                "契約違反:",
+                '  5行目 timestamp: format: "date-time"',
+            ],
+        )
         self.assertIn(f"trace_id={too_large['identity']['trace_id']}", err)
         tables = self._tables()
         self.assertEqual(

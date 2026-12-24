@@ -33,6 +33,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
     validation = validate_file(args.events, ContractValidator(args.schemas))
+    # 取り込みの前に出す。後にすると、保存で止まったとき（P11）に契約違反に気づけない
+    _print_validation(validation)
     args.db.parent.mkdir(parents=True, exist_ok=True)
     with closing(connect(args.db)) as conn:
         try:
@@ -41,7 +43,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"エラー: {e}", file=sys.stderr)
             return 1
         evaluated = evaluate(conn, judge_results, config)
-    _print_report(validation, ingested, evaluated)
+    _print_report(ingested, evaluated)
     return 0
 
 
@@ -60,13 +62,19 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _print_report(
-    validation: FileValidation, ingested: IngestResult, evaluated: EvaluateResult
-) -> None:
+def _print_validation(validation: FileValidation) -> None:
     print(
         f"契約検証: 通過 {len(validation.accepted)} / 違反 {len(validation.rejected)}"
         f" / 対象外 {len(validation.out_of_scope)}"
     )
+    if validation.rejected:
+        print("契約違反:")
+    for line in validation.rejected:
+        for violation in line.violations:
+            print(f"  {line.lineno}行目 {violation.path}: {violation.message}")
+
+
+def _print_report(ingested: IngestResult, evaluated: EvaluateResult) -> None:
     for label, counts in (
         ("LLM呼び出し記録", ingested.invocations),
         ("人間フィードバック", ingested.feedbacks),
@@ -76,11 +84,6 @@ def _print_report(
         f"評価: 保存 {evaluated.evaluated} / 入出力がそろわない {evaluated.incomplete}"
         f" / エラー {len(evaluated.errors)}"
     )
-    if validation.rejected:
-        print("契約違反:")
-    for line in validation.rejected:
-        for violation in line.violations:
-            print(f"  {line.lineno}行目 {violation.path}: {violation.message}")
     if evaluated.errors:
         problem_count = sum(len(error.problems) for error in evaluated.errors)
         print(f"評価エラー（記録 {len(evaluated.errors)} 件・問題 {problem_count} 件）:")
