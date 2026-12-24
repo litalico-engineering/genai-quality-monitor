@@ -31,6 +31,9 @@ SCHEMA_ID_BY_EVENT_TYPE: Mapping[str, str] = {
 
 OUT_OF_SCOPE_EVENT_TYPES = frozenset({"agent_step", "review_result"})
 
+UNREADABLE_JSON = "JSON として読めません（桁の多すぎる整数か、深すぎる入れ子）"
+TOO_DEEP = "入れ子が深すぎて検証できません"
+
 
 @dataclass(frozen=True)
 class SchemaViolation:
@@ -114,8 +117,16 @@ def validate_file(path: str | Path, validator: ContractValidator) -> FileValidat
         except json.JSONDecodeError as e:
             rejected.append(RejectedLine(line.lineno, [SchemaViolation("", e.msg)]))
             continue
+        except (ValueError, RecursionError):
+            # 正しい JSON でも、桁の多すぎる整数は ValueError、深すぎる入れ子は RecursionError になる
+            rejected.append(RejectedLine(line.lineno, [SchemaViolation("", UNREADABLE_JSON)]))
+            continue
         # 種類で分ける前に検証する。逆にすると、契約違反の agent_step などを対象外に数えてしまう
-        violations = validator.validate(payload)
+        try:
+            violations = validator.validate(payload)
+        except RecursionError:
+            # JSON として読めた深さでも、検証のほうが先に限界になることがある
+            violations = [SchemaViolation("", TOO_DEEP)]
         if violations:
             rejected.append(RejectedLine(line.lineno, violations))
         elif payload["event_type"] in OUT_OF_SCOPE_EVENT_TYPES:

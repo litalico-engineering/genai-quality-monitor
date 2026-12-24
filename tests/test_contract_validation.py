@@ -167,6 +167,15 @@ class ContractValidationTest(unittest.TestCase):
             "空行": "",
             "JSON の空白でない文字（U+00A0）が先頭にある": "\u00a0"
             + json.dumps(_llm_invocation(TRACE_ID_2)),
+            "桁の多すぎる整数": json.dumps(_llm_invocation(TRACE_ID_2)).replace(
+                '"input_tokens": 1', '"input_tokens": ' + "1" * 5_000
+            ),
+            "深すぎる入れ子（JSON として読む段階）": "[" * 200_000 + "]" * 200_000,
+            # この深さは JSON としては読めるが、契約にかけると RecursionError になる
+            "深すぎる入れ子（契約にかける段階）": '{"event_type": "unknown", "x": '
+            + "[" * 100_000
+            + "]" * 100_000
+            + "}",
         }
         for name, line in unreadable_lines.items():
             with self.subTest(line=name):
