@@ -29,6 +29,7 @@ from genai_quality_monitor.core.models import (
 
 TRACE_ID_1 = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B"
 TRACE_ID_2 = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6C"
+TRACE_ID_3 = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6D"
 
 
 def _evaluation(trace_id: str = TRACE_ID_1) -> Evaluation:
@@ -114,7 +115,7 @@ class SaveEvaluationsTest(unittest.TestCase):
             },
         )
 
-    # P6・P7：食い違った評価は例外になる。先に並べた正しい1件（TRACE_ID_2）も残らない
+    # P6・P7・P12：食い違った評価は例外になる。先に並べた正しい1件（TRACE_ID_2）も残らない
     def test_p6_missing_qc_key_is_rejected_and_nothing_is_saved(self) -> None:
         # 両方から欠けると、2つを比べるだけでは気づけない
         for name, missing in (
@@ -148,6 +149,21 @@ class SaveEvaluationsTest(unittest.TestCase):
                 broken = replace(broken, scored=replace(broken.scored, result=result))
 
                 with self.assertRaises(sqlite3.IntegrityError):
+                    self._save(_evaluation(TRACE_ID_2), broken)
+
+                self.assertEqual(self._rows(), [])
+
+    def test_p12_mismatched_trace_id_is_rejected_and_nothing_is_saved(self) -> None:
+        # 片方だけを食い違わせる。両方同時だと、片方の比較が抜けていても気づけない
+        other = _evaluation(TRACE_ID_3)
+        for name, mismatched in (
+            ("Judge の結果だけが別の呼び出し", {"raw": other.raw}),
+            ("採点だけが別の呼び出し", {"scored": other.scored}),
+        ):
+            with self.subTest(name):
+                broken = replace(_evaluation(), **mismatched)
+
+                with self.assertRaises(ValueError):
                     self._save(_evaluation(TRACE_ID_2), broken)
 
                 self.assertEqual(self._rows(), [])

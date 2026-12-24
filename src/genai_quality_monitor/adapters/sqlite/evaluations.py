@@ -26,6 +26,12 @@ def save_evaluations(conn: sqlite3.Connection, evaluations: Iterable[Evaluation]
 
 def _to_row(evaluation: Evaluation) -> dict[str, Any]:
     invocation, raw, scored = evaluation.invocation, evaluation.raw, evaluation.scored
+    # 別の呼び出しの点が付いた行は、後から見ても誤りと分からないので、書く前に弾く（P12）
+    if not invocation.trace_id == raw.trace_id == scored.trace_id:
+        raise ValueError(
+            "呼び出し・Judge の結果・採点の trace_id が一致しません: "
+            f"{invocation.trace_id}, {raw.trace_id}, {scored.trace_id}"
+        )
     # 欠けた QC は、算出対象から外した QC（値が null）と見分けられなくなるので、書く前に弾く（P6）
     if not raw.qc_results.keys() == scored.qc_scores.keys() == scored.qc_eligible.keys():
         raise ValueError(
