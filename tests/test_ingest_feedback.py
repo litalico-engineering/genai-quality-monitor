@@ -95,7 +95,7 @@ class SaveFeedbackTest(unittest.TestCase):
                     "rating": "thumbs_down",
                     "comment": "回答が古い",
                     "category": "outdated",
-                    "timestamp_jst": "2026-12-23T00:30:00+09:00",
+                    "timestamp_utc": "2026-12-22T15:30:00+00:00",
                     "date_jst": "2026-12-23",  # UTC では 12/22
                 },
                 {
@@ -105,7 +105,7 @@ class SaveFeedbackTest(unittest.TestCase):
                     "rating": "thumbs_up",
                     "comment": None,
                     "category": None,
-                    "timestamp_jst": "2026-12-23T10:00:00+09:00",
+                    "timestamp_utc": "2026-12-23T01:00:00+00:00",
                     "date_jst": "2026-12-23",
                 },
             ],

@@ -19,7 +19,7 @@ class RawJudgeResult:
     """Judge の結果1件。形は docs/notes/dev-policy-2026-12-late/test-cases.md の5節。"""
 
     trace_id: str
-    evaluated_at_jst: datetime
+    evaluated_at_utc: datetime
     output_format: str  # "ternary" か "five_level"
     judge_model_id: str
     judge_prompt_version: str
