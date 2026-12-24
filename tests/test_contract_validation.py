@@ -165,6 +165,8 @@ class ContractValidationTest(unittest.TestCase):
             "UTF-8 として読めない": b"\xff",
             "オブジェクトでない JSON": "[1, 2]",
             "空行": "",
+            "JSON の空白でない文字（U+00A0）が先頭にある": "\u00a0"
+            + json.dumps(_llm_invocation(TRACE_ID_2)),
         }
         for name, line in unreadable_lines.items():
             with self.subTest(line=name):
@@ -174,6 +176,12 @@ class ContractValidationTest(unittest.TestCase):
                     json.dumps(_llm_invocation(TRACE_ID_3)),
                 )
                 self._assert_only_line_2_is_rejected(result)
+
+    def test_v6_json_whitespace_around_a_line_is_accepted(self) -> None:
+        # CRLF で書かれたファイルでは、行の終わりに CR が残る。JSON の空白なので、違反にしない
+        result = self._validate_lines("\t " + json.dumps(_llm_invocation()) + " \r")
+        self.assertEqual([line.lineno for line in result.accepted], [1])
+        self.assertEqual(result.rejected, [])
 
     def test_v7_agent_step_and_review_result_are_out_of_scope(self) -> None:
         # 契約どおりなので違反にはしない。保存しないが、黙って捨てず、対象外として数える（R6）。

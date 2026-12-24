@@ -12,11 +12,14 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+# str.strip() の既定では、U+00A0 や U+3000 なども取れて、不正な JSON が正しく見えてしまう
+JSON_WHITESPACE = " \t\r\n"
+
 
 @dataclass(frozen=True)
 class JsonlLine:
     lineno: int  # 1 から数える
-    text: str | None  # 前後の空白を取った行。UTF-8 として読めなければ None
+    text: str | None  # 前後の JSON の空白を取った行。UTF-8 として読めなければ None
 
 
 def iter_jsonl_lines(path: Path) -> Iterator[JsonlLine]:
@@ -24,7 +27,7 @@ def iter_jsonl_lines(path: Path) -> Iterator[JsonlLine]:
     with path.open("rb") as f:
         for lineno, raw in enumerate(f, start=1):
             try:
-                text = raw.decode("utf-8").strip()
+                text = raw.decode("utf-8").strip(JSON_WHITESPACE)
             except UnicodeDecodeError:
                 yield JsonlLine(lineno, None)
                 continue
