@@ -1,0 +1,116 @@
+"""評価の保存のテスト。
+
+ID は docs/notes/dev-policy-2026-12-late/test-cases.md の9節のケース。
+保存済みの記録を選んで評価する流れは、評価の流れの PR で確かめる。
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from genai_quality_monitor.adapters.sqlite.evaluations import save_evaluations
+from genai_quality_monitor.adapters.sqlite.invocations import connect
+from genai_quality_monitor.core.models import (
+    Evaluation,
+    InvocationMeta,
+    QcJudgement,
+    RawJudgeResult,
+    ScoredJudgement,
+    ScoreResult,
+)
+
+TRACE_ID_1 = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B"
+
+
+def _evaluation(trace_id: str = TRACE_ID_1) -> Evaluation:
+    """列の取り違えに気づけるよう、列ごとに違う値にする。QC-02 は算出対象から外している。"""
+    return Evaluation(
+        invocation=InvocationMeta(
+            trace_id=trace_id,
+            product_id="product-a",
+            model_id="answer-model-v1",
+            prompt_version="prompt-v2",
+            date_jst="2026-12-23",  # 2026-12-22T15:30:00Z の呼び出し
+        ),
+        raw=RawJudgeResult(
+            trace_id=trace_id,
+            evaluated_at_jst=datetime.fromisoformat("2026-12-24T10:00:00+09:00"),
+            output_format="ternary",
+            judge_model_id="judge-model-v3",
+            judge_prompt_version="judge-prompt-v4",
+            qc_results={
+                "QC-01": QcJudgement(label="warning", reason="架空の理由"),
+                "QC-02": QcJudgement(label="critical"),
+            },
+        ),
+        scored=ScoredJudgement(
+            trace_id=trace_id,
+            config_version="scoring-v5",
+            result=ScoreResult(
+                adjusted_score=3.0,
+                flat_score=2.0,
+                hard_gate_triggered=False,
+                adjusted_score_unclamped=3.0,
+                flat_score_unclamped=2.0,
+            ),
+            qc_scores={"QC-01": 2.0, "QC-02": None},
+            qc_eligible={"QC-01": True, "QC-02": False},
+        ),
+    )
+
+
+class SaveEvaluationsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Path(tmp.name) / "test.db"
+
+    def _save(self, *evaluations: Evaluation) -> None:
+        with closing(connect(self.db)) as conn:
+            save_evaluations(conn, evaluations)
+
+    def _rows(self) -> list[dict[str, Any]]:
+        """接続を開き直して読む。確定（commit）し忘れた行は見えない。"""
+        with closing(connect(self.db)) as conn:
+            return [dict(r) for r in conn.execute("SELECT * FROM evaluations")]
+
+    def test_p2_evaluation_is_saved_to_matching_columns(self) -> None:
+        self._save(_evaluation())
+
+        (row,) = self._rows()
+        # JSON の列は、空白やキーの順に左右されないよう、読み戻して比べる
+        for column in ("qc_labels", "qc_reasons", "qc_scores", "qc_eligible"):
+            row[column] = json.loads(row[column])
+        self.assertEqual(
+            row,
+            {
+                "trace_id": TRACE_ID_1,
+                "product_id": "product-a",
+                "date_jst": "2026-12-23",  # Judge が評価した日（12/24）ではない
+                "adjusted_score": 3.0,
+                "flat_score": 2.0,
+                "hard_gate_triggered": 0,
+                "adjusted_score_unclamped": 3.0,
+                "flat_score_unclamped": 2.0,
+                "model_id": "answer-model-v1",
+                "prompt_version": "prompt-v2",
+                "judge_model_id": "judge-model-v3",
+                "judge_prompt_version": "judge-prompt-v4",
+                "config_version": "scoring-v5",
+                "qc_labels": {"QC-01": "warning", "QC-02": "critical"},
+                "qc_reasons": {"QC-01": "架空の理由", "QC-02": None},
+                "qc_scores": {"QC-01": 2.0, "QC-02": None},
+                "qc_eligible": {"QC-01": True, "QC-02": False},
+                "evaluated_at_jst": "2026-12-24T10:00:00+09:00",
+            },
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

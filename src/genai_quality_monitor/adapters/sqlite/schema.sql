@@ -21,3 +21,25 @@ CREATE TABLE IF NOT EXISTS llm_invocations (
     timestamp_jst   TEXT NOT NULL,
     date_jst        TEXT NOT NULL
 );
+
+-- 評価。1つの trace_id に1行（R5）。LLM呼び出し記録の値も写す（本番の DynamoDB には結合が無いため）
+CREATE TABLE IF NOT EXISTS evaluations (
+    trace_id                  TEXT PRIMARY KEY,
+    product_id                TEXT NOT NULL,
+    date_jst                  TEXT NOT NULL,     -- 呼び出しの日（B15）。Judge が評価した日ではない
+    adjusted_score            REAL NOT NULL,
+    flat_score                REAL NOT NULL,
+    hard_gate_triggered       INTEGER NOT NULL,  -- 即0点なら 1
+    adjusted_score_unclamped  REAL,              -- 0.0 で止める前の値。即0点なら空
+    flat_score_unclamped      REAL,
+    model_id                  TEXT NOT NULL,
+    prompt_version            TEXT,
+    judge_model_id            TEXT NOT NULL,
+    judge_prompt_version      TEXT NOT NULL,
+    config_version            TEXT NOT NULL,
+    qc_labels                 TEXT NOT NULL,     -- ここから4つは QC ごとの JSON
+    qc_reasons                TEXT NOT NULL,
+    qc_scores                 TEXT NOT NULL,     -- null は「算出対象から外した」の意味だけ
+    qc_eligible               TEXT NOT NULL,
+    evaluated_at_jst          TEXT NOT NULL
+);
