@@ -27,12 +27,14 @@ def connect(path: str | Path) -> sqlite3.Connection:
     return conn
 
 
-def _insert_if_absent(conn: sqlite3.Connection, table: str, row: Mapping[str, Any]) -> bool:
-    """主キーの行が無ければ書いて True。あれば何も変えずに False。確定（commit）は呼び出し側。"""
+def insert_if_absent(
+    conn: sqlite3.Connection, table: str, key: str, row: Mapping[str, Any]
+) -> bool:
+    """主キー（key 列）の行が無ければ書いて True。あれば何も変えずに False。確定（commit）は呼び出し側。"""
     columns = ", ".join(row)
     values = ", ".join(f":{column}" for column in row)
     cur = conn.execute(
-        f"INSERT INTO {table} ({columns}) VALUES ({values}) ON CONFLICT (trace_id) DO NOTHING", row
+        f"INSERT INTO {table} ({columns}) VALUES ({values}) ON CONFLICT ({key}) DO NOTHING", row
     )
     return cur.rowcount == 1
 
@@ -48,18 +50,20 @@ def save_llm_invocation(conn: sqlite3.Connection, payload: Mapping[str, Any]) ->
         with conn:
             # contents が先。content_ref は、すでにある行しか指せない（P10）
             if content is not None:
-                _insert_if_absent(
+                insert_if_absent(
                     conn,
                     "contents",
+                    "trace_id",
                     {
                         "trace_id": trace_id,
                         "input_text": content.get("input_text"),
                         "output_text": content.get("output_text"),
                     },
                 )
-            return _insert_if_absent(
+            return insert_if_absent(
                 conn,
                 "llm_invocations",
+                "trace_id",
                 {
                     "trace_id": trace_id,
                     "product_id": identity["product_id"],

@@ -392,7 +392,7 @@ class EvaluateFlowTest(unittest.TestCase):
 
     # P4・P5：やり直しても、漏れずダブらない
     def test_p4_rerun_after_interruption_evaluates_once(self) -> None:
-        insert = invocations._insert_if_absent
+        insert = invocations.insert_if_absent
 
         def stop_after_contents(conn: Any, table: str, *args: Any) -> bool:
             if table == "llm_invocations":
@@ -400,7 +400,7 @@ class EvaluateFlowTest(unittest.TestCase):
             return insert(conn, table, *args)
 
         def stop_during_ingest() -> None:
-            with mock.patch.object(invocations, "_insert_if_absent", stop_after_contents):
+            with mock.patch.object(invocations, "insert_if_absent", stop_after_contents):
                 with self.assertRaises(KeyboardInterrupt):
                     self._ingest(_event())
 
