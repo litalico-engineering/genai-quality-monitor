@@ -1,0 +1,262 @@
+"""保存済みの LLM呼び出し記録を評価するテスト。
+
+ID は docs/notes/dev-policy-2026-12-late/test-cases.md の7〜9節のケース。期待値もその表の値を直接書く。
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+from genai_quality_monitor.adapters.contract_validator import (
+    ContractValidator,
+    validate_file,
+)
+from genai_quality_monitor.adapters.judge_results import read_judge_results
+from genai_quality_monitor.adapters.sqlite import invocations
+from genai_quality_monitor.adapters.sqlite.invocations import connect
+from genai_quality_monitor.core.models import ProductScoringConfig
+from genai_quality_monitor.usecases.evaluate import EvaluateResult, evaluate
+from genai_quality_monitor.usecases.ingest import ingest
+
+SCHEMA_DIR = Path(__file__).resolve().parents[1] / "schemas"
+TRACE_ID_1 = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B"
+TRACE_ID_2 = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6C"
+QC_IDS = ("QC-01", "QC-02", "QC-03", "QC-04", "QC-05")
+
+
+def _event(trace_id: str = TRACE_ID_1, **overrides: Any) -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "event_type": "llm_invocation",
+        "timestamp": "2026-12-22T15:30:00Z",
+        "identity": {
+            "product_id": "product-a",
+            "trace_id": trace_id,
+            "message_id": "msg-001",
+        },
+        "model": {"model_id": "answer-model-v1", "prompt_version": "prompt-v2"},
+        "usage": {"input_tokens": 1500, "output_tokens": 350},
+        "content": {"input_text": "架空の質問", "output_text": "架空の応答"},
+        **overrides,
+    }
+
+
+def _judge_result(
+    trace_id: str = TRACE_ID_1,
+    *,
+    missing: str | None = None,
+    output_format: str = "ternary",
+    default: Any = "OK",
+    **labels: Any,
+) -> dict[str, Any]:
+    """断りの無い QC は default。違うラベルは QC_01="warning" のように渡す。"""
+    by_qc = dict.fromkeys(QC_IDS, default) | {
+        name.replace("_", "-"): label for name, label in labels.items()
+    }
+    return {
+        "trace_id": trace_id,
+        "evaluated_at": "2026-12-24T01:00:00Z",
+        "output_format": output_format,
+        "judge": {"model_id": "judge-model-v3", "prompt_version": "judge-prompt-v4"},
+        "qc_results": {
+            qc_id: {"label": label} for qc_id, label in by_qc.items() if qc_id != missing
+        },
+    }
+
+
+def _config(
+    *, excluded: str | None = None, weights: dict[str, float] | None = None
+) -> ProductScoringConfig:
+    return ProductScoringConfig(
+        config_version="scoring-v5",
+        normalization={
+            "ternary": {"OK": 4.0, "warning": 2.0, "critical": 0.0},
+            "five_level": {"5": 4.0, "4": 3.0, "3": 2.0, "2": 1.0, "1": 0.0},
+        },
+        eligible={qc_id: qc_id != excluded for qc_id in QC_IDS},
+        weights=dict.fromkeys(QC_IDS, 1.0) | (weights or {}),
+    )
+
+
+class EvaluateFlowTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.validator = ContractValidator(SCHEMA_DIR)
+
+    def setUp(self) -> None:
+        self._new_db()
+
+    def _new_db(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def _ingest(self, *events: dict[str, Any]) -> None:
+        path = self._write("events.jsonl", events)
+        validation = validate_file(path, self.validator)
+        self.assertEqual(validation.rejected, [])  # テストデータの誤りに気づくため
+        with closing(connect(self.dir / "test.db")) as conn:
+            ingest(conn, validation.accepted)
+
+    def _evaluate(
+        self, *judge_results: dict[str, Any], config: ProductScoringConfig | None = None
+    ) -> EvaluateResult:
+        results = read_judge_results(self._write("judge_results.jsonl", judge_results))
+        with closing(connect(self.dir / "test.db")) as conn:
+            return evaluate(conn, results, config or _config())
+
+    def _write(self, name: str, lines: tuple[dict[str, Any], ...]) -> Path:
+        path = self.dir / name
+        path.write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+        return path
+
+    def _rows(self, table: str = "evaluations") -> list[dict[str, Any]]:
+        with closing(connect(self.dir / "test.db")) as conn:
+            return [
+                dict(r) for r in conn.execute(f"SELECT * FROM {table} ORDER BY trace_id")
+            ]
+
+    # J1〜J6・J10・J11：保存された評価の行
+    def test_j_scores_are_saved(self) -> None:
+        warnings = {"QC_01": "warning", "QC_02": "warning", "QC_03": "warning"}
+        # 期待値の順は、調整後・フラット・即0点の印・止める前の調整後・止める前のフラット
+        for name, judge_result, config, expected in (
+            ("J1", _judge_result(), _config(), (4.0, 4.0, 0, 4.0, 4.0)),
+            ("J2", _judge_result(QC_01="warning"), _config(), (2.0, 2.0, 0, 2.0, 2.0)),
+            (
+                "J3",
+                _judge_result(QC_01="warning"),
+                _config(weights={"QC-01": 0.5}),
+                (3.0, 2.0, 0, 3.0, 2.0),
+            ),
+            ("J4", _judge_result(**warnings), _config(), (0.0, 0.0, 0, -2.0, -2.0)),
+            ("J5", _judge_result(QC_01="critical"), _config(), (0.0, 0.0, 1, None, None)),
+            (
+                "J10",
+                _judge_result(output_format="five_level", default=5, QC_01=4),
+                _config(),
+                (3.5, 3.5, 0, 3.5, 3.5),
+            ),
+            (
+                "J11",
+                _judge_result(QC_01="warning"),
+                _config(weights={"QC-01": 1.1}),
+                (1.8, 2.0, 0, 1.8, 2.0),
+            ),
+        ):
+            with self.subTest(name):
+                self._new_db()
+                self._ingest(_event())
+
+                result = self._evaluate(judge_result, config=config)
+
+                self.assertEqual(result.evaluated, 1)
+                (row,) = self._rows()
+                self.assertEqual(
+                    (
+                        row["adjusted_score"],
+                        row["flat_score"],
+                        row["hard_gate_triggered"],
+                        row["adjusted_score_unclamped"],
+                        row["flat_score_unclamped"],
+                    ),
+                    expected,
+                )
+
+    def test_j6_excluded_qc_is_saved_as_null(self) -> None:
+        for name, judge_result in (
+            ("結果に無い", _judge_result(missing="QC-01")),
+            ("critical で入っている", _judge_result(QC_01="critical")),
+        ):
+            with self.subTest(name):
+                self._new_db()
+                self._ingest(_event())
+
+                self._evaluate(judge_result, config=_config(excluded="QC-01"))
+
+                (row,) = self._rows()
+                self.assertEqual((row["adjusted_score"], row["flat_score"]), (4.0, 4.0))
+                self.assertEqual(
+                    json.loads(row["qc_scores"]),
+                    dict.fromkeys(QC_IDS, 4.0) | {"QC-01": None},
+                )
+                self.assertEqual(
+                    json.loads(row["qc_eligible"]),
+                    dict.fromkeys(QC_IDS, True) | {"QC-01": False},
+                )
+
+    # P1・P2：LLM呼び出し記録の値が写る。message_id が無くても評価する（R5）
+    def test_p1_p2_values_of_invocation_are_copied(self) -> None:
+        self._ingest(
+            _event(),
+            _event(
+                timestamp="2026-12-24T08:00:00+09:00",
+                identity={"product_id": "product-b", "trace_id": TRACE_ID_2},
+                model={"model_id": "answer-model-v6"},
+            ),
+        )
+
+        self._evaluate(_judge_result(), _judge_result(TRACE_ID_2))
+
+        columns = ("trace_id", "product_id", "date_jst", "model_id", "prompt_version")
+        self.assertEqual(
+            [tuple(row[c] for c in columns) for row in self._rows()],
+            [
+                (TRACE_ID_1, "product-a", "2026-12-23", "answer-model-v1", "prompt-v2"),
+                (TRACE_ID_2, "product-b", "2026-12-24", "answer-model-v6", None),
+            ],
+        )
+
+    # P4・P5：やり直しても、漏れずダブらない
+    def test_p4_rerun_after_interruption_evaluates_once(self) -> None:
+        insert = invocations._insert_if_absent
+
+        def stop_after_contents(conn: Any, table: str, *args: Any) -> bool:
+            if table == "llm_invocations":
+                raise KeyboardInterrupt
+            return insert(conn, table, *args)
+
+        def stop_during_ingest() -> None:
+            with mock.patch.object(invocations, "_insert_if_absent", stop_after_contents):
+                with self.assertRaises(KeyboardInterrupt):
+                    self._ingest(_event())
+
+        for name, first_run, rows_after_first in (
+            ("contents の直後", stop_during_ingest, (1, 0)),
+            ("llm_invocations の直後", lambda: self._ingest(_event()), (1, 1)),
+        ):
+            with self.subTest(name):
+                self._new_db()
+                first_run()
+                self.assertEqual(
+                    (len(self._rows("contents")), len(self._rows("llm_invocations"))),
+                    rows_after_first,
+                )
+
+                self._ingest(_event())
+                self._evaluate(_judge_result())
+
+                for table in ("contents", "llm_invocations", "evaluations"):
+                    self.assertEqual(len(self._rows(table)), 1, table)
+
+    def test_p5_rerun_after_evaluation_changes_nothing(self) -> None:
+        self._ingest(_event())
+        self._evaluate(_judge_result())
+        rows_after_first = self._rows()
+
+        self._ingest(_event())
+        second = self._evaluate(_judge_result())
+
+        self.assertEqual(second.evaluated, 0)
+        self.assertEqual(len(rows_after_first), 1)
+        self.assertEqual(self._rows(), rows_after_first)
+
+
+if __name__ == "__main__":
+    unittest.main()
