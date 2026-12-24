@@ -1,7 +1,7 @@
 """コマンド1つで、架空データを端から端まで流すテスト。
 
 入力は data/mock_input/、設定は config/mock/scoring.yaml（QC-01 の重みは 0.5、ほかは 1.0）。
-期待値は手計算の値。G1・G6・J6・J13・J17・J18・P11 は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。
+期待値は手計算の値。G1・G6・G7・J6・J13・J17・J18・P11 は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。
 """
 
 from __future__ import annotations
@@ -206,6 +206,13 @@ class RunCommandTest(unittest.TestCase):
 
         self.assertEqual((code, out), (1, ""))
         self.assertIn("five_level", err)
+        self.assertFalse(self.db.exists())
+
+    def test_g7_broken_config_stops_before_writing(self) -> None:
+        code, out, err = self._run(config=self._config_with("warning: 2.0", "warning: null"))
+
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("$.normalization.ternary.warning", err)
         self.assertFalse(self.db.exists())
 
     def test_g1_broken_input_stops_before_writing(self) -> None:
