@@ -112,9 +112,11 @@ class EvaluateFlowTest(unittest.TestCase):
     def _evaluate(
         self, *judge_results: dict[str, Any], config: ProductScoringConfig | None = None
     ) -> EvaluateResult:
-        results = read_judge_results(self._write("judge_results.jsonl", judge_results))
+        config = config or _config()
+        path = self._write("judge_results.jsonl", judge_results)
+        results = read_judge_results(path, config.normalization)
         with closing(connect(self.dir / "test.db")) as conn:
-            return evaluate(conn, results, config or _config())
+            return evaluate(conn, results, config)
 
     def _write(self, name: str, lines: tuple[dict[str, Any], ...]) -> Path:
         path = self.dir / name

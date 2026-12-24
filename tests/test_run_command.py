@@ -1,7 +1,7 @@
 """コマンド1つで、架空データを端から端まで流すテスト。
 
 入力は data/mock_input/、設定は config/mock/scoring.yaml（QC-01 の重みは 0.5、ほかは 1.0）。
-期待値は手計算の値。G1・G5 は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。
+期待値は手計算の値。G1・G5・G6 は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。
 """
 
 from __future__ import annotations
@@ -124,6 +124,20 @@ class RunCommandTest(unittest.TestCase):
         # 直していないので、そろわない件とエラーの件は2回目も出る
         self.assertIn("評価: 保存 0 / 入出力がそろわない 1 / エラー 1", out)
         self.assertEqual(self._tables(), tables_after_first)
+
+    def _config_with(self, old: str, new: str) -> Path:
+        text = MOCK_CONFIG.read_text(encoding="utf-8")
+        assert old in text, old  # 置き換わらないまま通るのを防ぐ
+        path = self.dir / "scoring.yaml"
+        path.write_text(text.replace(old, new), encoding="utf-8")
+        return path
+
+    def test_g6_format_removed_from_config_stops_before_writing(self) -> None:
+        code, out, err = self._run(config=self._config_with("five_level:", "other_level:"))
+
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("five_level", err)
+        self.assertFalse(self.db.exists())
 
     def test_g1_g5_broken_input_stops_before_writing(self) -> None:
         broken_results = self.dir / "judge_results.jsonl"

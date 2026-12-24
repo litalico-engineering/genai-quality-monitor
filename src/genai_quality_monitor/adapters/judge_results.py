@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from ..core.timeutil import parse_jst
 from .jsonl_lines import JsonlLine, iter_jsonl_lines
 
 # label の値は検査しない。読めないラベルは、その1件だけのエラーにする（J8）
+# output_format の値は、スコア設定で決まるので _parse で検査する（G6）
 _VALIDATOR = Draft202012Validator(
     {
         "type": "object",
@@ -23,7 +25,7 @@ _VALIDATOR = Draft202012Validator(
         "properties": {
             "trace_id": {"type": "string"},
             "evaluated_at": {"type": "string", "format": "date-time"},
-            "output_format": {"enum": ["ternary", "five_level"]},
+            "output_format": {"type": "string"},
             "judge": {
                 "type": "object",
                 "required": ["model_id", "prompt_version"],
@@ -51,11 +53,16 @@ class JudgeResultError(ValueError):
     """結果のファイルが壊れている。飛ばすと J9 と見分けられないので、全体を止める。"""
 
 
-def read_judge_results(path: str | Path) -> dict[str, RawJudgeResult]:
-    """trace_id で引ける形にして返す。壊れた行があれば、行番号の付いた JudgeResultError。"""
+def read_judge_results(
+    path: str | Path, output_formats: Collection[str]
+) -> dict[str, RawJudgeResult]:
+    """trace_id で引ける形にして返す。壊れた行があれば、行番号の付いた JudgeResultError。
+
+    output_formats は、スコア設定に点の表がある形式。それ以外の形式の行も、壊れた行とみなす（G4）。
+    """
     results: dict[str, RawJudgeResult] = {}
     for line in iter_jsonl_lines(Path(path)):
-        payload = _parse(line)
+        payload = _parse(line, output_formats)
         trace_id = payload["trace_id"]
         if trace_id in results:
             raise _error(line, f"trace_id が前の行と同じです: {trace_id}")
@@ -63,7 +70,7 @@ def read_judge_results(path: str | Path) -> dict[str, RawJudgeResult]:
     return results
 
 
-def _parse(line: JsonlLine) -> dict[str, Any]:
+def _parse(line: JsonlLine, output_formats: Collection[str]) -> dict[str, Any]:
     if line.text is None:
         raise _error(line, "UTF-8 として読めません")
     try:
@@ -72,6 +79,11 @@ def _parse(line: JsonlLine) -> dict[str, Any]:
         raise _error(line, f"JSON として読めません: {e.msg}") from e
     for violation in _VALIDATOR.iter_errors(payload):
         raise _error(line, f"{violation.json_path}: {violation.message}")
+    if payload["output_format"] not in output_formats:
+        raise _error(
+            line,
+            f"$.output_format: スコア設定に点の表が無い形式です: {payload['output_format']}",
+        )
     return payload
 
 
