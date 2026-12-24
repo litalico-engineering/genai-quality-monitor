@@ -12,7 +12,11 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from genai_quality_monitor.core.errors import ScoringError, ScoringErrorKind
+from genai_quality_monitor.core.errors import (
+    ScoringError,
+    ScoringErrorKind,
+    ScoringProblem,
+)
 from genai_quality_monitor.core.models import (
     ProductScoringConfig,
     QcJudgement,
@@ -66,6 +70,10 @@ def _config(
         weights=weights or {},
         excluded=frozenset(excluded),
     )
+
+
+def _error(*problems: tuple[ScoringErrorKind, str | None]) -> ScoringError:
+    return ScoringError(TRACE_ID, tuple(ScoringProblem(*p) for p in problems))
 
 
 class ScoreOneTest(unittest.TestCase):
@@ -246,7 +254,7 @@ class ScoreOneTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(
                     score_one(raw, config),
-                    ScoringError(ScoringErrorKind.NO_ELIGIBLE_QC, TRACE_ID, None),
+                    _error((ScoringErrorKind.NO_ELIGIBLE_QC, None)),
                 )
 
     def test_j8_unreadable_label_is_error(self) -> None:
@@ -255,7 +263,7 @@ class ScoreOneTest(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertEqual(
                     score_one(_raw(QC_01=label), _config()),
-                    ScoringError(ScoringErrorKind.UNKNOWN_LABEL, TRACE_ID, "QC-01"),
+                    _error((ScoringErrorKind.UNKNOWN_LABEL, "QC-01")),
                 )
 
     def test_j12_label_of_another_format_is_error(self) -> None:
@@ -263,7 +271,16 @@ class ScoreOneTest(unittest.TestCase):
             score_one(
                 _raw(output_format="five_level", default=5, QC_01="OK"), _config()
             ),
-            ScoringError(ScoringErrorKind.UNKNOWN_LABEL, TRACE_ID, "QC-01"),
+            _error((ScoringErrorKind.UNKNOWN_LABEL, "QC-01")),
+        )
+
+    def test_j17_all_problems_are_listed(self) -> None:
+        self.assertEqual(
+            score_one(_raw(QC_01="unknown", QC_03=None), _config()),
+            _error(
+                (ScoringErrorKind.UNKNOWN_LABEL, "QC-01"),
+                (ScoringErrorKind.UNKNOWN_LABEL, "QC-03"),
+            ),
         )
 
 

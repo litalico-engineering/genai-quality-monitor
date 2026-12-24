@@ -12,9 +12,14 @@ class ScoringErrorKind(StrEnum):
 
 
 @dataclass(frozen=True)
+class ScoringProblem:
+    kind: ScoringErrorKind
+    qc_id: str | None  # どの QC の問題でもないときは None
+
+
+@dataclass(frozen=True)
 class ScoringError:
     """1件のスコア化の失敗。1件の失敗で全体を止めないよう、例外にせず値で返す。"""
 
-    kind: ScoringErrorKind
     trace_id: str
-    qc_id: str | None  # どの QC の問題でもないときは None
+    problems: tuple[ScoringProblem, ...]  # 1つ以上。直す箇所が一度で分かるよう、全部入れる（J17）
