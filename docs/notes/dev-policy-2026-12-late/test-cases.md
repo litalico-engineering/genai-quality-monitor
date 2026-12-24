@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart LR
-    c["契約検証<br/>V1〜V8"] --> i["LLM呼び出し記録の取り込み<br/>S1-L・S2-L・P1・P8"] --> j["固定 Judge → スコア化<br/>J1〜J11・T1〜T5"] --> s["評価の保存<br/>P2・P4〜P7"]
+    c["契約検証<br/>V1〜V8"] --> i["LLM呼び出し記録の取り込み<br/>S1-L・S2-L・P1・P8"] --> j["固定 Judge → スコア化<br/>J1〜J12・T1〜T5"] --> s["評価の保存<br/>P2・P4〜P7"]
     c --> f["人間フィードバックの取り込み<br/>S1-F〜S6-F・P3"]
     classDef contract fill:#dbeafe,stroke:#2563eb
     classDef core fill:#ffedd5,stroke:#ea580c
@@ -211,6 +211,7 @@ QC は QC-01〜QC-05 の5つ。断りが無ければ、全 QC を算出対象、
 | J7 | QC-05 は算出対象なのに、Judge の結果に無い | 評価の行なし。エラー1件（種類・trace_id・QC-05） | 欠けた QC を 0 点や満点で埋める |
 | J8 | QC-01 のラベルが `OK` でも `warning` でも `critical` でもない | 評価の行なし。エラー1件（種類・trace_id・QC-01） | 読めないラベルを通す |
 | J9 | Judge の結果そのものが無い | 評価の行なし。エラー1件（種類・trace_id） | 評価の漏れに気づけない |
+| J12 | `output_format` は `five_level` なのに、QC-01 のラベルが `OK` | 評価の行なし。エラー1件（種類・trace_id・QC-01） | 形式とラベルの食い違いに気づかず、別の形式の点で採点する |
 
 J7〜J9 は、次の2つも確かめる。
 
