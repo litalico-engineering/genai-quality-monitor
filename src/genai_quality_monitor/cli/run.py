@@ -13,14 +13,14 @@ from pathlib import Path
 
 from ..adapters.contract_validator import ContractValidator, FileValidation, validate_file
 from ..adapters.judge_results import JudgeResultError, read_judge_results
-from ..adapters.scoring_config import ScoringConfigError, read_scoring_config
+from ..adapters.scoring_config import read_scoring_config
 from ..adapters.sqlite.invocations import SaveError, connect
 from ..usecases.evaluate import EvaluateResult, evaluate
 from ..usecases.ingest import IngestResult, ingest
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """契約違反や評価エラーがあっても 0。設定か Judge の結果が壊れていれば、何も書かずに 1。
+    """契約違反や評価エラーがあっても 0。Judge の結果が壊れていれば、何も書かずに 1。
 
     保存できない記録があったときも 1。その前の記録は残り、後ろの記録の保存と評価はしない（P11）。
     """
@@ -29,7 +29,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         config = read_scoring_config(args.config)
         judge_results = read_judge_results(args.judge_results, config.normalization)
-    except (ScoringConfigError, JudgeResultError) as e:
+    except JudgeResultError as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
     validation = validate_file(args.events, ContractValidator(args.schemas))
@@ -82,10 +82,12 @@ def _print_report(
         for violation in line.violations:
             print(f"  {line.lineno}行目 {violation.path}: {violation.message}")
     if evaluated.errors:
-        print("評価エラー:")
+        problem_count = sum(len(error.problems) for error in evaluated.errors)
+        print(f"評価エラー（記録 {len(evaluated.errors)} 件・問題 {problem_count} 件）:")
     for error in evaluated.errors:
-        qc = f" qc_id={error.qc_id}" if error.qc_id else ""
-        print(f"  {error.kind} trace_id={error.trace_id}{qc}")
+        for problem in error.problems:
+            qc = f" qc_id={problem.qc_id}" if problem.qc_id else ""
+            print(f"  {problem.kind} trace_id={error.trace_id}{qc}")
 
 
 if __name__ == "__main__":

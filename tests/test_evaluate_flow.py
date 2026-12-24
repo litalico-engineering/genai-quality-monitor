@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from collections.abc import Collection
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,11 @@ from genai_quality_monitor.adapters.contract_validator import (
 from genai_quality_monitor.adapters.judge_results import read_judge_results
 from genai_quality_monitor.adapters.sqlite import invocations
 from genai_quality_monitor.adapters.sqlite.invocations import connect
-from genai_quality_monitor.core.errors import ScoringError, ScoringErrorKind
+from genai_quality_monitor.core.errors import (
+    ScoringError,
+    ScoringErrorKind,
+    ScoringProblem,
+)
 from genai_quality_monitor.core.models import ProductScoringConfig
 from genai_quality_monitor.usecases.evaluate import EvaluateResult, evaluate
 from genai_quality_monitor.usecases.ingest import ingest
@@ -76,7 +81,7 @@ def _judge_result(
 
 
 def _config(
-    *, excluded: str | None = None, weights: dict[str, float] | None = None
+    *, excluded: Collection[str] = (), weights: dict[str, float] | None = None
 ) -> ProductScoringConfig:
     return ProductScoringConfig(
         config_version="scoring-v5",
@@ -84,8 +89,8 @@ def _config(
             "ternary": {"OK": 4.0, "warning": 2.0, "critical": 0.0},
             "five_level": {"5": 4.0, "4": 3.0, "3": 2.0, "2": 1.0, "1": 0.0},
         },
-        eligible={qc_id: qc_id != excluded for qc_id in QC_IDS},
-        weights=dict.fromkeys(QC_IDS, 1.0) | (weights or {}),
+        weights=weights or {},
+        excluded=frozenset(excluded),
     )
 
 
@@ -177,15 +182,12 @@ class EvaluateFlowTest(unittest.TestCase):
                 )
 
     def test_j6_excluded_qc_is_saved_as_null(self) -> None:
-        for name, judge_result in (
-            ("結果に無い", _judge_result(missing="QC-01")),
-            ("critical で入っている", _judge_result(QC_01="critical")),
-        ):
-            with self.subTest(name):
+        for label in ("critical", "unknown"):
+            with self.subTest(label=label):
                 self._new_db()
                 self._ingest(_event())
 
-                self._evaluate(judge_result, config=_config(excluded="QC-01"))
+                self._evaluate(_judge_result(QC_01=label), config=_config(excluded={"QC-01"}))
 
                 (row,) = self._rows()
                 self.assertEqual((row["adjusted_score"], row["flat_score"]), (4.0, 4.0))
@@ -198,21 +200,49 @@ class EvaluateFlowTest(unittest.TestCase):
                     dict.fromkeys(QC_IDS, True) | {"QC-01": False},
                 )
 
-    # J7〜J9・J12：スコアにできない1件で全体を止めず、直せば次の実行で評価できる
-    def test_j7_to_j12_error_is_listed_and_recovered_after_fix(self) -> None:
+    def test_j14_j15_qcs_in_judge_result_are_saved(self) -> None:
+        for name, judge_result, score, qc_scores in (
+            (
+                "J14",
+                _judge_result(QC_06="warning"),
+                2.0,
+                dict.fromkeys(QC_IDS, 4.0) | {"QC-06": 2.0},
+            ),
+            ("J15", _judge_result(missing="QC-05"), 4.0, dict.fromkeys(QC_IDS[:4], 4.0)),
+        ):
+            with self.subTest(name):
+                self._new_db()
+                self._ingest(_event())
+
+                self._evaluate(judge_result)
+
+                (row,) = self._rows()
+                self.assertEqual((row["adjusted_score"], row["flat_score"]), (score, score))
+                self.assertEqual(json.loads(row["qc_scores"]), qc_scores)
+                self.assertEqual(
+                    json.loads(row["qc_eligible"]), dict.fromkeys(qc_scores, True)
+                )
+
+    # J8・J9・J12・J16・J17：スコアにできない1件で全体を止めず、直せば次の実行で評価できる
+    def test_j8_to_j17_error_is_listed_and_recovered_after_fix(self) -> None:
+        unknown_label = ScoringErrorKind.UNKNOWN_LABEL
         five_level_with_ok = _judge_result(
             output_format="five_level", default=5, QC_01="OK"
         )
-        for name, broken, kind, qc_id in (
-            ("J7", [_judge_result(missing="QC-05")], ScoringErrorKind.MISSING_QC, "QC-05"),
+        for name, broken, problems in (
+            ("J8", [_judge_result(QC_01="unknown")], [(unknown_label, "QC-01")]),
+            ("J9", [], [(ScoringErrorKind.MISSING_JUDGE_RESULT, None)]),
+            ("J12", [five_level_with_ok], [(unknown_label, "QC-01")]),
             (
-                "J8",
-                [_judge_result(QC_01="unknown")],
-                ScoringErrorKind.UNKNOWN_LABEL,
-                "QC-01",
+                "J16",
+                [_judge_result() | {"qc_results": {}}],
+                [(ScoringErrorKind.NO_ELIGIBLE_QC, None)],
             ),
-            ("J9", [], ScoringErrorKind.MISSING_JUDGE_RESULT, None),
-            ("J12", [five_level_with_ok], ScoringErrorKind.UNKNOWN_LABEL, "QC-01"),
+            (
+                "J17",
+                [_judge_result(QC_01="unknown", QC_03="unknown")],
+                [(unknown_label, "QC-01"), (unknown_label, "QC-03")],
+            ),
         ):
             with self.subTest(name):
                 self._new_db()
@@ -221,7 +251,10 @@ class EvaluateFlowTest(unittest.TestCase):
                 first = self._evaluate(*broken, _judge_result(TRACE_ID_2))
 
                 self.assertEqual(first.evaluated, 1)
-                self.assertEqual(first.errors, [ScoringError(kind, TRACE_ID_1, qc_id)])
+                self.assertEqual(
+                    first.errors,
+                    [ScoringError(TRACE_ID_1, tuple(ScoringProblem(*p) for p in problems))],
+                )
                 self.assertEqual([r["trace_id"] for r in self._rows()], [TRACE_ID_2])
 
                 fixed = self._evaluate(_judge_result(TRACE_ID_1), _judge_result(TRACE_ID_2))

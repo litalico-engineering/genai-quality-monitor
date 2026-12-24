@@ -1,7 +1,7 @@
 """コマンド1つで、架空データを端から端まで流すテスト。
 
 入力は data/mock_input/、設定は config/mock/scoring.yaml（QC-01 の重みは 0.5、ほかは 1.0）。
-期待値は手計算の値。G1・G5・G6・J13・P11 は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。
+期待値は手計算の値。G1・G6・J6・J13・J17・P11 は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ class RunCommandTest(unittest.TestCase):
                 "評価: 保存 3 / 入出力がそろわない 1 / エラー 1",
                 "契約違反:",
                 '  5行目 timestamp: format: "date-time"',
-                "評価エラー:",
+                "評価エラー（記録 1 件・問題 1 件）:",
                 f"  missing_judge_result trace_id={_trace_id('E')}",
             ],
         )
@@ -100,19 +100,38 @@ class RunCommandTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("評価: 保存 3 /", out.getvalue())
 
-    def test_error_list_shows_qc(self) -> None:
-        # どの QC を直せばよいか分かるようにする（J8）
+    def test_j17_error_list_shows_every_problem(self) -> None:
+        # どの QC を直せばよいか、一度で分かるようにする
+        lines = (MOCK_INPUT / "judge_results.jsonl").read_text(encoding="utf-8").splitlines()
+        broken = json.loads(lines[0])
+        for qc_id in ("QC-01", "QC-03"):
+            broken["qc_results"][qc_id]["label"] = "unknown"
         judge_results = self.dir / "judge_results.jsonl"
-        judge_results.write_text(
-            (MOCK_INPUT / "judge_results.jsonl")
-            .read_text(encoding="utf-8")
-            .replace('"label": "warning"', '"label": "unknown"'),
-            encoding="utf-8",
+        judge_results.write_text("\n".join([json.dumps(broken), *lines[1:]]) + "\n")
+
+        code, out, _ = self._run(judge_results=judge_results)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.splitlines()[-4:],
+            [
+                "評価エラー（記録 2 件・問題 3 件）:",
+                f"  unknown_label trace_id={_trace_id('A')} qc_id=QC-01",
+                f"  unknown_label trace_id={_trace_id('A')} qc_id=QC-03",
+                f"  missing_judge_result trace_id={_trace_id('E')}",
+            ],
         )
 
-        _, out, _ = self._run(judge_results=judge_results)
+    def test_j6_qc_excluded_in_config_is_not_scored(self) -> None:
+        # B は QC-02 だけが critical。外すと即0点でなくなる
+        code, _, _ = self._run(config=self._config_with("excluded: []", "excluded: [QC-02]"))
 
-        self.assertIn(f"  unknown_label trace_id={_trace_id('A')} qc_id=QC-01\n", out)
+        self.assertEqual(code, 0)
+        scores = {
+            row["trace_id"]: (row["adjusted_score"], row["hard_gate_triggered"])
+            for row in self._tables()["evaluations"]
+        }
+        self.assertEqual(scores[_trace_id("B")], (4.0, 0))
 
     def test_second_run_changes_nothing(self) -> None:
         self._run()
@@ -176,26 +195,15 @@ class RunCommandTest(unittest.TestCase):
         self.assertIn("five_level", err)
         self.assertFalse(self.db.exists())
 
-    def test_g1_g5_broken_input_stops_before_writing(self) -> None:
-        broken_results = self.dir / "judge_results.jsonl"
-        broken_results.write_text('{"trace_id": \n', encoding="utf-8")
-        no_eligible = self.dir / "scoring.yaml"
-        no_eligible.write_text(
-            MOCK_CONFIG.read_text(encoding="utf-8").replace(
-                "eligible: true", "eligible: false"
-            ),
-            encoding="utf-8",
-        )
-        for name, kwargs, message in (
-            ("G1", {"judge_results": broken_results}, "1行目"),
-            ("G5", {"config": no_eligible}, "算出対象の QC が1つもありません"),
-        ):
-            with self.subTest(name):
-                code, out, err = self._run(**kwargs)
+    def test_g1_broken_input_stops_before_writing(self) -> None:
+        judge_results = self.dir / "judge_results.jsonl"
+        judge_results.write_text('{"trace_id": \n', encoding="utf-8")
 
-                self.assertEqual((code, out), (1, ""))
-                self.assertIn(message, err)
-                self.assertFalse(self.db.exists())
+        code, out, err = self._run(judge_results=judge_results)
+
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("1行目", err)
+        self.assertFalse(self.db.exists())
 
 
 if __name__ == "__main__":

@@ -15,10 +15,10 @@ normalization:
     2: 1.0
     1: 0.0
 
-# eligible: 算出対象か。1つ以上を true にする
-qcs:
-  QC-01: {eligible: true, weight: 0.5}
-  QC-02: {eligible: true, weight: 1.0}
-  QC-03: {eligible: true, weight: 1.0}
-  QC-04: {eligible: true, weight: 1.0}
-  QC-05: {eligible: true, weight: 1.0}
+# どの QC を見るかは Judge が決めるので、ここには既定と違う QC だけを書く
+# 重み。書いていない QC は 1.0
+weights:
+  QC-01: 0.5
+
+# 算出対象から外す QC（例: [QC-04, QC-05]）。書いていない QC は算出対象
+excluded: []
