@@ -12,6 +12,15 @@
 git show 05838f4:docs/design/design-notes.md
 ```
 
+## 架空データで動かす
+
+契約検証 → 取り込み → 固定 Judge のスコア化 → SQLite への保存を、通して動かします。
+
+```bash
+.venv/bin/python -m genai_quality_monitor.cli.run
+sqlite3 -header -column out/mock.db "SELECT trace_id, date_jst, adjusted_score, flat_score, hard_gate_triggered FROM evaluations"
+```
+
 ## 開発を始める前に
 
 コミットと PR のルールを確かめる Git フックを有効にします（クローンごとに一度だけ）。
