@@ -31,7 +31,7 @@ class ProductScoringConfig:
     """1プロダクト分のスコア設定。eligible と weights には、全 QC のキーがそろっている。"""
 
     config_version: str
-    normalization: Mapping[str, float]  # ラベル（文字列）→ 0.0〜4.0
+    normalization: Mapping[str, Mapping[str, float]]  # 形式 → ラベル（文字列）→ 0.0〜4.0
     eligible: Mapping[str, bool]  # 算出対象か
     weights: Mapping[str, float]
 
