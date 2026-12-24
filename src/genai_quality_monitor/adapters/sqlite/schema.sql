@@ -49,3 +49,16 @@ CREATE TABLE IF NOT EXISTS evaluations (
     CHECK (adjusted_score_unclamped IS NULL OR adjusted_score = max(0.0, adjusted_score_unclamped)),
     CHECK (flat_score_unclamped IS NULL OR flat_score = max(0.0, flat_score_unclamped))
 );
+
+-- 人間フィードバック。対応する LLM呼び出し記録が無くても保存する（R3）
+CREATE TABLE IF NOT EXISTS feedbacks (
+    feedback_id    TEXT PRIMARY KEY,  -- 重複を見るキー（R2）
+    product_id     TEXT NOT NULL,
+    message_id     TEXT NOT NULL,
+    trace_id       TEXT,              -- LLM呼び出し記録を指すとは限らない。結び付けには使わない（R3）
+    rating         TEXT NOT NULL,
+    comment        TEXT,
+    category       TEXT,
+    timestamp_jst  TEXT NOT NULL,
+    date_jst       TEXT NOT NULL      -- 付いた日（B14）
+);
