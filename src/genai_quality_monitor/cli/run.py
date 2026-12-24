@@ -1,0 +1,85 @@
+"""架空データを、契約検証 → 取り込み → スコア化 → 保存まで通して流すコマンド。
+
+リポジトリの直下で実行する: python -m genai_quality_monitor.cli.run
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Sequence
+from contextlib import closing
+from pathlib import Path
+
+from ..adapters.contract_validator import ContractValidator, FileValidation, validate_file
+from ..adapters.judge_results import JudgeResultError, read_judge_results
+from ..adapters.scoring_config import ScoringConfigError, read_scoring_config
+from ..adapters.sqlite.invocations import connect
+from ..usecases.evaluate import EvaluateResult, evaluate
+from ..usecases.ingest import IngestResult, ingest
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """契約違反や評価エラーがあっても 0。設定か Judge の結果が壊れていれば、何も書かずに 1。"""
+    args = _parse_args(argv)
+    # DB に触る前に読み終える。接続するだけでもファイルとテーブルができるため
+    try:
+        config = read_scoring_config(args.config)
+        judge_results = read_judge_results(args.judge_results)
+    except (ScoringConfigError, JudgeResultError) as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        return 1
+    validation = validate_file(args.events, ContractValidator(args.schemas))
+    args.db.parent.mkdir(parents=True, exist_ok=True)
+    with closing(connect(args.db)) as conn:
+        ingested = ingest(conn, validation.accepted)
+        evaluated = evaluate(conn, judge_results, config)
+    _print_report(validation, ingested, evaluated)
+    return 0
+
+
+def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="架空データを評価して SQLite に保存する")
+    for name, default, description in (
+        ("--events", "data/mock_input/events.jsonl", "届いたイベント（JSONL）"),
+        ("--judge-results", "data/mock_input/judge_results.jsonl", "Judge の結果（JSONL）"),
+        ("--config", "config/mock/scoring.yaml", "スコア設定（YAML）"),
+        ("--schemas", "schemas", "契約スキーマのフォルダ"),
+        ("--db", "out/mock.db", "保存先の SQLite。無ければ作る"),
+    ):
+        parser.add_argument(
+            name, type=Path, default=Path(default), help=f"{description}。既定は {default}"
+        )
+    return parser.parse_args(argv)
+
+
+def _print_report(
+    validation: FileValidation, ingested: IngestResult, evaluated: EvaluateResult
+) -> None:
+    print(
+        f"契約検証: 通過 {len(validation.accepted)} / 違反 {len(validation.rejected)}"
+        f" / 対象外 {len(validation.out_of_scope)}"
+    )
+    for label, counts in (
+        ("LLM呼び出し記録", ingested.invocations),
+        ("人間フィードバック", ingested.feedbacks),
+    ):
+        print(f"{label}: 保存 {counts.saved} / 重複 {counts.duplicates}")
+    print(
+        f"評価: 保存 {evaluated.evaluated} / 入出力がそろわない {evaluated.incomplete}"
+        f" / エラー {len(evaluated.errors)}"
+    )
+    if validation.rejected:
+        print("契約違反:")
+    for line in validation.rejected:
+        for violation in line.violations:
+            print(f"  {line.lineno}行目 {violation.path}: {violation.message}")
+    if evaluated.errors:
+        print("評価エラー:")
+    for error in evaluated.errors:
+        qc = f" qc_id={error.qc_id}" if error.qc_id else ""
+        print(f"  {error.kind} trace_id={error.trace_id}{qc}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

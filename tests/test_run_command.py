@@ -1,0 +1,129 @@
+"""コマンド1つで、架空データを端から端まで流すテスト。
+
+入力は data/mock_input/、設定は config/mock/scoring.yaml（QC-01 の重みは 0.5、ほかは 1.0）。
+期待値は手計算の値。G1・G5 は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。
+"""
+
+from __future__ import annotations
+
+import io
+import tempfile
+import unittest
+from contextlib import closing, redirect_stderr, redirect_stdout
+from pathlib import Path
+from typing import Any
+
+from genai_quality_monitor.adapters.sqlite.invocations import connect
+from genai_quality_monitor.cli.run import main
+
+ROOT = Path(__file__).resolve().parents[1]
+MOCK_INPUT = ROOT / "data" / "mock_input"
+MOCK_CONFIG = ROOT / "config" / "mock" / "scoring.yaml"
+TABLES = ("contents", "llm_invocations", "evaluations", "feedbacks")
+
+
+def _trace_id(last: str) -> str:
+    return f"product-a_chat_01KD7A0000000000000000000{last}"
+
+
+class RunCommandTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.db = self.dir / "out" / "test.db"
+
+    def _run(
+        self,
+        *,
+        judge_results: Path = MOCK_INPUT / "judge_results.jsonl",
+        config: Path = MOCK_CONFIG,
+    ) -> tuple[int, str, str]:
+        """終了コード・標準出力・標準エラーを返す。"""
+        args = {
+            "--events": MOCK_INPUT / "events.jsonl",
+            "--judge-results": judge_results,
+            "--config": config,
+            "--schemas": ROOT / "schemas",
+            "--db": self.db,
+        }
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            code = main([str(x) for pair in args.items() for x in pair])
+        return code, out.getvalue(), err.getvalue()
+
+    def _tables(self) -> dict[str, list[dict[str, Any]]]:
+        with closing(connect(self.db)) as conn:
+            return {
+                table: [dict(r) for r in conn.execute(f"SELECT * FROM {table} ORDER BY 1")]
+                for table in TABLES
+            }
+
+    def test_mock_data_is_scored_and_saved(self) -> None:
+        code, out, _ = self._run()
+
+        self.assertEqual(code, 0)  # 契約違反や評価エラーがあっても 0
+        self.assertEqual(
+            out.splitlines(),
+            [
+                "契約検証: 通過 8 / 違反 1 / 対象外 1",
+                "LLM呼び出し記録: 保存 5 / 重複 1",
+                "人間フィードバック: 保存 1 / 重複 1",
+                "評価: 保存 3 / 入出力がそろわない 1 / エラー 1",
+                "契約違反:",
+                "  5行目 timestamp: '2026-12-23T03:00:00' is not a 'date-time'",
+                "評価エラー:",
+                f"  missing_judge_result trace_id={_trace_id('E')}",
+            ],
+        )
+        tables = self._tables()
+        self.assertEqual(
+            {table: len(rows) for table, rows in tables.items()},
+            {"contents": 4, "llm_invocations": 5, "evaluations": 3, "feedbacks": 1},
+        )
+        columns = ("trace_id", "date_jst", "adjusted_score", "flat_score", "hard_gate_triggered")
+        self.assertEqual(
+            [tuple(row[c] for c in columns) for row in tables["evaluations"]],
+            [
+                (_trace_id("A"), "2026-12-23", 3.0, 2.0, 0),
+                (_trace_id("B"), "2026-12-23", 0.0, 0.0, 1),
+                (_trace_id("C"), "2026-12-23", 3.75, 3.5, 0),
+            ],
+        )
+
+    def test_second_run_changes_nothing(self) -> None:
+        self._run()
+        tables_after_first = self._tables()
+
+        code, out, _ = self._run()
+
+        self.assertEqual(code, 0)
+        self.assertIn("LLM呼び出し記録: 保存 0 / 重複 6", out)
+        self.assertIn("人間フィードバック: 保存 0 / 重複 2", out)
+        # 直していないので、そろわない件とエラーの件は2回目も出る
+        self.assertIn("評価: 保存 0 / 入出力がそろわない 1 / エラー 1", out)
+        self.assertEqual(self._tables(), tables_after_first)
+
+    def test_g1_g5_broken_input_stops_before_writing(self) -> None:
+        broken_results = self.dir / "judge_results.jsonl"
+        broken_results.write_text('{"trace_id": \n', encoding="utf-8")
+        no_eligible = self.dir / "scoring.yaml"
+        no_eligible.write_text(
+            MOCK_CONFIG.read_text(encoding="utf-8").replace(
+                "eligible: true", "eligible: false"
+            ),
+            encoding="utf-8",
+        )
+        for name, kwargs, message in (
+            ("G1", {"judge_results": broken_results}, "1行目"),
+            ("G5", {"config": no_eligible}, "算出対象の QC が1つもありません"),
+        ):
+            with self.subTest(name):
+                code, out, err = self._run(**kwargs)
+
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(message, err)
+                self.assertFalse(self.db.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
