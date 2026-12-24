@@ -116,13 +116,20 @@ class SaveEvaluationsTest(unittest.TestCase):
 
     # P6・P7：食い違った評価は例外になる。先に並べた正しい1件（TRACE_ID_2）も残らない
     def test_p6_missing_qc_key_is_rejected_and_nothing_is_saved(self) -> None:
-        broken = _evaluation()
-        broken = replace(broken, scored=replace(broken.scored, qc_scores={"QC-01": 2.0}))
+        # 両方から欠けると、2つを比べるだけでは気づけない
+        for name, missing in (
+            ("qc_scores だけに無い", {"qc_scores": {"QC-01": 2.0}}),
+            ("qc_eligible だけに無い", {"qc_eligible": {"QC-01": True}}),
+            ("両方に無い", {"qc_scores": {"QC-01": 2.0}, "qc_eligible": {"QC-01": True}}),
+        ):
+            with self.subTest(name):
+                broken = _evaluation()
+                broken = replace(broken, scored=replace(broken.scored, **missing))
 
-        with self.assertRaises(ValueError):
-            self._save(_evaluation(TRACE_ID_2), broken)
+                with self.assertRaises(ValueError):
+                    self._save(_evaluation(TRACE_ID_2), broken)
 
-        self.assertEqual(self._rows(), [])
+                self.assertEqual(self._rows(), [])
 
     def test_p7_inconsistent_score_is_rejected_and_nothing_is_saved(self) -> None:
         # 1列だけを食い違わせる。2列同時だと、片方の CHECK が抜けていても気づけない
