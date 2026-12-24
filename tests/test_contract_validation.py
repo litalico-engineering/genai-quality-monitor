@@ -7,7 +7,7 @@
 - rejected：上の accepted と下の out_of_scope 以外のすべて。契約違反と、イベントとして読めない行
 - out_of_scope：契約どおりだが、12月は保存しない種類（agent_step・review_result）。「対象外」と呼ぶ
 
-V1〜V8 は docs/notes/dev-policy-2026-12-late/test-cases.md の2節の ID。詳しい理由もそこにある。
+V1〜V9 は docs/notes/dev-policy-2026-12-late/test-cases.md の2節の ID。詳しい理由もそこにある。
 """
 
 from __future__ import annotations
@@ -258,6 +258,14 @@ class ContractValidationTest(unittest.TestCase):
         )
         self.assertEqual(result.rejected, [])
         self.assertEqual(result.out_of_scope, [])
+
+    def test_v9_contract_violating_agent_step_and_review_result_are_rejected(self) -> None:
+        # 検証より先に種類で分けると、契約違反が「対象外」に紛れて気づけない。V7 は正しい例なので見つけられない
+        names = ("agent-step-unknown-status.json", "review-result-unknown-outcome.json")
+        result = self._validate_lines(*(json.dumps(_load(INVALID_DIR / name)) for name in names))
+        self.assertEqual([line.lineno for line in result.rejected], [1, 2])
+        self.assertEqual(result.out_of_scope, [])
+        self.assertEqual(result.accepted, [])
 
 
 if __name__ == "__main__":
