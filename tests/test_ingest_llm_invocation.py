@@ -23,7 +23,7 @@ from genai_quality_monitor.adapters.contract_validator import (
     validate_file,
 )
 from genai_quality_monitor.adapters.sqlite import invocations
-from genai_quality_monitor.adapters.sqlite.invocations import connect
+from genai_quality_monitor.adapters.sqlite.invocations import SaveError, connect
 from genai_quality_monitor.usecases.ingest import IngestResult, ingest
 
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / "schemas"
@@ -254,6 +254,21 @@ class IngestLlmInvocationTest(unittest.TestCase):
                 conn.execute("UPDATE llm_invocations SET content_ref = trace_id")
 
         self.assertEqual([r["content_ref"] for r in self._rows("llm_invocations")], [None])
+
+    # P11：契約は通るが、SQLite の整数に入らない
+    def test_p11_too_large_token_count_stops_with_clear_error(self) -> None:
+        for column in ("input_tokens", "output_tokens"):
+            with self.subTest(column):
+                usage = {"input_tokens": 1500, "output_tokens": 350, column: 2**63}
+
+                with self.assertRaisesRegex(SaveError, f"{TRACE_ID_1}.*{column}"):
+                    self._ingest(_minimal_invocation(), _full_invocation(usage=usage))
+
+                # 前の記録は残り、保存できない記録は contents にも残らない
+                self.assertEqual(
+                    [r["trace_id"] for r in self._rows("llm_invocations")], [TRACE_ID_2]
+                )
+                self.assertEqual(self._rows("contents"), [])
 
     # 保存しない種類のイベント
     def test_v7_out_of_scope_events_are_not_saved(self) -> None:
