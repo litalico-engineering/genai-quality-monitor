@@ -53,13 +53,15 @@ def _config(
     *,
     excluded: str | None = None,
     weights: dict[str, float] | None = None,
+    five_level: dict[str, float] | None = None,
 ) -> ProductScoringConfig:
     """断りが無ければ、全 QC を算出対象、重みを 1.0 にする。"""
     return ProductScoringConfig(
         config_version="scoring-v3",
         normalization={
             "ternary": {"OK": 4.0, "warning": 2.0, "critical": 0.0},
-            "five_level": {"5": 4.0, "4": 3.0, "3": 2.0, "2": 1.0, "1": 0.0},
+            "five_level": {"5": 4.0, "4": 3.0, "3": 2.0, "2": 1.0, "1": 0.0}
+            | (five_level or {}),
         },
         eligible={qc_id: qc_id != excluded for qc_id in QC_IDS},
         weights=dict.fromkeys(QC_IDS, 1.0) | (weights or {}),
@@ -74,7 +76,7 @@ class ScoreOneTest(unittest.TestCase):
         assert isinstance(outcome, ScoredJudgement), outcome
         return outcome
 
-    # J1〜J5・J10・J11：スコアの計算
+    # J1〜J5・J10・J11・J13：スコアの計算
     def test_j1_all_ok_is_full_score(self) -> None:
         # スコア以外の項目も、ここで一緒に確かめる
         self.assertEqual(
@@ -173,6 +175,23 @@ class ScoreOneTest(unittest.TestCase):
             ),
         )
 
+    def test_j13_point_of_label_comes_from_config(self) -> None:
+        scored = self._score(
+            _raw(output_format="five_level", default=5, QC_01=4),
+            _config(five_level={"4": 2.0}),
+        )
+
+        self.assertEqual(
+            scored.result,
+            ScoreResult(
+                adjusted_score=2.0,
+                flat_score=2.0,
+                hard_gate_triggered=False,
+                adjusted_score_unclamped=2.0,
+                flat_score_unclamped=2.0,
+            ),
+        )
+
     def test_j11_decimal_weight_has_no_float_error(self) -> None:
         # float で計算すると 1.7999999999999998 になる。誤差を許す比較にしない
         scored = self._score(_raw(QC_01="warning"), _config(weights={"QC-01": 1.1}))
@@ -222,10 +241,17 @@ class ScoreOneTest(unittest.TestCase):
 
     def test_j8_unreadable_label_is_error(self) -> None:
         # null は「QC が無い」（J7）ではなく、読めないラベルとして扱う
-        for label in ("unknown", "ok", None):
-            with self.subTest(label=label):
+        for output_format, default, label in (
+            ("ternary", "OK", "unknown"),
+            ("ternary", "OK", "ok"),
+            ("ternary", "OK", None),
+            ("five_level", 5, 0),
+            ("five_level", 5, 6),
+        ):
+            with self.subTest(output_format=output_format, label=label):
+                raw = _raw(output_format=output_format, default=default, QC_01=label)
                 self.assertEqual(
-                    score_one(_raw(QC_01=label), _config()),
+                    score_one(raw, _config()),
                     ScoringError(ScoringErrorKind.UNKNOWN_LABEL, TRACE_ID, "QC-01"),
                 )
 

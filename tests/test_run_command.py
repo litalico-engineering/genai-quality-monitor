@@ -1,7 +1,7 @@
 """コマンド1つで、架空データを端から端まで流すテスト。
 
 入力は data/mock_input/、設定は config/mock/scoring.yaml（QC-01 の重みは 0.5、ほかは 1.0）。
-期待値は手計算の値。G1・G5・G6 は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。
+期待値は手計算の値。G1・G5・G6・J13 は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。
 """
 
 from __future__ import annotations
@@ -131,6 +131,17 @@ class RunCommandTest(unittest.TestCase):
         path = self.dir / "scoring.yaml"
         path.write_text(text.replace(old, new), encoding="utf-8")
         return path
+
+    def test_j13_changed_point_in_config_changes_score(self) -> None:
+        # C は five_level で、QC-01 だけが 4。4 の点を 3.0 から 2.0 に変える
+        code, _, _ = self._run(config=self._config_with("4: 3.0", "4: 2.0"))
+
+        self.assertEqual(code, 0)
+        scores = {
+            row["trace_id"]: (row["adjusted_score"], row["flat_score"])
+            for row in self._tables()["evaluations"]
+        }
+        self.assertEqual(scores[_trace_id("C")], (3.0, 2.0))
 
     def test_g6_format_removed_from_config_stops_before_writing(self) -> None:
         code, out, err = self._run(config=self._config_with("five_level:", "other_level:"))
