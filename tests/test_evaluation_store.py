@@ -125,9 +125,16 @@ class SaveEvaluationsTest(unittest.TestCase):
         self.assertEqual(self._rows(), [])
 
     def test_p7_inconsistent_score_is_rejected_and_nothing_is_saved(self) -> None:
+        # 1列だけを食い違わせる。2列同時だと、片方の CHECK が抜けていても気づけない
+        # 値の順は、調整後・フラット・即0点の印・止める前の調整後・止める前のフラット
         for name, result in (
-            ("4.0 を超える", ScoreResult(4.5, 4.5, False, 4.5, 4.5)),
-            ("即0点なのに止める前の値がある", ScoreResult(0.0, 0.0, True, -2.0, -2.0)),
+            ("調整後が 4.0 を超える", ScoreResult(4.5, 4.0, False, 4.5, 4.0)),
+            ("フラットが 4.0 を超える", ScoreResult(4.0, 4.5, False, 4.0, 4.5)),
+            ("即0点なのに止める前の調整後がある", ScoreResult(0.0, 0.0, True, -2.0, None)),
+            ("即0点なのに止める前のフラットがある", ScoreResult(0.0, 0.0, True, None, -2.0)),
+            ("即0点なのに調整後が 0.0 でない", ScoreResult(3.0, 0.0, True, None, None)),
+            ("調整後が止める前の値と違う", ScoreResult(3.0, 2.0, False, 2.0, 2.0)),
+            ("フラットが止める前の値と違う", ScoreResult(3.0, 2.0, False, 3.0, 3.0)),
         ):
             with self.subTest(name):
                 broken = _evaluation()
