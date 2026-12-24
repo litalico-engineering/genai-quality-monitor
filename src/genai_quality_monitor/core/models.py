@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
@@ -34,6 +34,38 @@ class ProductScoringConfig:
     normalization: Mapping[str, Mapping[str, float]]  # 形式 → ラベル（文字列）→ 0.0〜4.0
     weights: Mapping[str, float]  # 無い QC は 1.0
     excluded: frozenset[str]  # 算出対象から外す QC
+
+
+@dataclass(frozen=True)
+class ProductOverride:
+    """1プロダクト分の上書き。書いていない項目は、共通の既定値のまま。"""
+
+    weights: Mapping[str, float] = field(default_factory=dict)  # 書いた QC の重みだけを変える
+    # 一覧ごと置き換える。足すだけだと、既定で外した QC を算出対象に戻せない
+    excluded: frozenset[str] | None = None
+
+
+@dataclass(frozen=True)
+class ScoringConfig:
+    """全プロダクト分のスコア設定。共通の既定値と、プロダクトごとの上書き。
+
+    点の表と版は、上書きできない。点の表まで分けると、Judge の結果を読むときに使える形式が決まらない（G6）。
+    """
+
+    default: ProductScoringConfig
+    overrides: Mapping[str, ProductOverride] = field(default_factory=dict)  # product_id → 上書き
+
+    def for_product(self, product_id: str) -> ProductScoringConfig:
+        """上書きの無いプロダクトは、既定値をそのまま使う。"""
+        override = self.overrides.get(product_id)
+        if override is None:
+            return self.default
+        excluded = self.default.excluded if override.excluded is None else override.excluded
+        return replace(
+            self.default,
+            weights={**self.default.weights, **override.weights},
+            excluded=excluded,
+        )
 
 
 @dataclass(frozen=True)

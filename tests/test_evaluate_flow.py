@@ -26,7 +26,11 @@ from genai_quality_monitor.core.errors import (
     ScoringErrorKind,
     ScoringProblem,
 )
-from genai_quality_monitor.core.models import ProductScoringConfig
+from genai_quality_monitor.core.models import (
+    ProductOverride,
+    ProductScoringConfig,
+    ScoringConfig,
+)
 from genai_quality_monitor.usecases.evaluate import EvaluateResult, evaluate
 from genai_quality_monitor.usecases.ingest import ingest
 
@@ -81,9 +85,12 @@ def _judge_result(
 
 
 def _config(
-    *, excluded: Collection[str] = (), weights: dict[str, float] | None = None
-) -> ProductScoringConfig:
-    return ProductScoringConfig(
+    *,
+    excluded: Collection[str] = (),
+    weights: dict[str, float] | None = None,
+    overrides: dict[str, ProductOverride] | None = None,
+) -> ScoringConfig:
+    default = ProductScoringConfig(
         config_version="scoring-v5",
         normalization={
             "ternary": {"OK": 4.0, "warning": 2.0, "critical": 0.0},
@@ -92,6 +99,7 @@ def _config(
         weights=weights or {},
         excluded=frozenset(excluded),
     )
+    return ScoringConfig(default, overrides or {})
 
 
 class EvaluateFlowTest(unittest.TestCase):
@@ -115,7 +123,7 @@ class EvaluateFlowTest(unittest.TestCase):
             ingest(conn, validation.accepted)
 
     def _evaluate(
-        self, *judge_results: dict[str, Any], config: ProductScoringConfig | None = None
+        self, *judge_results: dict[str, Any], config: ScoringConfig | None = None
     ) -> EvaluateResult:
         results = read_judge_results(self._write("judge_results.jsonl", judge_results))
         with closing(connect(self.dir / "test.db")) as conn:
@@ -220,6 +228,56 @@ class EvaluateFlowTest(unittest.TestCase):
                 self.assertEqual(
                     json.loads(row["qc_eligible"]), dict.fromkeys(qc_scores, True)
                 )
+
+    def test_j18_each_product_is_scored_with_its_own_config(self) -> None:
+        # 上書きがあるのは product-b だけ。期待値は、product-a・product-b の順の調整後スコア
+        for name, config, expected in (
+            (
+                "書いた QC の重みだけが変わる",
+                _config(
+                    weights={"QC-01": 0.5, "QC-02": 0.5},
+                    overrides={"product-b": ProductOverride(weights={"QC-02": 0.25})},
+                ),
+                (2.0, 2.5),
+            ),
+            (
+                "算出対象から外す",
+                _config(overrides={"product-b": ProductOverride(excluded=frozenset({"QC-01"}))}),
+                (0.0, 2.0),
+            ),
+            (
+                "既定で外した QC を算出対象に戻す",
+                _config(
+                    excluded={"QC-01"},
+                    overrides={"product-b": ProductOverride(excluded=frozenset())},
+                ),
+                (2.0, 0.0),
+            ),
+            (
+                "重みだけの上書きでは、既定で外した QC は外れたまま",
+                _config(
+                    excluded={"QC-01"},
+                    overrides={"product-b": ProductOverride(weights={"QC-02": 0.5})},
+                ),
+                (2.0, 3.0),
+            ),
+        ):
+            with self.subTest(name):
+                self._new_db()
+                product_b = {"product_id": "product-b", "trace_id": TRACE_ID_2}
+                self._ingest(_event(), _event(identity=product_b))
+
+                self._evaluate(
+                    *(
+                        _judge_result(trace_id, QC_01="warning", QC_02="warning")
+                        for trace_id in (TRACE_ID_1, TRACE_ID_2)
+                    ),
+                    config=config,
+                )
+
+                rows = self._rows()
+                self.assertEqual([r["product_id"] for r in rows], ["product-a", "product-b"])
+                self.assertEqual(tuple(r["adjusted_score"] for r in rows), expected)
 
     # J8・J9・J12・J16・J17：スコアにできない1件で全体を止めず、直せば次の実行で評価できる
     def test_j8_to_j17_error_is_listed_and_recovered_after_fix(self) -> None:
