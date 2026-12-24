@@ -9,7 +9,7 @@ from __future__ import annotations
 import io
 import tempfile
 import unittest
-from contextlib import closing, redirect_stderr, redirect_stdout
+from contextlib import chdir, closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
 
@@ -89,6 +89,28 @@ class RunCommandTest(unittest.TestCase):
                 (_trace_id("C"), "2026-12-23", 3.75, 3.5, 0),
             ],
         )
+
+    def test_default_paths_point_to_mock_data(self) -> None:
+        # 引数なしで動くことを確かめる。保存先だけは、作業フォルダを汚さないように変える
+        with chdir(ROOT), redirect_stdout(io.StringIO()) as out:
+            code = main(["--db", str(self.db)])
+
+        self.assertEqual(code, 0)
+        self.assertIn("評価: 保存 3 /", out.getvalue())
+
+    def test_error_list_shows_qc(self) -> None:
+        # どの QC を直せばよいか分かるようにする（J8）
+        judge_results = self.dir / "judge_results.jsonl"
+        judge_results.write_text(
+            (MOCK_INPUT / "judge_results.jsonl")
+            .read_text(encoding="utf-8")
+            .replace('"label": "warning"', '"label": "unknown"'),
+            encoding="utf-8",
+        )
+
+        _, out, _ = self._run(judge_results=judge_results)
+
+        self.assertIn(f"  unknown_label trace_id={_trace_id('A')} qc_id=QC-01\n", out)
 
     def test_second_run_changes_nothing(self) -> None:
         self._run()
