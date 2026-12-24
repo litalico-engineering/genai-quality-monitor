@@ -70,7 +70,7 @@ class RunCommandTest(unittest.TestCase):
                 "人間フィードバック: 保存 1 / 重複 1",
                 "評価: 保存 3 / 入出力がそろわない 1 / エラー 1",
                 "契約違反:",
-                "  5行目 timestamp: '2026-12-23T03:00:00' is not a 'date-time'",
+                '  5行目 timestamp: format: "date-time"',
                 "評価エラー:",
                 f"  missing_judge_result trace_id={_trace_id('E')}",
             ],
