@@ -56,3 +56,23 @@ class ScoredJudgement:
     result: ScoreResult
     qc_scores: Mapping[str, float | None]  # None は「算出対象から外した」の意味だけ
     qc_eligible: Mapping[str, bool]
+
+
+@dataclass(frozen=True)
+class InvocationMeta:
+    """評価の行に写す、LLM呼び出し記録の値。"""
+
+    trace_id: str
+    product_id: str
+    model_id: str
+    prompt_version: str | None
+    date_jst: str  # 呼び出しの日（YYYY-MM-DD）。評価もこの日で数える（B15）
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    """保存する評価1件。どの呼び出しを、どの Judge の結果で、どう採点したか。"""
+
+    invocation: InvocationMeta
+    raw: RawJudgeResult
+    scored: ScoredJudgement
