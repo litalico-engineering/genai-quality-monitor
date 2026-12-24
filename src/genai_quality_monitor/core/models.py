@@ -70,6 +70,15 @@ class InvocationMeta:
 
 
 @dataclass(frozen=True)
+class UnevaluatedInvocation:
+    """評価の行がまだ無い記録。テキストは、content が無い・値が無いなら None。"""
+
+    meta: InvocationMeta
+    input_text: str | None
+    output_text: str | None
+
+
+@dataclass(frozen=True)
 class Evaluation:
     """保存する評価1件。どの呼び出しを、どの Judge の結果で、どう採点したか。"""
 

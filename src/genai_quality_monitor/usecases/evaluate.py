@@ -14,7 +14,10 @@ from ..core.scoring import score_one
 
 @dataclass(frozen=True)
 class EvaluateResult:
+    """評価の行がまだ無かった記録は、3つのうち1つにだけ入る。"""
+
     evaluated: int
+    incomplete: int  # 入力と出力がそろわない件（R4）。エラーではない
     errors: list[ScoringError]  # スコアにできなかった件。直すまで次の実行でも出る
 
 
@@ -26,7 +29,13 @@ def evaluate(
     """今回届いた分ではなく、評価の行がまだ無い記録を評価する。途中で止まっても、次の実行で拾える（P4）。"""
     evaluations: list[Evaluation] = []
     errors: list[ScoringError] = []
-    for invocation in list_unevaluated(conn):
+    incomplete = 0
+    for unevaluated in list_unevaluated(conn):
+        # Judge の結果を引く前に判定する。後にすると、結果が無いエラー（J9）に数えてしまう
+        if not (unevaluated.input_text and unevaluated.output_text):
+            incomplete += 1
+            continue
+        invocation = unevaluated.meta
         raw = judge_results.get(invocation.trace_id)
         if raw is None:
             errors.append(
@@ -40,4 +49,4 @@ def evaluate(
             evaluations.append(Evaluation(invocation, raw, outcome))
     # 全件のスコア化が終わってから、1回で書く
     save_evaluations(conn, evaluations)
-    return EvaluateResult(evaluated=len(evaluations), errors=errors)
+    return EvaluateResult(evaluated=len(evaluations), incomplete=incomplete, errors=errors)

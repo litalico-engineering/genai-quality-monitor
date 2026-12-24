@@ -7,17 +7,19 @@ import sqlite3
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from ...core.models import Evaluation, InvocationMeta
+from ...core.models import Evaluation, InvocationMeta, UnevaluatedInvocation
 
 
-def list_unevaluated(conn: sqlite3.Connection) -> list[InvocationMeta]:
-    """評価の行がまだ無い LLM呼び出し記録。"""
+def list_unevaluated(conn: sqlite3.Connection) -> list[UnevaluatedInvocation]:
+    """評価の行がまだ無い LLM呼び出し記録と、その入出力テキスト。"""
     return [
-        InvocationMeta(**row)
-        for row in conn.execute(
+        UnevaluatedInvocation(InvocationMeta(*meta), input_text, output_text)
+        for *meta, input_text, output_text in conn.execute(
             """
-            SELECT i.trace_id, i.product_id, i.model_id, i.prompt_version, i.date_jst
+            SELECT i.trace_id, i.product_id, i.model_id, i.prompt_version, i.date_jst,
+                   c.input_text, c.output_text
             FROM llm_invocations AS i
+            LEFT JOIN contents AS c ON c.trace_id = i.content_ref
             LEFT JOIN evaluations AS e ON e.trace_id = i.trace_id
             WHERE e.trace_id IS NULL
             ORDER BY i.trace_id

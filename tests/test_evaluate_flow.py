@@ -48,6 +48,10 @@ def _event(trace_id: str = TRACE_ID_1, **overrides: Any) -> dict[str, Any]:
     }
 
 
+def _content(input_text: str | None, output_text: str | None) -> dict[str, Any]:
+    return _event(content={"input_text": input_text, "output_text": output_text})
+
+
 def _judge_result(
     trace_id: str = TRACE_ID_1,
     *,
@@ -224,6 +228,48 @@ class EvaluateFlowTest(unittest.TestCase):
                 self.assertEqual(
                     [r["trace_id"] for r in self._rows()], [TRACE_ID_1, TRACE_ID_2]
                 )
+
+    # T1〜T5：入力と出力がそろわない記録は評価しない（R4）
+    def test_t1_to_t4_incomplete_text_is_counted_and_not_evaluated(self) -> None:
+        without_content = _event()
+        del without_content["content"]
+        for name, event, content_ref in (
+            ("T1 content が無い", without_content, None),
+            ("T2 入力が null", _content(None, "架空の応答"), TRACE_ID_1),
+            ("T2 出力が null", _content("架空の質問", None), TRACE_ID_1),
+            ("T3 入力が空文字", _content("", "架空の応答"), TRACE_ID_1),
+            ("T3 出力が空文字", _content("架空の質問", ""), TRACE_ID_1),
+            (
+                "T4 S3 の URI だけ",
+                _event(content={"input_s3_uri": "s3://example-bucket/input.json"}),
+                TRACE_ID_1,
+            ),
+        ):
+            with self.subTest(name):
+                self._new_db()
+                self._ingest(event)
+
+                # Judge の結果も用意する。無いと、判定が抜けていても J9 のエラーで行ができない
+                result = self._evaluate(_judge_result())
+
+                self.assertEqual(
+                    result, EvaluateResult(evaluated=0, incomplete=1, errors=[])
+                )
+                self.assertEqual(self._rows(), [])
+                self.assertEqual(
+                    [r["content_ref"] for r in self._rows("llm_invocations")],
+                    [content_ref],
+                )
+
+    def test_t5_record_after_incomplete_one_is_evaluated(self) -> None:
+        self._ingest(_event(TRACE_ID_1, content={"input_text": ""}), _event(TRACE_ID_2))
+
+        # そろわない記録には Judge の結果が無いのがふつう。エラー（J9）には数えない
+        result = self._evaluate(_judge_result(TRACE_ID_2))
+
+        self.assertEqual(result, EvaluateResult(evaluated=1, incomplete=1, errors=[]))
+        self.assertEqual(len(self._rows("llm_invocations")), 2)
+        self.assertEqual([r["trace_id"] for r in self._rows()], [TRACE_ID_2])
 
     # P1・P2：LLM呼び出し記録の値が写る。message_id が無くても評価する（R5）
     def test_p1_p2_values_of_invocation_are_copied(self) -> None:
