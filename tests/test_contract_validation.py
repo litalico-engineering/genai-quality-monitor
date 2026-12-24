@@ -7,12 +7,13 @@
 - rejected：上の accepted と下の out_of_scope 以外のすべて。契約違反と、イベントとして読めない行
 - out_of_scope：契約どおりだが、12月は保存しない種類（agent_step・review_result）。「対象外」と呼ぶ
 
-V1〜V8 は docs/notes/dev-policy-2026-12-late/test-cases.md の2節の ID。詳しい理由もそこにある。
+V1〜V10 は docs/notes/dev-policy-2026-12-late/test-cases.md の2節の ID。詳しい理由もそこにある。
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -127,6 +128,33 @@ class ContractValidationTest(unittest.TestCase):
                 violations = self.validator.validate(event)
                 self.assertEqual([v.path for v in violations], ["timestamp"])
 
+    def test_violation_message_does_not_contain_input_values(self) -> None:
+        # 違反の理由は画面やログに出る。会話の本文が入ると、保存しないはずの場所に残る
+        secret = "DUMMY-BODY"
+        events = {
+            "知らない event_type": _llm_invocation(
+                event_type="unknown", content={"input_text": secret, "output_text": secret}
+            ),
+            "本文の型違い": _llm_invocation(content={"input_text": [secret], "output_text": None}),
+            "content の型違い": _llm_invocation(content=[secret]),
+        }
+        for name, event in events.items():
+            with self.subTest(event=name):
+                violations = self.validator.validate(event)
+                self.assertNotEqual(violations, [])
+                for violation in violations:
+                    self.assertNotIn(secret, violation.message)
+
+    def test_violation_message_tells_which_rule_was_broken(self) -> None:
+        without_model = _llm_invocation()
+        del without_model["model"]
+        self.assertIn("model", self.validator.validate(without_model)[0].message)
+        wrong_type = _llm_invocation(usage={"input_tokens": "1", "output_tokens": 1})
+        self.assertEqual(
+            [(v.path, v.message) for v in self.validator.validate(wrong_type)],
+            [("usage.input_tokens", 'type: "integer"')],
+        )
+
     # V4：契約の4種類だけを通し、それ以外はすべて違反にする
     def test_v4_event_type_outside_the_four_types_is_a_violation(self) -> None:
         for name, event in _events_outside_the_four_types().items():
@@ -165,6 +193,26 @@ class ContractValidationTest(unittest.TestCase):
             "UTF-8 として読めない": b"\xff",
             "オブジェクトでない JSON": "[1, 2]",
             "空行": "",
+            "JSON の空白でない文字（U+00A0）が先頭にある": "\u00a0"
+            + json.dumps(_llm_invocation(TRACE_ID_2)),
+            "桁の多すぎる整数": json.dumps(_llm_invocation(TRACE_ID_2)).replace(
+                '"input_tokens": 1', '"input_tokens": ' + "1" * 5_000
+            ),
+            "深すぎる入れ子（JSON として読む段階）": "[" * 200_000 + "]" * 200_000,
+            # この深さは JSON としては読めるが、契約にかけると RecursionError になる
+            "深すぎる入れ子（契約にかける段階）": '{"event_type": "unknown", "x": '
+            + "[" * 100_000
+            + "]" * 100_000
+            + "}",
+            "NaN": json.dumps(
+                _llm_invocation(TRACE_ID_2, model={"model_id": "m", "temperature": float("nan")})
+            ),
+            # 文法は正しいが、読むと無限大になる
+            "大きすぎる小数": json.dumps(
+                _llm_invocation(TRACE_ID_2, model={"model_id": "m", "temperature": 0.5})
+            ).replace("0.5", "1e999"),
+            # 絵文字は2つで1組。途中で切れて片方だけになると、UTF-8 で書けない
+            "片方だけのサロゲート": json.dumps(_llm_invocation(TRACE_ID_2, model={"model_id": "\ud83d"})),
         }
         for name, line in unreadable_lines.items():
             with self.subTest(line=name):
@@ -174,6 +222,17 @@ class ContractValidationTest(unittest.TestCase):
                     json.dumps(_llm_invocation(TRACE_ID_3)),
                 )
                 self._assert_only_line_2_is_rejected(result)
+
+    def test_v6_json_whitespace_around_a_line_is_accepted(self) -> None:
+        # CRLF で書かれたファイルでは、行の終わりに CR が残る。JSON の空白なので、違反にしない
+        result = self._validate_lines("\t " + json.dumps(_llm_invocation()) + " \r")
+        self.assertEqual([line.lineno for line in result.accepted], [1])
+        self.assertEqual(result.rejected, [])
+
+    def test_v6_escaped_emoji_is_accepted(self) -> None:
+        # json.dumps は絵文字を \\ud83d\\ude00 と書く。組がそろっていれば、違反にしない
+        result = self._validate_lines(json.dumps(_llm_invocation(model={"model_id": "😀"})))
+        self.assertEqual([line.payload["model"]["model_id"] for line in result.accepted], ["😀"])
 
     def test_v7_agent_step_and_review_result_are_out_of_scope(self) -> None:
         # 契約どおりなので違反にはしない。保存しないが、黙って捨てず、対象外として数える（R6）。
@@ -200,6 +259,27 @@ class ContractValidationTest(unittest.TestCase):
         )
         self.assertEqual(result.rejected, [])
         self.assertEqual(result.out_of_scope, [])
+
+    def test_v9_contract_violating_agent_step_and_review_result_are_rejected(self) -> None:
+        # 検証より先に種類で分けると、契約違反が「対象外」に紛れて気づけない。V7 は正しい例なので見つけられない
+        names = ("agent-step-unknown-status.json", "review-result-unknown-outcome.json")
+        result = self._validate_lines(*(json.dumps(_load(INVALID_DIR / name)) for name in names))
+        self.assertEqual([line.lineno for line in result.rejected], [1, 2])
+        self.assertEqual(result.out_of_scope, [])
+        self.assertEqual(result.accepted, [])
+
+    def test_v10_missing_schema_is_reported_at_startup(self) -> None:
+        # 起動時に見ないと、その種類の行が来たところで例外になり、ファイル全体の結果を返せない
+        paths = sorted(SCHEMA_DIR.glob("*.schema.json"))
+        self.assertEqual(len(paths), 6)
+        for missing in paths:
+            with self.subTest(missing=missing.name), tempfile.TemporaryDirectory() as d:
+                for path in paths:
+                    if path != missing:
+                        shutil.copy(path, d)
+                with self.assertRaises(FileNotFoundError) as caught:
+                    ContractValidator(d)
+                self.assertIn(_load(missing)["$id"], str(caught.exception))
 
 
 if __name__ == "__main__":
