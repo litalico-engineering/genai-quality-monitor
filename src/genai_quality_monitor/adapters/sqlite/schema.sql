@@ -1,5 +1,5 @@
 -- 列の意味は docs/notes/dev-policy-2026-12-late/test-cases.md の6節。
--- 日時も日付も JST。日時は +09:00 付きの ISO 8601、日付（date_jst）は YYYY-MM-DD の文字列。
+-- 日時は UTC で、+00:00 付きの ISO 8601。日付（date_jst）は集計で数える日で、JST の YYYY-MM-DD。
 
 -- 入出力テキスト。基盤の S3 の代わり
 CREATE TABLE IF NOT EXISTS contents (
@@ -17,8 +17,8 @@ CREATE TABLE IF NOT EXISTS llm_invocations (
     prompt_version  TEXT,
     input_tokens    INTEGER NOT NULL,
     output_tokens   INTEGER NOT NULL,
-    content_ref     TEXT,              -- contents の trace_id。content が無ければ空
-    timestamp_jst   TEXT NOT NULL,
+    content_ref     TEXT REFERENCES contents (trace_id),  -- content が無ければ空
+    timestamp_utc   TEXT NOT NULL,
     date_jst        TEXT NOT NULL
 );
 
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS evaluations (
     qc_reasons                TEXT NOT NULL,
     qc_scores                 TEXT NOT NULL,     -- null は「算出対象から外した」の意味だけ
     qc_eligible               TEXT NOT NULL,
-    evaluated_at_jst          TEXT NOT NULL,
+    evaluated_at_utc          TEXT NOT NULL,
     -- 即0点の印・スコア・止める前の値が食い違う行を残さない（P7）
     CHECK ((hard_gate_triggered = 1) = (adjusted_score_unclamped IS NULL)),
     CHECK ((hard_gate_triggered = 1) = (flat_score_unclamped IS NULL)),
