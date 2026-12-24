@@ -1,7 +1,7 @@
 """コマンド1つで、架空データを端から端まで流すテスト。
 
 入力は data/mock_input/、設定は config/mock/scoring.yaml（QC-01 の重みは 0.5、ほかは 1.0）。
-期待値は手計算の値。G1・G6・J6・J13・J17・P11 は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。
+期待値は手計算の値。G1・G6・J6・J13・J17・J18・P11 は docs/notes/dev-policy-2026-12-late/test-cases.md のケース。
 """
 
 from __future__ import annotations
@@ -127,6 +127,19 @@ class RunCommandTest(unittest.TestCase):
         code, _, _ = self._run(config=self._config_with("excluded: []", "excluded: [QC-02]"))
 
         self.assertEqual(code, 0)
+        scores = {
+            row["trace_id"]: (row["adjusted_score"], row["hard_gate_triggered"])
+            for row in self._tables()["evaluations"]
+        }
+        self.assertEqual(scores[_trace_id("B")], (4.0, 0))
+
+    def test_j18_override_in_config_is_used(self) -> None:
+        # 架空データは product-a だけ。上書きで QC-02 を外すと、B は即0点でなくなる
+        config = self._config_with(
+            "overrides: {}", "overrides: {product-a: {excluded: [QC-02]}}"
+        )
+
+        self.assertEqual(self._run(config=config)[0], 0)
         scores = {
             row["trace_id"]: (row["adjusted_score"], row["hard_gate_triggered"])
             for row in self._tables()["evaluations"]

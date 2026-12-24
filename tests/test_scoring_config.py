@@ -7,7 +7,11 @@ import unittest
 from pathlib import Path
 
 from genai_quality_monitor.adapters.scoring_config import read_scoring_config
-from genai_quality_monitor.core.models import ProductScoringConfig, ScoringConfig
+from genai_quality_monitor.core.models import (
+    ProductOverride,
+    ProductScoringConfig,
+    ScoringConfig,
+)
 
 CONFIG = """\
 config_version: scoring-v5
@@ -39,6 +43,21 @@ class ReadScoringConfigTest(unittest.TestCase):
                 weights={"QC-01": 0.5},
                 excluded=frozenset({"QC-02"}),
             )),
+        )
+
+    def test_j18_overrides_are_read_by_product(self) -> None:
+        overrides = """\
+overrides:
+  product-b: {weights: {QC-02: 0.25}}
+  product-c: {excluded: []}
+"""
+        self.assertEqual(
+            self._read(CONFIG + overrides).overrides,
+            {
+                # 書いていない excluded は None（既定値のまま）。空の一覧とは意味が違う
+                "product-b": ProductOverride(weights={"QC-02": 0.25}, excluded=None),
+                "product-c": ProductOverride(weights={}, excluded=frozenset()),
+            },
         )
 
 

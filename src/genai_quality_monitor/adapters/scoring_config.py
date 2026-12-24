@@ -1,12 +1,13 @@
-"""スコア設定（YAML）を読む。全プロダクト共通で1つ。"""
+"""スコア設定（YAML）を読む。全プロダクト共通の既定値と、プロダクトごとの上書き。"""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import yaml
 
-from ..core.models import ProductScoringConfig, ScoringConfig
+from ..core.models import ProductOverride, ProductScoringConfig, ScoringConfig
 
 
 def read_scoring_config(path: str | Path) -> ScoringConfig:
@@ -21,4 +22,16 @@ def read_scoring_config(path: str | Path) -> ScoringConfig:
         weights=dict(data["weights"]),
         excluded=frozenset(data["excluded"]),
     )
-    return ScoringConfig(default)
+    overrides = {
+        product_id: _to_override(override)
+        for product_id, override in data.get("overrides", {}).items()
+    }
+    return ScoringConfig(default, overrides)
+
+
+def _to_override(data: dict[str, Any]) -> ProductOverride:
+    # 書いていない excluded は None にする。空の一覧にすると、既定で外した QC が算出対象に戻る（J18）
+    return ProductOverride(
+        weights=data.get("weights", {}),
+        excluded=frozenset(data["excluded"]) if "excluded" in data else None,
+    )

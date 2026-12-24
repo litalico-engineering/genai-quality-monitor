@@ -1,4 +1,4 @@
-# スコア設定（モック用）。全プロダクト共通で1つ。
+# スコア設定（モック用）。全プロダクト共通の既定値と、プロダクトごとの上書き（overrides）。
 # 値を変えたら config_version も変える。評価の行に残り、どの設定で採点したかを後から見分けられる。
 config_version: mock-2026-12
 
@@ -22,3 +22,11 @@ weights:
 
 # 算出対象から外す QC（例: [QC-04, QC-05]）。書いていない QC は算出対象
 excluded: []
+
+# プロダクトごとの上書き。書いていないプロダクトと項目は、上の既定値のまま
+# weights は書いた QC だけが変わり、excluded は一覧ごと置き換わる。点の表と config_version は上書きできない
+# 例:
+#   product-b:
+#     weights: {QC-02: 0.25}
+#     excluded: [QC-04]
+overrides: {}
