@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -21,7 +22,8 @@ from genai_quality_monitor.adapters.contract_validator import (
     ContractValidator,
     validate_file,
 )
-from genai_quality_monitor.adapters.sqlite.invocations import connect
+from genai_quality_monitor.adapters.sqlite import invocations
+from genai_quality_monitor.adapters.sqlite.invocations import SaveError, connect
 from genai_quality_monitor.usecases.ingest import IngestResult, SaveCounts, ingest
 
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / "schemas"
@@ -126,8 +128,8 @@ class IngestLlmInvocationTest(unittest.TestCase):
                     "input_tokens": 1500,
                     "output_tokens": 350,
                     "content_ref": TRACE_ID_1,
-                    "timestamp_jst": "2026-12-23T00:30:00+09:00",
-                    "date_jst": "2026-12-23",  # UTC では 12/22
+                    "timestamp_utc": "2026-12-22T15:30:00+00:00",
+                    "date_jst": "2026-12-23",  # 集計で数える日。UTC では 12/22
                 }
             ],
         )
@@ -159,7 +161,7 @@ class IngestLlmInvocationTest(unittest.TestCase):
                     "input_tokens": 20,
                     "output_tokens": 7,
                     "content_ref": None,
-                    "timestamp_jst": "2026-12-24T08:00:00+09:00",
+                    "timestamp_utc": "2026-12-23T23:00:00+00:00",
                     "date_jst": "2026-12-24",
                 }
             ],
@@ -189,12 +191,12 @@ class IngestLlmInvocationTest(unittest.TestCase):
         self.assertEqual(result, _result(saved=2, duplicates=0))
         self.assertEqual(
             [
-                (r["trace_id"], r["timestamp_jst"], r["date_jst"])
+                (r["trace_id"], r["timestamp_utc"], r["date_jst"])
                 for r in self._rows("llm_invocations")
             ],
             [
-                (TRACE_ID_1, "2026-12-23T00:30:00+09:00", "2026-12-23"),
-                (TRACE_ID_2, "2026-12-24T08:00:00+09:00", "2026-12-24"),
+                (TRACE_ID_1, "2026-12-22T15:30:00+00:00", "2026-12-23"),
+                (TRACE_ID_2, "2026-12-23T23:00:00+00:00", "2026-12-24"),
             ],
         )
 
@@ -219,6 +221,51 @@ class IngestLlmInvocationTest(unittest.TestCase):
         self.assertEqual(first, _result(saved=2, duplicates=0))
         self.assertEqual(second, _result(saved=0, duplicates=2))
         self.assertEqual(rows_after_second, rows_after_first)
+
+    # P9・P10：llm_invocations と contents の片方だけが残らない
+    def test_p9_interruption_between_tables_leaves_neither(self) -> None:
+        insert = invocations.insert_if_absent
+
+        def stop_after_contents(conn: Any, table: str, *args: Any) -> bool:
+            if table == "llm_invocations":
+                raise KeyboardInterrupt
+            return insert(conn, table, *args)
+
+        with mock.patch.object(invocations, "insert_if_absent", stop_after_contents):
+            with self.assertRaises(KeyboardInterrupt):
+                self._ingest(_full_invocation())
+        self.assertEqual(self._rows("contents"), [])
+        self.assertEqual(self._rows("llm_invocations"), [])
+
+        result = self._ingest(_full_invocation())
+
+        self.assertEqual(result, _result(saved=1, duplicates=0))
+        self.assertEqual(len(self._rows("contents")), 1)
+        self.assertEqual(len(self._rows("llm_invocations")), 1)
+
+    def test_p10_content_ref_without_contents_is_rejected(self) -> None:
+        self._ingest(_minimal_invocation())  # contents には行ができない
+
+        with closing(connect(self.dir / "test.db")) as conn:
+            with self.assertRaises(sqlite3.IntegrityError), conn:
+                conn.execute("UPDATE llm_invocations SET content_ref = trace_id")
+
+        self.assertEqual([r["content_ref"] for r in self._rows("llm_invocations")], [None])
+
+    # P11：契約は通るが、SQLite の整数に入らない
+    def test_p11_too_large_token_count_stops_with_clear_error(self) -> None:
+        for column in ("input_tokens", "output_tokens"):
+            with self.subTest(column):
+                usage = {"input_tokens": 1500, "output_tokens": 350, column: 2**63}
+
+                with self.assertRaisesRegex(SaveError, f"{TRACE_ID_1}.*{column}"):
+                    self._ingest(_minimal_invocation(), _full_invocation(usage=usage))
+
+                # 前の記録は残り、保存できない記録は contents にも残らない
+                self.assertEqual(
+                    [r["trace_id"] for r in self._rows("llm_invocations")], [TRACE_ID_2]
+                )
+                self.assertEqual(self._rows("contents"), [])
 
     # 保存しない種類のイベント
     def test_v7_out_of_scope_events_are_not_saved(self) -> None:

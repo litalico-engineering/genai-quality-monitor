@@ -50,7 +50,10 @@ class ReadJudgeResultsTest(unittest.TestCase):
 
     def test_results_are_keyed_by_trace_id(self) -> None:
         five_level = _judge_result(
-            TRACE_ID_2, output_format="five_level", qc_results={"QC-01": {"label": 4}}
+            TRACE_ID_2,
+            evaluated_at="2026-12-24T10:00:00+09:00",
+            output_format="five_level",
+            qc_results={"QC-01": {"label": 4}},
         )
 
         results = self._read(json.dumps(_judge_result()), json.dumps(five_level))
@@ -60,7 +63,7 @@ class ReadJudgeResultsTest(unittest.TestCase):
             results[TRACE_ID_1],
             RawJudgeResult(
                 trace_id=TRACE_ID_1,
-                evaluated_at_jst=datetime.fromisoformat("2026-12-24T10:00:00+09:00"),
+                evaluated_at_utc=datetime.fromisoformat("2026-12-24T01:00:00+00:00"),
                 output_format="ternary",
                 judge_model_id="judge-model-v3",
                 judge_prompt_version="judge-prompt-v4",
@@ -69,6 +72,10 @@ class ReadJudgeResultsTest(unittest.TestCase):
                     "QC-02": QcJudgement(label="OK"),
                 },
             ),
+        )
+        # 日時どうしは、同じ瞬間ならタイムゾーンが違っても等しいので、保存する文字列で比べる
+        self.assertEqual(
+            results[TRACE_ID_2].evaluated_at_utc.isoformat(), "2026-12-24T01:00:00+00:00"
         )
         self.assertEqual(results[TRACE_ID_2].output_format, "five_level")
         self.assertEqual(results[TRACE_ID_2].qc_results, {"QC-01": QcJudgement(label=4)})

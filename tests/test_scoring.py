@@ -37,7 +37,7 @@ def _raw(
     }
     return RawJudgeResult(
         trace_id=TRACE_ID,
-        evaluated_at_jst=datetime.fromisoformat("2026-12-24T10:00:00+09:00"),
+        evaluated_at_utc=datetime.fromisoformat("2026-12-24T01:00:00+00:00"),
         output_format=output_format,
         judge_model_id="judge-model-v1",
         judge_prompt_version="judge-prompt-v2",

@@ -13,7 +13,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
 
 from ..core.models import QcJudgement, RawJudgeResult
-from ..core.timeutil import parse_jst
+from ..core.timeutil import parse_utc
 from .jsonl_lines import JsonlLine, iter_jsonl_lines
 
 # label の値は検査しない。読めないラベルは、その1件だけのエラーにする（J8）
@@ -90,7 +90,7 @@ def _parse(line: JsonlLine, output_formats: Collection[str]) -> dict[str, Any]:
 def _to_raw(payload: dict[str, Any]) -> RawJudgeResult:
     return RawJudgeResult(
         trace_id=payload["trace_id"],
-        evaluated_at_jst=parse_jst(payload["evaluated_at"]),
+        evaluated_at_utc=parse_utc(payload["evaluated_at"]),
         output_format=payload["output_format"],
         judge_model_id=payload["judge"]["model_id"],
         judge_prompt_version=payload["judge"]["prompt_version"],

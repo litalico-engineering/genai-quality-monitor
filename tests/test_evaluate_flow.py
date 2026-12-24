@@ -316,7 +316,7 @@ class EvaluateFlowTest(unittest.TestCase):
                     self._ingest(_event())
 
         for name, first_run, rows_after_first in (
-            ("contents の直後", stop_during_ingest, (1, 0)),
+            ("contents の直後", stop_during_ingest, (0, 0)),
             ("llm_invocations の直後", lambda: self._ingest(_event()), (1, 1)),
         ):
             with self.subTest(name):

@@ -43,7 +43,7 @@ def _evaluation(trace_id: str = TRACE_ID_1) -> Evaluation:
         ),
         raw=RawJudgeResult(
             trace_id=trace_id,
-            evaluated_at_jst=datetime.fromisoformat("2026-12-24T10:00:00+09:00"),
+            evaluated_at_utc=datetime.fromisoformat("2026-12-24T01:00:00+00:00"),
             output_format="ternary",
             judge_model_id="judge-model-v3",
             judge_prompt_version="judge-prompt-v4",
@@ -110,7 +110,7 @@ class SaveEvaluationsTest(unittest.TestCase):
                 "qc_reasons": {"QC-01": "架空の理由", "QC-02": None},
                 "qc_scores": {"QC-01": 2.0, "QC-02": None},
                 "qc_eligible": {"QC-01": True, "QC-02": False},
-                "evaluated_at_jst": "2026-12-24T10:00:00+09:00",
+                "evaluated_at_utc": "2026-12-24T01:00:00+00:00",
             },
         )
 
