@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -21,6 +22,7 @@ from genai_quality_monitor.adapters.contract_validator import (
     ContractValidator,
     validate_file,
 )
+from genai_quality_monitor.adapters.sqlite import invocations
 from genai_quality_monitor.adapters.sqlite.invocations import connect
 from genai_quality_monitor.usecases.ingest import IngestResult, ingest
 
@@ -222,6 +224,36 @@ class IngestLlmInvocationTest(unittest.TestCase):
         self.assertEqual(first, IngestResult(saved=2, duplicates=0, not_saved=0))
         self.assertEqual(second, IngestResult(saved=0, duplicates=2, not_saved=0))
         self.assertEqual(rows_after_second, rows_after_first)
+
+    # P9・P10：llm_invocations と contents の片方だけが残らない
+    def test_p9_interruption_between_tables_leaves_neither(self) -> None:
+        insert = invocations._insert_if_absent
+
+        def stop_after_contents(conn: Any, table: str, *args: Any) -> bool:
+            if table == "llm_invocations":
+                raise KeyboardInterrupt
+            return insert(conn, table, *args)
+
+        with mock.patch.object(invocations, "_insert_if_absent", stop_after_contents):
+            with self.assertRaises(KeyboardInterrupt):
+                self._ingest(_full_invocation())
+        self.assertEqual(self._rows("contents"), [])
+        self.assertEqual(self._rows("llm_invocations"), [])
+
+        result = self._ingest(_full_invocation())
+
+        self.assertEqual(result, IngestResult(saved=1, duplicates=0, not_saved=0))
+        self.assertEqual(len(self._rows("contents")), 1)
+        self.assertEqual(len(self._rows("llm_invocations")), 1)
+
+    def test_p10_content_ref_without_contents_is_rejected(self) -> None:
+        self._ingest(_minimal_invocation())  # contents には行ができない
+
+        with closing(connect(self.dir / "test.db")) as conn:
+            with self.assertRaises(sqlite3.IntegrityError), conn:
+                conn.execute("UPDATE llm_invocations SET content_ref = trace_id")
+
+        self.assertEqual([r["content_ref"] for r in self._rows("llm_invocations")], [None])
 
     # 保存しない種類のイベント
     def test_v7_out_of_scope_events_are_not_saved(self) -> None:

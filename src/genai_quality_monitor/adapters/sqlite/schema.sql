@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS llm_invocations (
     prompt_version  TEXT,
     input_tokens    INTEGER NOT NULL,
     output_tokens   INTEGER NOT NULL,
-    content_ref     TEXT,              -- contents の trace_id。content が無ければ空
+    content_ref     TEXT REFERENCES contents (trace_id),  -- content が無ければ空
     timestamp_utc   TEXT NOT NULL,
     date_jst        TEXT NOT NULL
 );
