@@ -20,13 +20,12 @@ class JsonlLine:
 
 
 def iter_jsonl_lines(path: Path) -> Iterator[JsonlLine]:
-    lines = path.read_bytes().split(b"\n")
-    if lines[-1] == b"":
-        lines.pop()
-    for lineno, raw in enumerate(lines, start=1):
-        try:
-            text = raw.decode("utf-8").strip()
-        except UnicodeDecodeError:
-            yield JsonlLine(lineno, None)
-            continue
-        yield JsonlLine(lineno, text)
+    # バイナリで開くと、\n だけで区切られる。テキストで開くと、CR でも割れる
+    with path.open("rb") as f:
+        for lineno, raw in enumerate(f, start=1):
+            try:
+                text = raw.decode("utf-8").strip()
+            except UnicodeDecodeError:
+                yield JsonlLine(lineno, None)
+                continue
+            yield JsonlLine(lineno, text)
