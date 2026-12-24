@@ -22,7 +22,7 @@ from genai_quality_monitor.adapters.contract_validator import (
     validate_file,
 )
 from genai_quality_monitor.adapters.sqlite.invocations import connect
-from genai_quality_monitor.usecases.ingest import IngestResult, ingest
+from genai_quality_monitor.usecases.ingest import IngestResult, SaveCounts, ingest
 
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / "schemas"
 VALID_DIR = SCHEMA_DIR / "examples" / "valid"
@@ -61,14 +61,11 @@ def _minimal_invocation() -> dict[str, Any]:
     }
 
 
-def _feedback() -> dict[str, Any]:
-    return {
-        "schema_version": "1.0",
-        "event_type": "feedback",
-        "timestamp": "2026-12-23T11:01:00Z",
-        "identity": {"product_id": "product-a", "message_id": "msg-001"},
-        "feedback": {"rating": "thumbs_down"},
-    }
+def _result(*, saved: int, duplicates: int) -> IngestResult:
+    """LLM呼び出し記録の件数だけを書く。人間フィードバックに数えていないことも一緒に確かめる。"""
+    return IngestResult(
+        invocations=SaveCounts(saved, duplicates), feedbacks=SaveCounts(0, 0)
+    )
 
 
 class IngestLlmInvocationTest(unittest.TestCase):
@@ -116,7 +113,7 @@ class IngestLlmInvocationTest(unittest.TestCase):
     def test_p1_full_invocation_is_saved_to_matching_columns(self) -> None:
         result = self._ingest(_full_invocation())
 
-        self.assertEqual(result, IngestResult(saved=1, duplicates=0, not_saved=0))
+        self.assertEqual(result, _result(saved=1, duplicates=0))
         self.assertEqual(
             self._rows("llm_invocations"),
             [
@@ -149,7 +146,7 @@ class IngestLlmInvocationTest(unittest.TestCase):
         # T1（content が無い）も、ここで一緒に確かめる
         result = self._ingest(_minimal_invocation())
 
-        self.assertEqual(result, IngestResult(saved=1, duplicates=0, not_saved=0))
+        self.assertEqual(result, _result(saved=1, duplicates=0))
         self.assertEqual(
             self._rows("llm_invocations"),
             [
@@ -174,7 +171,7 @@ class IngestLlmInvocationTest(unittest.TestCase):
             _full_invocation(content={"input_s3_uri": "s3://example-bucket/input.json"})
         )
 
-        self.assertEqual(result, IngestResult(saved=1, duplicates=0, not_saved=0))
+        self.assertEqual(result, _result(saved=1, duplicates=0))
         self.assertEqual(
             [r["content_ref"] for r in self._rows("llm_invocations")], [TRACE_ID_1]
         )
@@ -189,7 +186,7 @@ class IngestLlmInvocationTest(unittest.TestCase):
             _full_invocation(timestamp="2026-12-22t15:30:00z"), _minimal_invocation()
         )
 
-        self.assertEqual(result, IngestResult(saved=2, duplicates=0, not_saved=0))
+        self.assertEqual(result, _result(saved=2, duplicates=0))
         self.assertEqual(
             [
                 (r["trace_id"], r["timestamp_jst"], r["date_jst"])
@@ -205,7 +202,7 @@ class IngestLlmInvocationTest(unittest.TestCase):
     def test_s1l_same_line_twice_in_one_file_is_one_row(self) -> None:
         result = self._ingest(_full_invocation(), _full_invocation())
 
-        self.assertEqual(result, IngestResult(saved=1, duplicates=1, not_saved=0))
+        self.assertEqual(result, _result(saved=1, duplicates=1))
         self.assertEqual(len(self._rows("llm_invocations")), 1)
         self.assertEqual(len(self._rows("contents")), 1)
 
@@ -219,8 +216,8 @@ class IngestLlmInvocationTest(unittest.TestCase):
         second = self._ingest(*events)
         rows_after_second = (self._rows("llm_invocations"), self._rows("contents"))
 
-        self.assertEqual(first, IngestResult(saved=2, duplicates=0, not_saved=0))
-        self.assertEqual(second, IngestResult(saved=0, duplicates=2, not_saved=0))
+        self.assertEqual(first, _result(saved=2, duplicates=0))
+        self.assertEqual(second, _result(saved=0, duplicates=2))
         self.assertEqual(rows_after_second, rows_after_first)
 
     # 保存しない種類のイベント
@@ -233,18 +230,9 @@ class IngestLlmInvocationTest(unittest.TestCase):
 
         result = self._ingest(agent_step, review_result)
 
-        self.assertEqual(result, IngestResult(saved=0, duplicates=0, not_saved=0))
+        self.assertEqual(result, _result(saved=0, duplicates=0))
         self.assertEqual(self._rows("llm_invocations"), [])
         self.assertEqual(self._rows("contents"), [])
-
-    def test_feedback_is_counted_as_not_saved(self) -> None:
-        # 人間フィードバックの保存はまだ無い。黙って捨てず、件数に出す
-        result = self._ingest(_feedback(), _feedback(), _full_invocation())
-
-        self.assertEqual(result, IngestResult(saved=1, duplicates=0, not_saved=2))
-        self.assertEqual(
-            [r["trace_id"] for r in self._rows("llm_invocations")], [TRACE_ID_1]
-        )
 
 
 if __name__ == "__main__":

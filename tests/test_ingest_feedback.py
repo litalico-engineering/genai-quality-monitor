@@ -5,15 +5,23 @@ ID は docs/notes/dev-policy-2026-12-late/test-cases.md の4節・9節のケー�
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from genai_quality_monitor.adapters.contract_validator import (
+    ContractValidator,
+    validate_file,
+)
 from genai_quality_monitor.adapters.sqlite.feedbacks import save_feedback
 from genai_quality_monitor.adapters.sqlite.invocations import connect
 from genai_quality_monitor.core.feedback_id import feedback_id
+from genai_quality_monitor.usecases.ingest import IngestResult, SaveCounts, ingest
+
+SCHEMA_DIR = Path(__file__).resolve().parents[1] / "schemas"
 
 
 def _feedback(**overrides: Any) -> dict[str, Any]:
@@ -102,6 +110,76 @@ class SaveFeedbackTest(unittest.TestCase):
                 },
             ],
         )
+
+
+class ResendFeedbackTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.validator = ContractValidator(SCHEMA_DIR)
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def _ingest(self, *events: dict[str, Any]) -> IngestResult:
+        """events を1つの JSONL に書き、検証して保存する。コマンドの1回の実行に当たる。"""
+        path = self.dir / "events.jsonl"
+        path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+        validation = validate_file(path, self.validator)
+        self.assertEqual(validation.rejected, [])  # テストデータの誤りに気づくため
+        with closing(connect(self.dir / "test.db")) as conn:
+            return ingest(conn, validation.accepted)
+
+    def _ratings(self) -> list[str]:
+        with closing(connect(self.dir / "test.db")) as conn:
+            return [
+                r["rating"]
+                for r in conn.execute("SELECT rating FROM feedbacks ORDER BY rating")
+            ]
+
+    def test_s1f_s3f_same_feedback_in_one_file_is_one_row(self) -> None:
+        for name, resent in (
+            ("S1-F 同じ行", _feedback()),
+            ("S3-F キーの順だけ違う", dict(reversed(_feedback().items()))),
+        ):
+            with self.subTest(name):
+                self.setUp()
+
+                result = self._ingest(_feedback(), resent)
+
+                # LLM呼び出し記録の件数とは分けて数える
+                self.assertEqual(result, IngestResult(SaveCounts(0, 0), SaveCounts(1, 1)))
+                self.assertEqual(self._ratings(), ["thumbs_down"])
+
+    def test_s2f_same_file_twice_does_not_add_rows(self) -> None:
+        first = self._ingest(_feedback())
+        second = self._ingest(_feedback())
+
+        self.assertEqual(first.feedbacks, SaveCounts(saved=1, duplicates=0))
+        self.assertEqual(second.feedbacks, SaveCounts(saved=0, duplicates=1))
+        self.assertEqual(self._ratings(), ["thumbs_down"])
+
+    def test_s4f_s5f_different_feedback_is_another_row(self) -> None:
+        for name, another, ratings in (
+            (
+                "S4-F timestamp だけ違う",
+                _feedback(timestamp="2026-12-23T01:00:01Z"),
+                ["thumbs_down", "thumbs_down"],
+            ),
+            (
+                "S5-F rating だけ違う",
+                _feedback(feedback={"rating": "thumbs_up", "comment": "回答が古い"}),
+                ["thumbs_down", "thumbs_up"],
+            ),
+        ):
+            with self.subTest(name):
+                self.setUp()
+
+                result = self._ingest(_feedback(), another)
+
+                self.assertEqual(result.feedbacks, SaveCounts(saved=2, duplicates=0))
+                self.assertEqual(self._ratings(), ratings)
 
 
 if __name__ == "__main__":
