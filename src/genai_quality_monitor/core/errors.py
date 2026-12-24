@@ -8,7 +8,8 @@ from enum import StrEnum
 
 class ScoringErrorKind(StrEnum):
     NO_ELIGIBLE_QC = "no_eligible_qc"  # 算出対象の QC が1つも無い（J16）
-    UNKNOWN_LABEL = "unknown_label"  # ラベルを点にできない（J8）
+    UNKNOWN_LABEL = "unknown_label"  # ラベルを点にできない（J8・J12）
+    MISSING_JUDGE_RESULT = "missing_judge_result"  # Judge の結果そのものが無い（J9）
 
 
 @dataclass(frozen=True)

@@ -8,9 +8,11 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 # str.strip() の既定では、U+00A0 や U+3000 なども取れて、不正な JSON が正しく見えてしまう
 JSON_WHITESPACE = " \t\r\n"
@@ -32,3 +34,13 @@ def iter_jsonl_lines(path: Path) -> Iterator[JsonlLine]:
                 yield JsonlLine(lineno, None)
                 continue
             yield JsonlLine(lineno, text)
+
+
+def parse_json_text(text: str) -> Any:
+    """1行を読む。後で保存できない値（NaN・無限大・片方だけのサロゲート）があれば ValueError。
+
+    json.loads はこれらを通すので、書き出せるかで確かめる。通すと、後の保存や feedback_id の計算で止まる。
+    """
+    payload = json.loads(text)
+    json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return payload

@@ -18,7 +18,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 from referencing import Registry, Resource
 
-from .jsonl_lines import iter_jsonl_lines
+from .jsonl_lines import iter_jsonl_lines, parse_json_text
 
 EVENT_SCHEMA_ID = "urn:litalico:ai-quality:event:1.0"
 
@@ -119,16 +119,6 @@ def _message(error: ValidationError) -> str:
     return f"{error.validator}: {json.dumps(error.validator_value, ensure_ascii=False)}"
 
 
-def _parse_line(text: str) -> Any:
-    """1行を読む。後で保存できない値（NaN・無限大・片方だけのサロゲート）があれば ValueError。
-
-    json.loads はこれらを通すので、書き出せるかで確かめる。通すと、後の保存や feedback_id の計算で止まる。
-    """
-    payload = json.loads(text)
-    json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
-    return payload
-
-
 def validate_file(path: str | Path, validator: ContractValidator) -> FileValidation:
     """JSONL のファイルを1行ずつ検証する。違反の行があっても、後ろの行の検証を続ける。"""
     accepted: list[EventLine] = []
@@ -139,7 +129,7 @@ def validate_file(path: str | Path, validator: ContractValidator) -> FileValidat
             rejected.append(RejectedLine(line.lineno, [SchemaViolation("", "UTF-8 として読めません")]))
             continue
         try:
-            payload = _parse_line(line.text)
+            payload = parse_json_text(line.text)
         except json.JSONDecodeError as e:
             rejected.append(RejectedLine(line.lineno, [SchemaViolation("", e.msg)]))
             continue
