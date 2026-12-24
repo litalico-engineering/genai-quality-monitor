@@ -49,7 +49,7 @@ def _to_row(evaluation: Evaluation) -> dict[str, Any]:
         "qc_reasons": _to_json({qc_id: j.reason for qc_id, j in raw.qc_results.items()}),
         "qc_scores": _to_json(scored.qc_scores),
         "qc_eligible": _to_json(scored.qc_eligible),
-        "evaluated_at_jst": raw.evaluated_at_jst.isoformat(),
+        "evaluated_at_utc": raw.evaluated_at_utc.isoformat(),
     }
 
 
