@@ -20,6 +20,7 @@ from genai_quality_monitor.adapters.contract_validator import (
 from genai_quality_monitor.adapters.judge_results import read_judge_results
 from genai_quality_monitor.adapters.sqlite import invocations
 from genai_quality_monitor.adapters.sqlite.invocations import connect
+from genai_quality_monitor.core.errors import ScoringError, ScoringErrorKind
 from genai_quality_monitor.core.models import ProductScoringConfig
 from genai_quality_monitor.usecases.evaluate import EvaluateResult, evaluate
 from genai_quality_monitor.usecases.ingest import ingest
@@ -189,6 +190,39 @@ class EvaluateFlowTest(unittest.TestCase):
                 self.assertEqual(
                     json.loads(row["qc_eligible"]),
                     dict.fromkeys(QC_IDS, True) | {"QC-01": False},
+                )
+
+    # J7〜J9・J12：スコアにできない1件で全体を止めず、直せば次の実行で評価できる
+    def test_j7_to_j12_error_is_listed_and_recovered_after_fix(self) -> None:
+        five_level_with_ok = _judge_result(
+            output_format="five_level", default=5, QC_01="OK"
+        )
+        for name, broken, kind, qc_id in (
+            ("J7", [_judge_result(missing="QC-05")], ScoringErrorKind.MISSING_QC, "QC-05"),
+            (
+                "J8",
+                [_judge_result(QC_01="unknown")],
+                ScoringErrorKind.UNKNOWN_LABEL,
+                "QC-01",
+            ),
+            ("J9", [], ScoringErrorKind.MISSING_JUDGE_RESULT, None),
+            ("J12", [five_level_with_ok], ScoringErrorKind.UNKNOWN_LABEL, "QC-01"),
+        ):
+            with self.subTest(name):
+                self._new_db()
+                self._ingest(_event(TRACE_ID_1), _event(TRACE_ID_2))
+
+                first = self._evaluate(*broken, _judge_result(TRACE_ID_2))
+
+                self.assertEqual(first.evaluated, 1)
+                self.assertEqual(first.errors, [ScoringError(kind, TRACE_ID_1, qc_id)])
+                self.assertEqual([r["trace_id"] for r in self._rows()], [TRACE_ID_2])
+
+                fixed = self._evaluate(_judge_result(TRACE_ID_1), _judge_result(TRACE_ID_2))
+
+                self.assertEqual((fixed.evaluated, fixed.errors), (1, []))
+                self.assertEqual(
+                    [r["trace_id"] for r in self._rows()], [TRACE_ID_1, TRACE_ID_2]
                 )
 
     # P1・P2：LLM呼び出し記録の値が写る。message_id が無くても評価する（R5）
