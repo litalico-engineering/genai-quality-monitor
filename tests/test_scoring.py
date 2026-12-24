@@ -53,13 +53,14 @@ def _config(
     *,
     excluded: str | None = None,
     weights: dict[str, float] | None = None,
-    normalization: dict[str, float] | None = None,
 ) -> ProductScoringConfig:
     """断りが無ければ、全 QC を算出対象、重みを 1.0 にする。"""
     return ProductScoringConfig(
         config_version="scoring-v3",
-        normalization=normalization
-        or {"OK": 4.0, "warning": 2.0, "critical": 0.0},
+        normalization={
+            "ternary": {"OK": 4.0, "warning": 2.0, "critical": 0.0},
+            "five_level": {"5": 4.0, "4": 3.0, "3": 2.0, "2": 1.0, "1": 0.0},
+        },
         eligible={qc_id: qc_id != excluded for qc_id in QC_IDS},
         weights=dict.fromkeys(QC_IDS, 1.0) | (weights or {}),
     )
@@ -158,9 +159,7 @@ class ScoreOneTest(unittest.TestCase):
     def test_j10_five_level_numeric_labels_are_scored(self) -> None:
         scored = self._score(
             _raw(output_format="five_level", default=5, QC_01=4),
-            _config(
-                normalization={"5": 4.0, "4": 3.0, "3": 2.0, "2": 1.0, "1": 0.0}
-            ),
+            _config(),
         )
 
         self.assertEqual(
@@ -229,6 +228,14 @@ class ScoreOneTest(unittest.TestCase):
                     score_one(_raw(QC_01=label), _config()),
                     ScoringError(ScoringErrorKind.UNKNOWN_LABEL, TRACE_ID, "QC-01"),
                 )
+
+    def test_j12_label_of_another_format_is_error(self) -> None:
+        self.assertEqual(
+            score_one(
+                _raw(output_format="five_level", default=5, QC_01="OK"), _config()
+            ),
+            ScoringError(ScoringErrorKind.UNKNOWN_LABEL, TRACE_ID, "QC-01"),
+        )
 
 
 if __name__ == "__main__":
