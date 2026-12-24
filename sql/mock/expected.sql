@@ -105,7 +105,9 @@ INSERT INTO temp.expected (table_name, key, col, value, reason) VALUES
 -- 人間フィードバック
 INSERT INTO temp.expected (table_name, key, col, value, reason) VALUES
     ('feedbacks', 'msg-001', 'product_id', 'product-a', '入力の値のまま'),
+    ('feedbacks', 'msg-001', 'trace_id', NULL, '入力に無いので空'),
     ('feedbacks', 'msg-001', 'rating', 'thumbs_down', '入力の値のまま'),
     ('feedbacks', 'msg-001', 'comment', '架空のコメント', '入力の値のまま'),
+    ('feedbacks', 'msg-001', 'category', NULL, '入力に無いので空'),
     ('feedbacks', 'msg-001', 'timestamp_utc', '2026-12-23T16:00:00+00:00', '入力の Z を +00:00 と書く'),
     ('feedbacks', 'msg-001', 'date_jst', '2026-12-24', 'UTC 12-23 16:00 は JST 12-24 01:00');

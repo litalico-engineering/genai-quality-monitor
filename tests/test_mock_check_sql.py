@@ -62,6 +62,17 @@ class MockCheckSqlTest(unittest.TestCase):
             self._mismatches(change), [("evaluations", TRACE_ID_A, "adjusted_score")]
         )
 
+    def test_value_in_feedback_column_expected_to_be_empty_is_found(self) -> None:
+        # 入力に無い値が保存されても、列を照合していなければ気づけない
+        for column in ("trace_id", "category"):
+            with self.subTest(column):
+                self.setUp()  # 前の列の書き換えを残さない
+
+                self.assertEqual(
+                    self._mismatches(f"UPDATE feedbacks SET {column} = 'x'"),
+                    [("feedbacks", "msg-001", column)],
+                )
+
     def test_missing_row_is_found_even_where_empty_is_expected(self) -> None:
         # D の content_ref は期待値が空。行ごと無いときに、空同士で一致にしない
         mismatches = self._mismatches(
