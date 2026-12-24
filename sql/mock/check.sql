@@ -27,8 +27,10 @@ WITH actual AS (
     UNION ALL SELECT 'evaluations', trace_id, 'judge_model_id', judge_model_id FROM evaluations
     UNION ALL SELECT 'evaluations', trace_id, 'config_version', config_version FROM evaluations
     UNION ALL SELECT 'feedbacks', message_id, 'product_id', product_id FROM feedbacks
+    UNION ALL SELECT 'feedbacks', message_id, 'trace_id', trace_id FROM feedbacks
     UNION ALL SELECT 'feedbacks', message_id, 'rating', rating FROM feedbacks
     UNION ALL SELECT 'feedbacks', message_id, 'comment', comment FROM feedbacks
+    UNION ALL SELECT 'feedbacks', message_id, 'category', category FROM feedbacks
     UNION ALL SELECT 'feedbacks', message_id, 'timestamp_utc', timestamp_utc FROM feedbacks
     UNION ALL SELECT 'feedbacks', message_id, 'date_jst', date_jst FROM feedbacks
 )
