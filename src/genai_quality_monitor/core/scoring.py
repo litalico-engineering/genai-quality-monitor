@@ -19,13 +19,13 @@ def is_hard_gate(scores: Mapping[str, float]) -> bool:
 
 
 def penalty_score(scores: Mapping[str, float], weights: Mapping[str, float]) -> float:
-    """4.0 − 0.5 ×（重み ×（4.0 − 点）² の合計）。0.0 を下回っても止めない。
+    """4.0 − 0.5 ×（重み ×（4.0 − 点）² の合計）。0.0 を下回っても止めない。重みの無い QC は 1.0。
 
     float のまま計算すると、10進でちょうどの値がわずかにずれるので、Decimal で計算する。
     """
     penalty = sum(
         (
-            Decimal(str(weights[qc_id])) * (MAX_SCORE - Decimal(str(score))) ** 2
+            Decimal(str(weights.get(qc_id, 1.0))) * (MAX_SCORE - Decimal(str(score))) ** 2
             for qc_id, score in scores.items()
         ),
         Decimal(0),
@@ -46,7 +46,7 @@ def compute_total_score(
             flat_score_unclamped=None,
         )
     adjusted = penalty_score(scores, weights)
-    flat = penalty_score(scores, dict.fromkeys(scores, 1.0))
+    flat = penalty_score(scores, {})
     return ScoreResult(
         adjusted_score=max(0.0, adjusted),
         flat_score=max(0.0, flat),
@@ -71,5 +71,5 @@ def score_one(
         config_version=config.config_version,
         result=compute_total_score(eligible_scores, config.weights),
         qc_scores=qc_scores,
-        qc_eligible=config.eligible,
+        qc_eligible={qc_id: qc_id not in config.excluded for qc_id in qc_scores},
     )

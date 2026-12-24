@@ -28,12 +28,12 @@ class RawJudgeResult:
 
 @dataclass(frozen=True)
 class ProductScoringConfig:
-    """1プロダクト分のスコア設定。eligible と weights には、全 QC のキーがそろっている。"""
+    """1プロダクト分のスコア設定。QC の一覧は持たない。どの QC を見るかは Judge が決める。"""
 
     config_version: str
     normalization: Mapping[str, Mapping[str, float]]  # 形式 → ラベル（文字列）→ 0.0〜4.0
-    eligible: Mapping[str, bool]  # 算出対象か
-    weights: Mapping[str, float]
+    weights: Mapping[str, float]  # 無い QC は 1.0
+    excluded: frozenset[str]  # 算出対象から外す QC
 
 
 @dataclass(frozen=True)
@@ -49,7 +49,7 @@ class ScoreResult:
 
 @dataclass(frozen=True)
 class ScoredJudgement:
-    """1件のスコア化の成功。qc_scores と qc_eligible には、外した QC も含めて全 QC を残す（J6）。"""
+    """1件のスコア化の成功。qc_scores と qc_eligible には、外した QC も含めて、Judge が返した全 QC を残す（J6）。"""
 
     trace_id: str
     config_version: str
