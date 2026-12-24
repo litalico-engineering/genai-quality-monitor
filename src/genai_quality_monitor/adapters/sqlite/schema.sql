@@ -27,9 +27,9 @@ CREATE TABLE IF NOT EXISTS evaluations (
     trace_id                  TEXT PRIMARY KEY,
     product_id                TEXT NOT NULL,
     date_jst                  TEXT NOT NULL,     -- 呼び出しの日（B15）。Judge が評価した日ではない
-    adjusted_score            REAL NOT NULL,
-    flat_score                REAL NOT NULL,
-    hard_gate_triggered       INTEGER NOT NULL,  -- 即0点なら 1
+    adjusted_score            REAL NOT NULL CHECK (adjusted_score BETWEEN 0.0 AND 4.0),
+    flat_score                REAL NOT NULL CHECK (flat_score BETWEEN 0.0 AND 4.0),
+    hard_gate_triggered       INTEGER NOT NULL CHECK (hard_gate_triggered IN (0, 1)),  -- 即0点なら 1
     adjusted_score_unclamped  REAL,              -- 0.0 で止める前の値。即0点なら空
     flat_score_unclamped      REAL,
     model_id                  TEXT NOT NULL,
@@ -41,5 +41,11 @@ CREATE TABLE IF NOT EXISTS evaluations (
     qc_reasons                TEXT NOT NULL,
     qc_scores                 TEXT NOT NULL,     -- null は「算出対象から外した」の意味だけ
     qc_eligible               TEXT NOT NULL,
-    evaluated_at_jst          TEXT NOT NULL
+    evaluated_at_jst          TEXT NOT NULL,
+    -- 即0点の印・スコア・止める前の値が食い違う行を残さない（P7）
+    CHECK ((hard_gate_triggered = 1) = (adjusted_score_unclamped IS NULL)),
+    CHECK ((hard_gate_triggered = 1) = (flat_score_unclamped IS NULL)),
+    CHECK (hard_gate_triggered = 0 OR (adjusted_score = 0.0 AND flat_score = 0.0)),
+    CHECK (adjusted_score_unclamped IS NULL OR adjusted_score = max(0.0, adjusted_score_unclamped)),
+    CHECK (flat_score_unclamped IS NULL OR flat_score = max(0.0, flat_score_unclamped))
 );

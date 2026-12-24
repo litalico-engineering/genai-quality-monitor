@@ -7,9 +7,11 @@ ID は docs/notes/dev-policy-2026-12-late/test-cases.md の9節のケース。
 from __future__ import annotations
 
 import json
+import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -26,6 +28,7 @@ from genai_quality_monitor.core.models import (
 )
 
 TRACE_ID_1 = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B"
+TRACE_ID_2 = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6C"
 
 
 def _evaluation(trace_id: str = TRACE_ID_1) -> Evaluation:
@@ -110,6 +113,30 @@ class SaveEvaluationsTest(unittest.TestCase):
                 "evaluated_at_jst": "2026-12-24T10:00:00+09:00",
             },
         )
+
+    # P6・P7：食い違った評価は例外になる。先に並べた正しい1件（TRACE_ID_2）も残らない
+    def test_p6_missing_qc_key_is_rejected_and_nothing_is_saved(self) -> None:
+        broken = _evaluation()
+        broken = replace(broken, scored=replace(broken.scored, qc_scores={"QC-01": 2.0}))
+
+        with self.assertRaises(ValueError):
+            self._save(_evaluation(TRACE_ID_2), broken)
+
+        self.assertEqual(self._rows(), [])
+
+    def test_p7_inconsistent_score_is_rejected_and_nothing_is_saved(self) -> None:
+        for name, result in (
+            ("4.0 を超える", ScoreResult(4.5, 4.5, False, 4.5, 4.5)),
+            ("即0点なのに止める前の値がある", ScoreResult(0.0, 0.0, True, -2.0, -2.0)),
+        ):
+            with self.subTest(name):
+                broken = _evaluation()
+                broken = replace(broken, scored=replace(broken.scored, result=result))
+
+                with self.assertRaises(sqlite3.IntegrityError):
+                    self._save(_evaluation(TRACE_ID_2), broken)
+
+                self.assertEqual(self._rows(), [])
 
 
 if __name__ == "__main__":
