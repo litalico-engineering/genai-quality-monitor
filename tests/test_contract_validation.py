@@ -7,12 +7,13 @@
 - rejected：上の accepted と下の out_of_scope 以外のすべて。契約違反と、イベントとして読めない行
 - out_of_scope：契約どおりだが、12月は保存しない種類（agent_step・review_result）。「対象外」と呼ぶ
 
-V1〜V9 は docs/notes/dev-policy-2026-12-late/test-cases.md の2節の ID。詳しい理由もそこにある。
+V1〜V10 は docs/notes/dev-policy-2026-12-late/test-cases.md の2節の ID。詳しい理由もそこにある。
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -266,6 +267,19 @@ class ContractValidationTest(unittest.TestCase):
         self.assertEqual([line.lineno for line in result.rejected], [1, 2])
         self.assertEqual(result.out_of_scope, [])
         self.assertEqual(result.accepted, [])
+
+    def test_v10_missing_schema_is_reported_at_startup(self) -> None:
+        # 起動時に見ないと、その種類の行が来たところで例外になり、ファイル全体の結果を返せない
+        paths = sorted(SCHEMA_DIR.glob("*.schema.json"))
+        self.assertEqual(len(paths), 6)
+        for missing in paths:
+            with self.subTest(missing=missing.name), tempfile.TemporaryDirectory() as d:
+                for path in paths:
+                    if path != missing:
+                        shutil.copy(path, d)
+                with self.assertRaises(FileNotFoundError) as caught:
+                    ContractValidator(d)
+                self.assertIn(_load(missing)["$id"], str(caught.exception))
 
 
 if __name__ == "__main__":

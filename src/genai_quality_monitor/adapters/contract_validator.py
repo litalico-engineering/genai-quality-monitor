@@ -29,6 +29,11 @@ SCHEMA_ID_BY_EVENT_TYPE: Mapping[str, str] = {
     "review_result": "urn:litalico:ai-quality:review-result:1.0",
 }
 
+# pipeline は event_type を持たないが、llm-invocation と feedback が参照する
+REQUIRED_SCHEMA_IDS = frozenset(
+    {EVENT_SCHEMA_ID, "urn:litalico:ai-quality:pipeline:1.0", *SCHEMA_ID_BY_EVENT_TYPE.values()}
+)
+
 OUT_OF_SCOPE_EVENT_TYPES = frozenset({"agent_step", "review_result"})
 
 UNREADABLE_JSON = (
@@ -77,8 +82,10 @@ class ContractValidator:
             schema = json.loads(path.read_text(encoding="utf-8"))
             Draft202012Validator.check_schema(schema)
             schemas[schema["$id"]] = schema
-        if EVENT_SCHEMA_ID not in schemas:
-            raise FileNotFoundError(f"{EVENT_SCHEMA_ID} のスキーマがありません: {schema_dir}")
+        # ここで見ないと、欠けたスキーマを使う行が来たところで例外になり、全体が止まる
+        missing = sorted(REQUIRED_SCHEMA_IDS - schemas.keys())
+        if missing:
+            raise FileNotFoundError(f"スキーマがありません: {', '.join(missing)}（{schema_dir}）")
         registry = Registry().with_resources(
             (uri, Resource.from_contents(schema)) for uri, schema in schemas.items()
         )
