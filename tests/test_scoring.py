@@ -7,6 +7,8 @@ ID は docs/notes/dev-policy-2026-12-late/test-cases.md の7節のケース。�
 from __future__ import annotations
 
 import unittest
+from collections.abc import Collection
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -51,18 +53,18 @@ def _raw(
 
 def _config(
     *,
-    excluded: str | None = None,
+    excluded: Collection[str] = (),
     weights: dict[str, float] | None = None,
 ) -> ProductScoringConfig:
-    """断りが無ければ、全 QC を算出対象、重みを 1.0 にする。"""
+    """断りが無ければ、全 QC を算出対象にし、重みは書かない（1.0 になる）。"""
     return ProductScoringConfig(
         config_version="scoring-v3",
         normalization={
             "ternary": {"OK": 4.0, "warning": 2.0, "critical": 0.0},
             "five_level": {"5": 4.0, "4": 3.0, "3": 2.0, "2": 1.0, "1": 0.0},
         },
-        eligible={qc_id: qc_id != excluded for qc_id in QC_IDS},
-        weights=dict.fromkeys(QC_IDS, 1.0) | (weights or {}),
+        weights=weights or {},
+        excluded=frozenset(excluded),
     )
 
 
@@ -188,14 +190,35 @@ class ScoreOneTest(unittest.TestCase):
             ),
         )
 
-    # J6〜J8：外した QC と、スコアにできない結果
+    # J14・J15：どの QC を見るかは、Judge の結果で決まる
+    def test_j14_qc_not_in_config_is_scored(self) -> None:
+        scored = self._score(_raw(QC_06="warning"), _config())
+
+        self.assertEqual(
+            scored.result,
+            ScoreResult(
+                adjusted_score=2.0,
+                flat_score=2.0,
+                hard_gate_triggered=False,
+                adjusted_score_unclamped=2.0,
+                flat_score_unclamped=2.0,
+            ),
+        )
+        self.assertEqual(scored.qc_scores, dict.fromkeys(QC_IDS, 4.0) | {"QC-06": 2.0})
+        self.assertEqual(scored.qc_eligible, dict.fromkeys((*QC_IDS, "QC-06"), True))
+
+    def test_j15_qc_not_in_result_is_not_scored(self) -> None:
+        scored = self._score(_raw(missing="QC-05"), _config())
+
+        self.assertEqual((scored.result.adjusted_score, scored.result.flat_score), (4.0, 4.0))
+        self.assertEqual(scored.qc_scores, dict.fromkeys(QC_IDS[:4], 4.0))
+        self.assertEqual(scored.qc_eligible, dict.fromkeys(QC_IDS[:4], True))
+
+    # J6・J8・J12・J16：外した QC と、スコアにできない結果
     def test_j6_excluded_qc_is_kept_as_null_and_not_scored(self) -> None:
-        for name, raw in (
-            ("結果に無い", _raw(missing="QC-01")),
-            ("critical で入っている", _raw(QC_01="critical")),
-        ):
-            with self.subTest(name):
-                scored = self._score(raw, _config(excluded="QC-01"))
+        for label in ("critical", "unknown"):
+            with self.subTest(label=label):
+                scored = self._score(_raw(QC_01=label), _config(excluded={"QC-01"}))
 
                 self.assertEqual(
                     scored.result,
@@ -214,14 +237,20 @@ class ScoreOneTest(unittest.TestCase):
                     scored.qc_eligible, dict.fromkeys(QC_IDS, True) | {"QC-01": False}
                 )
 
-    def test_j7_missing_eligible_qc_is_error(self) -> None:
-        self.assertEqual(
-            score_one(_raw(missing="QC-05"), _config()),
-            ScoringError(ScoringErrorKind.MISSING_QC, TRACE_ID, "QC-05"),
-        )
+    def test_j16_no_eligible_qc_is_error(self) -> None:
+        empty = replace(_raw(), qc_results={})
+        for name, raw, config in (
+            ("結果に QC が無い", empty, _config()),
+            ("全部外した", _raw(default="critical"), _config(excluded=set(QC_IDS))),
+        ):
+            with self.subTest(name):
+                self.assertEqual(
+                    score_one(raw, config),
+                    ScoringError(ScoringErrorKind.NO_ELIGIBLE_QC, TRACE_ID, None),
+                )
 
     def test_j8_unreadable_label_is_error(self) -> None:
-        # null は「QC が無い」（J7）ではなく、読めないラベルとして扱う
+        # null も、読めないラベルとして扱う
         for label in ("unknown", "ok", None):
             with self.subTest(label=label):
                 self.assertEqual(

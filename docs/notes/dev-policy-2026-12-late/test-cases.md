@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart LR
-    c["契約検証<br/>V1〜V10"] --> i["LLM呼び出し記録の取り込み<br/>S1-L・S2-L・P1・P8"] --> j["固定 Judge → スコア化<br/>G4・G6・J1〜J13・T1〜T5"] --> s["評価の保存<br/>P2・P4〜P7"]
+    c["契約検証<br/>V1〜V10"] --> i["LLM呼び出し記録の取り込み<br/>S1-L・S2-L・P1・P8"] --> j["固定 Judge → スコア化<br/>G4・G6・J1〜J6・J8〜J16・T1〜T5"] --> s["評価の保存<br/>P2・P4〜P7"]
     c --> f["人間フィードバックの取り込み<br/>S1-F〜S6-F・P3"]
     classDef contract fill:#dbeafe,stroke:#2563eb
     classDef core fill:#ffedd5,stroke:#ea580c
@@ -179,7 +179,7 @@ flowchart LR
 | スコア | `adjusted_score`・`flat_score`・`hard_gate_triggered`（即0点の印）・`adjusted_score_unclamped`・`flat_score_unclamped`（0.0 で止める前の値。即0点なら空） | スコア化 |
 | 応答の側の変化を調べる | `model_id`・`prompt_version`（空可） | LLM呼び出し記録 |
 | 物差しの側の変化を調べる | `judge_model_id`・`judge_prompt_version`・`config_version`（スコア設定の版） | Judge の結果・スコア設定 |
-| 点数の内訳（QC ごとの JSON） | `qc_labels`・`qc_reasons`（Judge が返した QC）、`qc_scores`・`qc_eligible`（算出対象か。全 QC） | Judge の結果・スコア化 |
+| 点数の内訳（QC ごとの JSON） | `qc_labels`・`qc_reasons`（Judge が返した QC）、`qc_scores`・`qc_eligible`（算出対象か）。どれも Judge が返した全 QC | Judge の結果・スコア化 |
 | 記録 | `evaluated_at_utc`（Judge が評価した日時） | Judge の結果 |
 
 - LLM呼び出し記録の値を写すのは、基盤のメタデータがある DynamoDB に、テーブルの結合が無いため。保存した LLM呼び出し記録は書き換えない（R1）ので、写した値はずれない。
@@ -190,11 +190,12 @@ flowchart LR
 | 状態 | 残り方 |
 |---|---|
 | 意図して算出対象から外した | `qc_scores` は null、`qc_eligible` は false。null はこの意味だけに使う |
-| 算出対象なのに Judge の結果に無い、ラベルが読めないなど | エラー（Judge の結果そのものが無いときも同じ扱い）。評価の行を作らず、実行結果に種類・trace_id・QC と件数を出す。評価の行が無いので、原因を直すまで次の実行でも出る |
+| 算出対象の QC のラベルが読めない、算出対象の QC が1つも無いなど | エラー（Judge の結果そのものが無いときも同じ扱い）。評価の行を作らず、実行結果に種類・trace_id・QC と件数を出す。評価の行が無いので、原因を直すまで次の実行でも出る |
 | `qc_scores` に QC のキーが無い | コードの誤り。保存のときに弾く |
 
-- エラーは、1つの trace_id に1件だけ出す。複数の QC に問題があれば、スコア設定の並びで最初の QC を出す。残りの QC は、直してもう一度流すと次に出る。
-- スコア設定に無い QC が Judge の結果にあっても、スコアには使わず、エラーにもしない。`qc_labels`・`qc_reasons` には残るので、後から気づける。
+- エラーは、1つの trace_id に1件だけ出す。複数の QC に問題があれば、Judge の結果の並びで最初の QC を出す。残りの QC は、直してもう一度流すと次に出る。
+- どの QC を見るかは Judge が決め、算出対象かどうかはスコア設定で決める。スコア設定には、算出対象から外す QC（`excluded`）と、重みを 1.0 から変える QC（`weights`）だけを書く。どちらにも無い QC は、算出対象・重み 1.0 とする。Judge が QC を足しても、設定を直さずに採点できる。
+- QC の一覧を持たないので、Judge が QC を返し忘れても、Judge の側で無くしたのと区別できず、エラーにしない。残りの QC だけで採点する。
 
 ### 6-3. 人間フィードバック：`feedbacks`
 
@@ -225,13 +226,15 @@ QC は QC-01〜QC-05 の5つ。断りが無ければ、全 QC を算出対象、
 
 | ID | 入力 | 期待する結果 | 見つけたい誤り |
 |---|---|---|---|
-| J6 | QC-01 を算出対象から外す。Judge の結果に無い場合と、critical で入っている場合のそれぞれで試す | どちらも評価1行、スコアは 4.0。`qc_scores` の QC-01 は null、`qc_eligible` は false | 外した QC を黙って落とす、エラーにする、即0点や減点に数える。外した QC の後ろの QC まで落とす |
-| J7 | QC-05 は算出対象なのに、Judge の結果に無い | 評価の行なし。エラー1件（種類・trace_id・QC-05） | 欠けた QC を 0 点や満点で埋める |
+| J6 | スコア設定で QC-01 を算出対象から外す。Judge の結果に、critical で入っている場合と、読めないラベルで入っている場合のそれぞれで試す | どちらも評価1行、スコアは 4.0。`qc_scores` の QC-01 は null、`qc_eligible` は false | 外した QC を黙って落とす、エラーにする、即0点や減点に数える。外した QC の後ろの QC まで落とす |
 | J8 | QC-01 のラベルが、その形式の点の表に無い。`ternary` で `OK`・`warning`・`critical` 以外の場合と、`five_level` で 1〜5 以外（0 と 6）の場合のそれぞれで試す | 評価の行なし。エラー1件（種類・trace_id・QC-01） | 読めないラベルを通す |
 | J9 | Judge の結果そのものが無い | 評価の行なし。エラー1件（種類・trace_id） | 評価の漏れに気づけない |
 | J12 | `output_format` は `five_level` なのに、QC-01 のラベルが `OK` | 評価の行なし。エラー1件（種類・trace_id・QC-01） | 形式とラベルの食い違いに気づかず、別の形式の点で採点する |
+| J14 | スコア設定に書いていない QC-06 が、Judge の結果に warning で入っている | 評価1行、スコアは 2.0。`qc_scores` の QC-06 は 2.0、`qc_eligible` は true | Judge が足した QC を黙って無視する |
+| J15 | Judge の結果に QC-05 が無い | 評価1行、スコアは 4.0。`qc_scores`・`qc_eligible` に QC-05 のキーは無い | 無い QC を 0 点や満点で埋める |
+| J16 | 算出対象の QC が1つも無い。Judge の結果に QC が無い場合と、結果の QC（全部 critical）をスコア設定で全部外した場合のそれぞれで試す | 評価の行なし。エラー1件（種類・trace_id） | 減点も即0点も起きず、4.0 点を付ける |
 
-J7〜J9 は、次の2つも確かめる。
+J8・J9・J12・J16 は、次の2つも確かめる。
 
 - 正常な1件を後ろに並べて流し、そちらの評価は保存される（1件のエラーで全体を止めない）。
 - Judge の結果を直してもう一度流すと、評価が1行できる（エラーの件を漏らさない）。
