@@ -14,7 +14,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 from ..core.models import QcJudgement, RawJudgeResult
 from ..core.timeutil import parse_utc
-from .jsonl_lines import JsonlLine, iter_jsonl_lines
+from .jsonl_lines import JsonlLine, iter_jsonl_lines, parse_json_text
 
 # label の値は検査しない。読めないラベルは、その1件だけのエラーにする（J8）
 # output_format の値は、スコア設定で決まるので _parse で検査する（G6）
@@ -74,9 +74,12 @@ def _parse(line: JsonlLine, output_formats: Collection[str]) -> dict[str, Any]:
     if line.text is None:
         raise _error(line, "UTF-8 として読めません")
     try:
-        payload = json.loads(line.text)
+        payload = parse_json_text(line.text)
     except json.JSONDecodeError as e:
         raise _error(line, f"JSON として読めません: {e.msg}") from e
+    except (ValueError, RecursionError) as e:
+        # 文法は正しくても、片方だけのサロゲートや桁の多すぎる整数は ValueError、深すぎる入れ子は RecursionError
+        raise _error(line, "読めないか、保存できない値があります") from e
     for violation in _VALIDATOR.iter_errors(payload):
         raise _error(line, f"{violation.json_path}: {violation.message}")
     if payload["output_format"] not in output_formats:

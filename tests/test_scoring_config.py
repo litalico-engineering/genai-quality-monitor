@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from genai_quality_monitor.adapters.scoring_config import read_scoring_config
-from genai_quality_monitor.core.models import ProductScoringConfig
+from genai_quality_monitor.core.models import ProductScoringConfig, ScoringConfig
 
 CONFIG = """\
 config_version: scoring-v5
@@ -20,7 +20,7 @@ excluded: [QC-02]
 
 
 class ReadScoringConfigTest(unittest.TestCase):
-    def _read(self, text: str) -> ProductScoringConfig:
+    def _read(self, text: str) -> ScoringConfig:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "scoring.yaml"
             path.write_text(text, encoding="utf-8")
@@ -29,7 +29,7 @@ class ReadScoringConfigTest(unittest.TestCase):
     def test_yaml_is_read_to_config(self) -> None:
         self.assertEqual(
             self._read(CONFIG),
-            ProductScoringConfig(
+            ScoringConfig(ProductScoringConfig(
                 config_version="scoring-v5",
                 normalization={
                     "ternary": {"OK": 4.0, "warning": 2.0, "critical": 0.0},
@@ -38,7 +38,7 @@ class ReadScoringConfigTest(unittest.TestCase):
                 },
                 weights={"QC-01": 0.5},
                 excluded=frozenset({"QC-02"}),
-            ),
+            )),
         )
 
 

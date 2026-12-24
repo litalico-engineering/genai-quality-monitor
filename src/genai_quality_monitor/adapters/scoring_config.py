@@ -6,12 +6,12 @@ from pathlib import Path
 
 import yaml
 
-from ..core.models import ProductScoringConfig
+from ..core.models import ProductScoringConfig, ScoringConfig
 
 
-def read_scoring_config(path: str | Path) -> ProductScoringConfig:
+def read_scoring_config(path: str | Path) -> ScoringConfig:
     data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    return ProductScoringConfig(
+    default = ProductScoringConfig(
         config_version=data["config_version"],
         normalization={
             # five_level のラベルは YAML では数字のキーになるので、文字列にそろえる
@@ -21,3 +21,4 @@ def read_scoring_config(path: str | Path) -> ProductScoringConfig:
         weights=dict(data["weights"]),
         excluded=frozenset(data["excluded"]),
     )
+    return ScoringConfig(default)

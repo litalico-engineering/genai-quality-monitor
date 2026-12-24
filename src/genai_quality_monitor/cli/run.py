@@ -28,7 +28,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # DB に触る前に読み終える。接続するだけでもファイルとテーブルができるため
     try:
         config = read_scoring_config(args.config)
-        judge_results = read_judge_results(args.judge_results, config.normalization)
+        judge_results = read_judge_results(args.judge_results, config.default.normalization)
     except JudgeResultError as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1

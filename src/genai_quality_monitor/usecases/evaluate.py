@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from ..adapters.sqlite.evaluations import list_unevaluated, save_evaluations
 from ..core.errors import ScoringError, ScoringErrorKind, ScoringProblem
-from ..core.models import Evaluation, ProductScoringConfig, RawJudgeResult
+from ..core.models import Evaluation, RawJudgeResult, ScoringConfig
 from ..core.scoring import score_one
 
 
@@ -24,7 +24,7 @@ class EvaluateResult:
 def evaluate(
     conn: sqlite3.Connection,
     judge_results: Mapping[str, RawJudgeResult],
-    config: ProductScoringConfig,
+    config: ScoringConfig,
 ) -> EvaluateResult:
     """今回届いた分ではなく、評価の行がまだ無い記録を評価する。途中で止まっても、次の実行で拾える（P4）。"""
     evaluations: list[Evaluation] = []
@@ -41,7 +41,7 @@ def evaluate(
             problem = ScoringProblem(ScoringErrorKind.MISSING_JUDGE_RESULT, None)
             errors.append(ScoringError(invocation.trace_id, (problem,)))
             continue
-        outcome = score_one(raw, config)
+        outcome = score_one(raw, config.for_product(invocation.product_id))
         if isinstance(outcome, ScoringError):
             errors.append(outcome)
         else:

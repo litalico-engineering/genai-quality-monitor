@@ -83,9 +83,14 @@ class ReadJudgeResultsTest(unittest.TestCase):
     def test_g1_to_g4_broken_line_stops_with_line_number(self) -> None:
         without_judge = _judge_result(TRACE_ID_2)
         del without_judge["judge"]
+        # json.dumps で作れない値は、目印を JSON の文字列のまま置き換えて作る
+        with_mark = json.dumps(_judge_result(TRACE_ID_2, qc_results={"QC-01": {"label": "@"}}))
         for name, line in (
             ("G1 JSON として読めない", '{"trace_id": '),
             ("G1 必須の項目が無い", json.dumps(without_judge)),
+            ("G1 片方だけのサロゲート", with_mark.replace('"@"', '"OK", "reason": "\\ud800"')),
+            ("G1 桁の多すぎる整数", with_mark.replace('"@"', "9" * 5000)),
+            ("G1 深すぎる入れ子", with_mark.replace('"@"', "[" * 200000 + "]" * 200000)),
             (
                 "G2 タイムゾーンが無い",
                 json.dumps(_judge_result(TRACE_ID_2, evaluated_at="2026-12-24T10:00:00")),
