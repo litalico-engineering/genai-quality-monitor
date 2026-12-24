@@ -20,7 +20,7 @@ class RawJudgeResult:
 
     trace_id: str
     evaluated_at_utc: datetime
-    output_format: str  # "ternary" か "five_level"
+    output_format: str  # スコア設定の normalization にある形式
     judge_model_id: str
     judge_prompt_version: str
     qc_results: Mapping[str, QcJudgement]

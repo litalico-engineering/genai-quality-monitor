@@ -1,6 +1,6 @@
 """Judge の結果のファイルを読むテスト。
 
-形は docs/notes/dev-policy-2026-12-late/test-cases.md の5節。G1〜G4 も同じ節のケース。
+形は docs/notes/dev-policy-2026-12-late/test-cases.md の5節。G1〜G4・G6 も同じ節のケース。
 「DB には何も書かない」は、コマンドの PR で通して確かめる。
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from genai_quality_monitor.core.models import QcJudgement, RawJudgeResult
 
 TRACE_ID_1 = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6B"
 TRACE_ID_2 = "product-a_chat_01J8K3XPQR5VWNZ4Y7HTGM2C6C"
+FORMATS = ("ternary", "five_level")
 
 
 def _judge_result(trace_id: str = TRACE_ID_1, **overrides: Any) -> dict[str, Any]:
@@ -38,11 +40,13 @@ def _judge_result(trace_id: str = TRACE_ID_1, **overrides: Any) -> dict[str, Any
 
 
 class ReadJudgeResultsTest(unittest.TestCase):
-    def _read(self, *lines: str) -> dict[str, RawJudgeResult]:
+    def _read(
+        self, *lines: str, output_formats: Collection[str] = FORMATS
+    ) -> dict[str, RawJudgeResult]:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "judge_results.jsonl"
             path.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
-            return read_judge_results(path)
+            return read_judge_results(path, output_formats)
 
     def test_results_are_keyed_by_trace_id(self) -> None:
         five_level = _judge_result(
@@ -100,6 +104,15 @@ class ReadJudgeResultsTest(unittest.TestCase):
             with self.subTest(name):
                 with self.assertRaisesRegex(JudgeResultError, "2行目"):
                     self._read(json.dumps(_judge_result()), line)
+
+    def test_g6_readable_formats_are_decided_by_argument(self) -> None:
+        five_level = json.dumps(_judge_result(output_format="five_level"))
+        ten_level = json.dumps(_judge_result(output_format="ten_level"))
+
+        with self.assertRaisesRegex(JudgeResultError, "1行目.*five_level"):
+            self._read(five_level, output_formats=("ternary",))
+        results = self._read(ten_level, output_formats=(*FORMATS, "ten_level"))
+        self.assertEqual(results[TRACE_ID_1].output_format, "ten_level")
 
 
 if __name__ == "__main__":
